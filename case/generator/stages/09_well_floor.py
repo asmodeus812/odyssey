@@ -472,20 +472,25 @@ lost_strips = [
 
 
 def own_plate(index, grow=0.0):
-    """A key's plate, grown by `grow`, without what was cut from it.
+    """A key's plate, without what was cut from it, grown by `grow`.
 
-    The cut reaches WALL_EPSILON into the plate, and out through the grown edge beside it. Grown only as
-    far as the plate, it could leave a film of float noise along that edge, which would close the cut
-    into a hole, and prism() fills holes.
+    The cut reaches WALL_EPSILON into the plate. The plate then grows on every side, that one too, so
+    that a holder (grown by WALL_EPSILON) reaches past the hole for its switch all round, and up to the
+    cut but not into it. Were both to end at one edge, they would meet face to face and leave a film.
+    Beside the plate, the cut reaches out through the grown edge. Grown only as far as the plate, it
+    could leave a film of float noise along that edge, which would close the cut into a hole, and
+    prism() fills holes.
     """
     footprint = plate_footprints[index]
-    plate = footprint.buffer(grow, join_style=2) if grow else footprint
     lost = lost_strips[index]
+    plate = footprint
     if lost.area > 1e-6:
-        cut = lost.buffer(WALL_EPSILON, join_style=2)
-        if grow:
-            cut = cut.union(lost.buffer(WALL_EPSILON + grow, join_style=2).difference(footprint))
-        plate = plate.difference(cut)
+        plate = plate.difference(lost.buffer(WALL_EPSILON, join_style=2))
+    if grow:
+        plate = plate.buffer(grow, join_style=2)
+    if grow and lost.area > 1e-6:
+        beside = lost.buffer(WALL_EPSILON + grow, join_style=2).difference(footprint)
+        plate = plate.difference(beside)
     return plate
 
 
