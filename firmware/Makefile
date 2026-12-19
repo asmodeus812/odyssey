@@ -11,12 +11,14 @@ SELINUX2 := ,z
 endif
 
 # make             the five standard firmware files -> ../bin/firmware/odyssey-*.uf2
+# make CONTROLLER=puchi_ble   the same for the Puchi-BLE controller -> ../bin/firmware/odyssey-puchi-*.uf2
 # make left        only one: left, right, reset, oled_left, oled_right, or oled for both display files
 # make variants    the display turned: left flipped, left and right portrait, right portrait and flipped
 # build/ gets a dated copy of each file, and the settings it was built with.
 .PHONY: all left right reset oled oled_left oled_right variants image clean_firmware clean_image clean
 
 MEMORY := 6g
+CONTROLLER := nice_nano
 BIN := $(abspath $(CURDIR)/../bin/firmware)
 
 all: TARGETS := left right reset oled_left oled_right
@@ -41,6 +43,7 @@ all left right reset oled oled_left oled_right variants: image
 		-e COMMIT=$(COMMIT) \
 		-e BIN=/app/bin \
 		-e TARGETS="$(TARGETS)" \
+		-e CONTROLLER=$(CONTROLLER) \
 		$(IMAGE); \
 	status=$$?; mv build/version.dtsi.bak config/version.dtsi; exit $$status
 

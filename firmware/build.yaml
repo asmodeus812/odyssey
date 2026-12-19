@@ -1,5 +1,5 @@
 # The firmware files that GitHub builds (.github/workflows/firmware.yml). odyssey_oled is for a half with a
-# display.
+# display; odyssey_puchi_* are the same files for the Puchi-BLE controller.
 ---
 include:
   - board: nice_nano//zmk
@@ -21,3 +21,22 @@ include:
   - board: nice_nano//zmk
     shield: odyssey_right odyssey_oled
     artifact-name: odyssey_right_oled
+  - board: puchi_ble//zmk
+    shield: odyssey_left
+    snippet: studio-rpc-usb-uart
+    cmake-args: -DCONFIG_ZMK_STUDIO=y
+    artifact-name: odyssey_puchi_left
+  - board: puchi_ble//zmk
+    shield: odyssey_right
+    artifact-name: odyssey_puchi_right
+  - board: puchi_ble//zmk
+    shield: settings_reset
+    artifact-name: odyssey_puchi_settings_reset
+  - board: puchi_ble//zmk
+    shield: odyssey_left odyssey_oled
+    snippet: studio-rpc-usb-uart
+    cmake-args: -DCONFIG_ZMK_STUDIO=y
+    artifact-name: odyssey_puchi_left_oled
+  - board: puchi_ble//zmk
+    shield: odyssey_right odyssey_oled
+    artifact-name: odyssey_puchi_right_oled
