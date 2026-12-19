@@ -158,9 +158,9 @@ LAYOUT = {
     'pinky_number_row_back': ('PINKY_NUMBER_ROW_BACK', 0.0, (0, 21.88)),
     # 0: as measured; else the least gap between two keycaps of a column, at least the profile's least_gap (layout_env).
     # A layout that cannot move its rows that far apart is refused by shape.py, which names the most it allows
-    'well_row_gap': ('WELL_ROW_GAP', 0.0, (0, 1.2)),
+    'well_row_gap': ('WELL_ROW_GAP', 0.6, (0, 1.2)),
     # 0: as measured; else the least gap between two keycaps of neighbouring columns, as well_row_gap
-    'well_column_gap': ('WELL_COLUMN_GAP', 0.0, (0, 2.2)),
+    'well_column_gap': ('WELL_COLUMN_GAP', 0.6, (0, 2.2)),
     'thumb_key_size': ('THUMB_SIZE', 1.25, (1, 1.5)),
     'thumb_spacing': ('THUMB_SPACING', 1.0, (1, 4)),
     'thumb_curve': ('THUMB_CURVE', 5.0, (0, 8)),
@@ -473,7 +473,10 @@ def check_steps(v):
         fits = [step for step in found if step[0] is not None]
         limit, c, what, S = min(fits) if len(fits) == len(found) else next(s for s in found if s[0] is None)
         movers = {mover for n in (S['hi'], S['lo']) for mover in steps.PART_MOVERS['c%d' % n].split(', ')}
-        layout = 'layout.%s closer to their defaults' % ', '.join(sorted(movers) + ['well_row_gap', 'well_column_gap'])
+        layout = (
+            'layout.%s closer to their defaults, or a larger layout.well_column_gap (or 0 for the measured spacing)'
+            % ', '.join(sorted(movers))
+        )
         leaves = {
             'parts': 'the skin over c%d\'s board thinner than case.skin_min + case.board_clearance' % S['hi'],
             'rim': 'less than %g mm of case around c%d\'s switches' % (steps.MIN_WALL, S['hi']),

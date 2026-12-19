@@ -137,14 +137,14 @@ pinky_number_row_back = 0.0  # mm   how far c0r0 and c1r0 move straight back, at
 # With a well_row_gap or well_column_gap above 0 the profile also sets where the keys go, so changing it then needs new
 # key-well boards too.
 well_keycap_profile = "oem"  #   "oem" (rows: number row R4, QWERTY R3, ASDF R2, ZXCV and bottom row R1) or "cherry"
-well_row_gap = 0.0        # mm   0 keeps the measured spacing. Else the rows of each column move together (or apart)
+well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of each column move together (or apart)
                           #      until the nearest two keycaps of the column are this far apart: from the profile's
                           #      least gap (0.3 for both) to 1.2, or less where a layout cannot move its rows that
                           #      far apart (inputs says the most it allows). The columns stay where they are. Like
                           #      every [layout] change it needs new key-well boards: inputs, then build pcb (about
                           #      2 h, the boards are routed again), then order the new boards from bin/pcb/. Boards
                           #      made or ordered for another spacing do not fit
-well_column_gap = 0.0     # mm   0 keeps the measured spacing. Else, after the rows, the columns move sideways together
+well_column_gap = 0.6     # mm   0 keeps the measured spacing. Else, after the rows, the columns move sideways together
                           #      (or apart) until the nearest two keycaps of neighbouring columns are this far apart,
                           #      or something holds them first (inputs says what): from the profile's least gap to
                           #      2.2. c3 stays. A gap needs a key_clearance of about half of it (the openings of c0

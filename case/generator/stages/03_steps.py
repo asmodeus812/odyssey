@@ -489,8 +489,7 @@ def refuse(S, refused):
     """
     if refused is not None:
         hi, lo = 'c%d' % S['hi'], 'c%d' % S['lo']
-        movers = ', '.join(sorted(set(PART_MOVERS[hi].split(', ') + PART_MOVERS[lo].split(', '))) + ['well_row_gap',
-                                                                                                      'well_column_gap'])
+        movers = ', '.join(sorted(set(PART_MOVERS[hi].split(', ') + PART_MOVERS[lo].split(', '))))
         what = {
             'parts': 'the skin over %s\'s board thinner than case.skin_min + case.board_clearance (%.2f mm): set a lower'
                      ' case.skin_min, or' % (hi, BOARD_COVER),
@@ -498,8 +497,9 @@ def refuse(S, refused):
             'turn': 'a face that turns more than %g degrees every %g mm: set' % (case_steps.MAX_TURN,
                                                                             case_steps.TURN_LENGTH),
         }[refused]
-        sys.exit('the step from %s down to %s would leave %s layout.%s closer to their defaults, as %s\'s keycaps keep'
-                 ' the step\'s face from going out' % (hi, lo, what, movers, lo))
+        sys.exit('the step from %s down to %s would leave %s layout.%s closer to their defaults, or a larger'
+                 ' layout.well_column_gap (or 0 for the measured spacing), as %s\'s keycaps keep the step\'s face from'
+                 ' going out' % (hi, lo, what, movers, lo))
 
 
 def place_face(S, obstacles):
