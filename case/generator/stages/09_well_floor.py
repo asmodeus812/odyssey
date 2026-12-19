@@ -1014,12 +1014,15 @@ def part_floor(extra):
     least = np.full(vertex_count, -1e3)
     xy = floor_xy[free_index]
     extra = np.broadcast_to(extra, vertex_count)[free_index]
-    for k, near in enumerate(cKDTree(points[:, :2]).query_ball_point(xy, covers.max() + extra)):
-        if near:
-            p, reach = points[near], covers[near] + extra[k]
-            room = reach**2 - ((p[:, :2] - xy[k]) ** 2).sum(1)
-            if (room >= 0).any():
-                least[free_index[k]] = np.max((p[:, 2] + np.sqrt(np.maximum(room, 0.0)))[room >= 0])
+    tree = cKDTree(points[:, :2])
+    for start in range(0, len(xy), 10000):  # in chunks: the lists of near points for all at once take gigabytes
+        chunk = slice(start, start + 10000)
+        for k, near in enumerate(tree.query_ball_point(xy[chunk], covers.max() + extra[chunk]), start):
+            if near:
+                p, reach = points[near], covers[near] + extra[k]
+                room = reach**2 - ((p[:, :2] - xy[k]) ** 2).sum(1)
+                if (room >= 0).any():
+                    least[free_index[k]] = np.max((p[:, 2] + np.sqrt(np.maximum(room, 0.0)))[room >= 0])
     return least
 
 
@@ -1412,3 +1415,4 @@ body = shell - m3.Manifold.batch_boolean(switch_cavities + [switch_rooms(open_we
 holders = load_holders()
 clipped_holders = [clip_holder(holder, open_well) for holder in holders]
 body = m3.Manifold.batch_boolean([body] + clipped_holders, m3.OpType.Add)
+floor_solid = open_well = None  # each as large as the fine grid

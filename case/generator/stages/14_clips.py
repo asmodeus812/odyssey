@@ -22,6 +22,7 @@ Provides: body                      with the clips and hooks, and with the inser
           cover, cover_path         the cover; its path, without '.stl'
           insert_hole, screw_holes  the holes of an ear / of the cover, as solids
           insert_hole_top           top of the insert holes
+          shell_mesh                the shell (09), as a mesh
 """
 
 TAB_REACH = setting('TAB_REACH', 1.3)  # the ledge reaches this far under the lip
@@ -488,3 +489,5 @@ fit_check.pair(
     'insert_length, cover_thickness, back_margin, pinky_margin, thumb_margin',
 )
 fit_check.stop_if_failed('14')
+shell_mesh = mesh_from_solid(shell)  # stage 20 only needs its surface: as a mesh, it takes far less memory
+into_skin = hollow = shell = None  # as large as the fine grid

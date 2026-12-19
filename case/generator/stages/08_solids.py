@@ -14,23 +14,45 @@ from edgeband import build_top
 
 # ---------------------------------------------------------------- helpers
 def height_field_solid(top_z, bottom_z):
-    """The solid between the heights on the fine grid and a flat bottom."""
+    """The solid between the heights on the fine grid and a flat bottom.
+
+    The flat bottom is made of long triangles between the grid's edge points, not of the grid's squares: it is under
+    whatever the solid is cut with, so never part of a result, and at a fine grid the squares would double the memory.
+    """
     index = np.arange(top_z.size).reshape(top_z.shape)
     n = top_z.size
-    vertices = np.r_[np.c_[fine_xy, top_z.ravel()], np.c_[fine_xy, np.full(n, bottom_z)]]
+    ring = np.r_[index[0, :], index[1:, -1], index[-1, -2::-1], index[-2:0:-1, 0]]  # counterclockwise from above
+    under = np.full(n, -1)
+    under[ring] = n + np.arange(len(ring))
+    vertices = np.r_[np.c_[fine_xy, top_z.ravel()], np.c_[fine_xy[ring], np.full(len(ring), bottom_z)]]
     a, b = index[:-1, :-1].ravel(), index[:-1, 1:].ravel()
     c, d = index[1:, 1:].ravel(), index[1:, :-1].ravel()
-    faces = [np.c_[a, b, c], np.c_[a, c, d], np.c_[a, c, b] + n, np.c_[a, d, c] + n]
+    faces = [np.c_[a, b, c], np.c_[a, c, d]]
 
     def side_wall(edge):
         start, end = edge[:-1], edge[1:]
-        return [np.c_[start, end, end + n], np.c_[start, end + n, start + n]]
+        return [np.c_[start, end, under[end]], np.c_[start, under[end], under[start]]]
 
     faces += side_wall(index[0, :][::-1])
     faces += side_wall(index[-1, :])
     faces += side_wall(index[:, 0])
     faces += side_wall(index[:, -1][::-1])
+    faces += [under[bottom_face(index)]]
     return solid_from_mesh(vertices, np.vstack(faces))
+
+
+def bottom_face(index):
+    """The flat bottom under a grid of points, facing down, made of its edge points only: a strip between the first
+    and last row for each column, and fans at the first and last column for the points along them."""
+    first, last = index[0, :], index[-1, :]
+    left, right = index[-2:0:-1, 0], index[1:-1, -1]
+    fans = []
+    for apex, chain in ((first[1], np.r_[last[1], last[0], left, first[0]]),
+                        (last[-2], np.r_[first[-2], first[-1], right, last[-1]])):
+        fans.append(np.c_[np.full(len(chain) - 1, apex), chain[:-1], chain[1:]])
+    j = np.arange(1, index.shape[1] - 2)
+    strips = [np.c_[first[j], first[j + 1], last[j + 1]], np.c_[first[j], last[j + 1], last[j]]]
+    return np.vstack(fans + strips)[:, ::-1]  # counterclockwise from above, so reversed to face down
 
 
 def prism(region, z0, z1):
@@ -166,3 +188,4 @@ shell_verts, shell_faces = build_top(
     lip_radius,
 )
 shell = solid_from_mesh(shell_verts, shell_faces)
+shell_verts = shell_faces = None  # the shell holds them

@@ -18,7 +18,7 @@ Provides: body                                with the recess for the cover and 
           cut_limit_top                       the visible top offset down by MIN_CUT_WALL
           is_skin_thinned, is_near_thinned    where the skin is thinned; within the blend around it
           all_holders, hollow, recess         all holders; the interior; the cover's recess
-          interior_cuts                       the interior, lip pockets and cable channels
+          interior_cut_mesh                   the interior, lip pockets and cable channels, as a mesh
           ear_rise                            the farthest that an ear rises to the wall
           body_volume_before, holder_bottoms  for stage 14's log
           skin_samples                        points on the visible top
@@ -259,6 +259,7 @@ inside_walls = prism(cover_opening, COVER_T - 0.1, 300) + (
     - height_field_solid(np.minimum(ledge_z, 290.0), -2.0)
 )
 open_interior = height_field_solid(np.maximum(interior_top, -0.5), -1.0) ^ inside_walls
+inside_walls = None
 all_holders = m3.Manifold.batch_boolean(holders, m3.OpType.Add)
 
 
@@ -283,6 +284,7 @@ board_room = m3.Manifold.batch_boolean(list(piece_rooms.values()), m3.OpType.Add
 board_room = board_room + board_parts()
 uncut_volume = collars.volume()
 collars = collars - board_room
+board_room = None
 # A board's room and the switch cavities can cut the bottom off a collar. That would hang loose in the hollow: only
 # what still reaches up to the key stays.
 collar_tops = m3.Manifold.batch_boolean([collar(key, 0.3) for key in KEYS], m3.OpType.Add)
@@ -291,6 +293,7 @@ hanging = [q.volume() > 1e-4 and (q ^ collar_tops).volume() < 1e-6 for q in coll
 if any(hanging):
     collars = collars - m3.Manifold.batch_boolean([q for q, off in zip(collar_pieces, hanging) if off], m3.OpType.Add)
     print('variable skin: %d collar pieces cut off below a board dropped' % sum(hanging))
+collar_pieces = collar_tops = None
 print(
     'variable skin: collars cut back to the parts clearance below the SKIN_MIN offset: %.1f mm3'
     % (uncut_volume - collars.volume())
@@ -355,6 +358,7 @@ def lip_pockets():
 
 
 channel_cut, lip_pocket_cut = ribbon_channels(), lip_pockets()
+below_walls = None
 interior_cuts = (
     m3.Manifold.batch_boolean([hollow, lip_pocket_cut, channel_cut], m3.OpType.Add) - all_holders
 )
@@ -362,6 +366,11 @@ recess = prism(case_outline.buffer(-COVER_INSET, join_style=1), -1.0, COVER_T)
 body_volume_before = body.volume()
 holder_bottoms = [round(np.asarray(holder.bounding_box())[2], 2) for holder in holders]
 body = body - m3.Manifold.batch_boolean([recess, interior_cuts], m3.OpType.Add)
+# The solids above are each as large as the fine grid: free them, so that the finest grids fit in memory.
+open_interior = hollows = channel_cut = lip_pocket_cut = under_skin = None
+# stage 20 only needs the interior's surface: as a mesh, it takes far less memory than the solid
+interior_cut_mesh = mesh_from_solid(interior_cuts)
+interior_cuts = None
 
 # ---------------------------------------------------------------- fit check (see fit.py)
 # The skin keeps SKIN_MIN over the boards (above). A part (a bend: its room) that comes closer than that to the visible

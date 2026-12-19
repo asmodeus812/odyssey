@@ -3,7 +3,7 @@
     python -m odyssey build STAGE... [options]
 
 Stages:
-  case      the case: files to print (about 5 min, up to 10 GB of memory)
+  case      the case: files to print (about 5 min, up to 6 GB of memory)
   pcb       the circuit boards: files to order, and 3D models (about 2 h; --no-route: a few minutes)
   firmware  the firmware files to copy onto the keyboard (needs Docker or Podman)
   renders   pictures of the keyboard, from the case files in the output folder
@@ -136,7 +136,8 @@ RANGES = {
     'usb_cable_bend_radius': (5, 15),
     'display_wall_margin': (6, 14),  # less: the window reaches the rounded top edge; more: the slope beside c6 (some
     # [layout]s)
-    'surface_resolution': (0.1, 0.5),
+    # less: the finer grid needs more than 20 GB of memory (stage 20's check that the boards can be reached)
+    'surface_resolution': (0.15, 0.5),
 }
 SWITCHES = {'J2_ON', 'OLED', 'SKINMAP', 'FLEXRENDER'}  # true / false; all others are numbers
 TEXT_SWITCHES = {'SKINMAP', 'FLEXRENDER'}  # the generator wants these as text, '1' or '0'
@@ -1087,7 +1088,7 @@ class Builder:
         settings_path = os.path.join(work, 'settings.json')
         with open(settings_path, 'w') as f:
             json.dump(settings, f, indent=1, sort_keys=True)
-        say('  generator (about 3 min, up to 10 GB RAM; log %s)' % os.path.relpath(log))
+        say('  generator (about 3 min, up to 6 GB RAM; log %s)' % os.path.relpath(log))
         prefix = os.path.join(work, 'left_case')
         generator = [self.py, 'case/generator/generator.py', prefix, settings_path]
         run(self.heavy(generator), log, 1200, self.env, echo='[case')

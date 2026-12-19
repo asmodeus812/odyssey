@@ -126,6 +126,7 @@ def chamfer_groove():
 groove = chamfer_groove()
 case = body ^ prism(seam_strip(0.0, 300), -5.0, 400)
 palm = body ^ prism(seam_strip(-300, 0.0), -5.0, 400)
+body = None  # each solid as large as the case is freed when no longer needed, so that the finest grids fit
 
 
 def hexagon(across_flats):
@@ -262,6 +263,7 @@ palm = palm - m3.Manifold.batch_boolean(palm_cuts, m3.OpType.Add)
 # ---------------------------------------------------------------- fit check (see fit.py)
 fit_check.begin()
 fit_seam_ears = seam_ear_solids(case_seam_ears, seam_strip(0.0, 300)) + palm_ear_solids
+seam_band = ear_fill = None  # as large as the fine grid
 fit_check.overlap(
     'seam ears',
     'key PCBs, their clearance, controller',

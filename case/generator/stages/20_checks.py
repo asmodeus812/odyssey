@@ -24,8 +24,8 @@ SAMPLES_PER_PART = 4000
 def free_memory():
     """Delete large solids that are no longer needed, to stay within 10 GB of memory."""
     unneeded = (
-        'PARTS uncut_body palm hollow pieces solid_pieces kept finished finished_mesh rejoined voids'
-        ' body_filled rejoined_filled open_interior hollows below_walls seam_band ear_fill'
+        'PARTS uncut_body palm pieces solid_pieces kept finished finished_mesh rejoined'
+        ' open_interior hollows below_walls seam_band ear_fill'
     )
     for name in unneeded.split():
         globals().pop(name, None)
@@ -41,15 +41,15 @@ print('rss before the flex checks %.1f GB' % (resident_kb / 1e6))
 
 # ---------------------------------------------------------------- fold data
 def dump_fold_data(folder):
-    solids = {
-        'shell': shell,
-        'rflex': interior_cuts,
-        'cflex': flex_room,
-        'board': all_boards,
-        'tabs': all_clips,
+    meshes = {
+        'shell': shell_mesh,
+        'rflex': interior_cut_mesh,
+        'cflex': mesh_from_solid(flex_room),
+        'board': mesh_from_solid(all_boards),
+        'tabs': mesh_from_solid(all_clips),
     }
-    for name, solid in solids.items():
-        mesh_from_solid(solid).export(os.path.join(folder, name + '.stl'))
+    for name, mesh in meshes.items():
+        mesh.export(os.path.join(folder, name + '.stl'))
     np.savez(
         os.path.join(folder, 'hf.npz'),
         XF=fine_x,
@@ -285,7 +285,7 @@ def grid_cells(points):
 
 def inner_face_samples():
     """Points on the inside of the hollow case, but not on the holders."""
-    cut = mesh_from_solid(interior_cuts)
+    cut = interior_cut_mesh
     n = int(min(cut.area / 0.06, 2e6))
     cut_points, _ = trimesh.sample.sample_surface(cut, n, seed=6)
     distance, _ = cKDTree(cut_points).query(case_samples)
@@ -397,6 +397,8 @@ if SETTINGS.get('SKINMAP', '1') != '0':
 too_thin = (wall < SKIN_MIN - 0.05) | (~in_zone & (wall < min(TOP_T, OUTER_WALL_T) - 0.5))
 if too_thin.any():
     report_thin_spots(inner_points[too_thin], wall[too_thin])
+# as large as the fine grid, and not needed any more: freed for the reach check's solids below
+skin = skin_tree = case_samples = inner_points = wall = in_zone = too_thin = None
 
 
 # ---------------------------------------------------------------- insertion
@@ -406,8 +408,13 @@ def report_reach():
         visible_top - 0.05, -1.0
     )
     pieces = [q for q in (under_top - body).decompose() if q.volume() > 0.01]
+    under_top = None  # each solid here is as large as the fine grid: freed as soon as it is used
+    piece_count = len(pieces)
     open_pieces = [q for q in pieces if np.asarray(q.bounding_box())[2] < COVER_T - 0.5]
+    pieces = None
     open_void = mesh_from_solid(m3.Manifold.batch_boolean(open_pieces, m3.OpType.Add))
+    open_count = len(open_pieces)
+    open_pieces = None
     targets = []
     for kid in flat_pieces:
         middle = piece_to_local(kid, flat_pieces[kid]).representative_point().coords[0]
@@ -423,8 +430,8 @@ def report_reach():
         'flex check: void pieces %d (%d open to the bottom); board / bend / connector points reached from'
         ' the bottom opening: %d / %d%s'
         % (
-            len(pieces),
-            len(open_pieces),
+            piece_count,
+            open_count,
             reached.sum(),
             len(targets),
             ' MISSING ' + ', '.join(missing) if missing else '',

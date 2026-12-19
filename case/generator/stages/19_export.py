@@ -278,13 +278,7 @@ print(
     ' - original %.1f mm3 (seam bands, new posts)'
     % ((uncut_body - rejoined).volume(), (rejoined - uncut_body).volume())
 )
-voids = hollow + recess
-body_filled, rejoined_filled = uncut_body + voids, rejoined + voids
-print(
-    '  outer shape (voids filled) original - parts %.1f mm3, parts - original %.1f mm3 (seam chamfer,'
-    ' bolt holes, nut slots, insert holes)'
-    % ((body_filled - rejoined_filled).volume(), (rejoined_filled - body_filled).volume())
-)
+uncut_body = rejoined = None  # each as large as the case
 print(
     '  palm material inside keycap footprints above plate + 1.0: %.3f mm3'
     % (palm ^ keycap_spaces(1.0)).volume()
@@ -350,5 +344,6 @@ if len(solid_pieces) == 1:
     finished = m3.Manifold.compose(kept)
 else:
     finished = pieces[0]
+pieces = solid_pieces = crumbs = kept = None  # copies of the case: only the finished one is written
 mesh_from_solid(finished, merge=True).export(output_prefix + '.stl')
 print('wrote %s %.1fs' % (output_prefix + '.stl', time.time() - start_time))

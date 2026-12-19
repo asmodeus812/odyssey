@@ -109,7 +109,7 @@ display_wall_margin = 12.6  # mm   from the outer face of the inner side wall to
                           #      a window
 
 # -- build
-surface_resolution = 0.3  # mm   grid step of the top surface (smaller: finer and slower): 0.1 to 0.5
+surface_resolution = 0.3  # mm   grid step of the top surface (smaller: finer and slower): 0.15 to 0.5
 skin_map = true           # write skin_map.png, a picture of how thick the case's top is
 flex_renders = true       # write flexcav_sections.png and flexcav_bottom.png, pictures of the boards in the case
 

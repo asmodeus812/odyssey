@@ -96,6 +96,7 @@ def clear_corner_ear(name, corner, angle):
 
 
 corner_ears = [(name, clear_corner_ear(name, corner, angle)) for name, corner, angle in CORNERS]
+insert_room = None  # a copy of the body: freed, as it grows with the fine grid
 
 
 def ear_plan(centre):
