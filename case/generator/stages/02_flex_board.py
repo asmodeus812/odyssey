@@ -377,8 +377,8 @@ def check_boards_beside_plates():
                     worst = (gap, kid, plate_kid, where)
     gap, kid, plate_kid, where = worst
     if gap < SKIN_MIN:
-        # below the plate's plane, a lower board is farther from it
-        way = 'more' if where[2] > 0 else 'less'
+        # a board below the plate's plane is farther from a plate raised and tilted more
+        way = 'more' if where[2] < 0 else 'less'
         sys.exit(
             'the board at %s comes %.2f mm from the plate of %s, case.skin_min is %.2f: set %s'
             ' layout.upper_thumb_tilt or layout.upper_thumb_height, a larger layout.thumb_distance, or a'
