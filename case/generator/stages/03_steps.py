@@ -341,18 +341,35 @@ def contacts(a, b):
     return regions
 
 
+def ball_corners(radius, segments=24):
+    """The corners of a ball whose faces touch the round ball of radius from outside: a hull of copies of it holds all
+    that is within radius of the hull's corners."""
+    ball = m3.Manifold.sphere(1.0, segments).to_mesh()
+    corners, faces = np.asarray(ball.vert_properties)[:, :3], np.asarray(ball.tri_verts)
+    a, b, c = corners[faces[:, 0]], corners[faces[:, 1]], corners[faces[:, 2]]
+    normals = np.cross(b - a, c - a)
+    inner = np.abs((normals * a).sum(1) / np.linalg.norm(normals, axis=1)).min()
+    return corners * (radius / inner)
+
+
+FLEX_BALL = ball_corners(FLEX_CLEARANCE)
+
+
 def bend_hull(a, b, contact, grown=True):
-    """The hull of the two pieces' ends where they meet. grown: with their clearance, the room for the
-    bend (the boards' rooms, below), which the top and the floor keep BEND_COVER below them
-    (all_part_samples); else the bend itself.
+    """The hull of the two pieces' ends where they meet: the bend itself. grown: the room for the bend, all that is
+    within FLEX_CLEARANCE of it (the hull with that ball at each corner), which the top and the floor keep BEND_COVER
+    below them (all_part_samples) and stage 13 makes room for.
     """
     near = contact.buffer(BEND_REACH)
     ends = []
     for kid in (a, b):
         piece = flat_pieces[kid].intersection(near)
-        exact = board_slab(kid, piece_to_local(kid, piece), -BOARD_HALF, BOARD_HALF)
-        ends.append(grown_board(kid, piece) if grown else exact)
-    return m3.Manifold.batch_boolean(ends, m3.OpType.Add).hull()
+        ends.append(board_slab(kid, piece_to_local(kid, piece), -BOARD_HALF, BOARD_HALF))
+    bend = m3.Manifold.batch_boolean(ends, m3.OpType.Add).hull()
+    if grown:
+        corners = np.asarray(bend.to_mesh().vert_properties)[:, :3]
+        bend = m3.Manifold.hull_points((corners[:, None, :] + FLEX_BALL[None]).reshape(-1, 3))
+    return bend
 
 
 # ---------------------------------------------------------------- connectors
