@@ -597,15 +597,39 @@ def solve_pinky_shift(base):
     return (low + high) / 2
 
 
+def number_row_step_room(frames, distance):
+    """The least room that the steps beside the number row leave its boards (step_rooms: board cut), with it moved
+    back by this much: (mm, high key, low key)."""
+    moved = geom.number_row_moved(frames, distance)
+    return min(
+        ((rooms['board cut'], high, low) for column in moved_steps(frames, geom.NUMBER_ROW)
+         for (high, low), rooms in step_rooms(moved, column).items()
+         if 'board cut' in rooms and {high, low} & set(geom.NUMBER_ROW)),
+        default=(np.inf, '', ''),
+    )
+
+
 def move_number_row_back(frames, distance):
     """Move c0r0 and c1r0 back (geom.number_row_moved), keeping their tilt and height. Stops if one would go past c2r0
-    (geom.number_row_room).
+    (geom.number_row_room), or if a step beside them would have no room (number_row_step_room): as close_up holds the
+    other moves to it.
     """
-    limit = geom.number_row_room(frames)
+    limit, why = geom.number_row_room(frames), 'c0r0 or c1r0 would go past c2r0'
+    room, high_key, low_key = number_row_step_room(frames, min(distance, limit))
+    if room < 0:
+        low, high = 0.0, min(distance, limit)
+        for _ in range(20):
+            middle = (low + high) / 2
+            if number_row_step_room(frames, middle)[0] >= 0:
+                low = middle
+            else:
+                high = middle
+        limit, why = low, 'the step between %s and %s would cut the board of %s back onto its copper' % (
+            high_key, low_key, high_key)
     if distance > limit:
         sys.exit(
             'layout: pinky_number_row_back is %g, but must be at most %.2f with pinky_stagger %g, curl_c0_c1 %g,'
-            ' curl_c2_c3 %g, well_row_gap %g and well_column_gap %g: c0r0 or c1r0 would go past c2r0'
+            ' curl_c2_c3 %g, well_row_gap %g and well_column_gap %g: %s'
             % (
                 distance,
                 math.floor(limit * 100) / 100,
@@ -614,6 +638,7 @@ def move_number_row_back(frames, distance):
                 CURL[2],
                 WELL_ROW_GAP,
                 WELL_COLUMN_GAP,
+                why,
             )
         )
     frames.update(geom.number_row_moved(frames, distance))
