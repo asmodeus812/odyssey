@@ -78,7 +78,8 @@ LED = (0.0, -5.08)  # SK6812MINI-E reverse mount, under the MX LED window
 # half the size of the area that the pads cover
 LED_HALF = (3.4, 1.16)
 DIODE_HALF = (2.10, 0.60)  # 1N4148W SOD-123
-CAP_HALF = (0.76, 0.31)  # 100 nF 0402
+CAP_HALF = (2.05, 0.9)  # 100 nF 1206 (pcb/lib/flex_board.py CAP_FOOTPRINT)
+CAP_LED_GAP = 0.89  # from the LED's pads to the cap's
 
 # ---- islands
 U_HALF_LENGTH = 8.6
@@ -87,7 +88,7 @@ U_GAP_SIDE = 6.45  # as narrow as the parts allow, on the side of the other U ke
 U_BUMP_ROOT = 6.0  # where the bumps around the socket's pads start
 PAD_EDGE = 0.35  # from a pad to the edge: 0.05 more than the rule
 T_Y0, T_Y1 = -7.1, 7.0  # 0.5 past the hole for the LED
-T_FRONT_MARGIN = 0.5  # past the diode and cap
+T_FRONT_MARGIN = 0.5  # past the diode
 T_BACK_MARGIN = 0.85  # past the socket pad
 T_BACK_STRIP = 2.5  # for tracks behind the sockets; narrower if the upper keys are close
 
@@ -153,14 +154,15 @@ def centred_box(x, y, half_x, half_y):
 def key_parts(key, sign):
     """Where a key's switch, LED, diode and capacitor are, in the switch's axes: x, y, angle."""
     parts = {'SW': (0.0, 0.0, 0.0), 'L': (*LED, 0.0)}
+    # the cap: upright beside the LED, on the side away from the diode, on every key
+    cap_x = LED_HALF[0] + CAP_LED_GAP + CAP_HALF[1]
     if key in U_KEYS:
         # upright beside the LED, as the holder's wall is in the way at the front
         parts['D'] = (sign * 4.9, -4.0, 90.0)
-        parts['C'] = (-sign * 4.6, -4.0, 90.0)
     else:
-        # at the front, along the key
+        # at the front, along the key; the lip there leaves no room for the cap
         parts['D'] = (sign * 9.3, -3.7, 90.0)
-        parts['C'] = (sign * 9.3, 0.1, 90.0)
+    parts['C'] = (-sign * cap_x, -4.0, 90.0)
     if key in TURN180:
         parts = {name: (-x, -y, (r + 180.0) % 360) for name, (x, y, r) in parts.items()}
     return parts

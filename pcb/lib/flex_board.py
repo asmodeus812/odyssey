@@ -12,10 +12,13 @@ import pcbnew
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import silkmarks  # noqa: E402
 from flex_layout import Pose  # noqa: E402
 
 KICAD_LIB = '/app/extensions/Library/footprints'
 HDGC_LIB = os.path.join(HERE, 'lib_hdgc', 'HDGC.pretty')
+# the LED's 100 nF capacitor; pcb/thumbs/geom.py CAP_HALF is the size of its pads
+CAP_FOOTPRINT = 'C_1206_3216Metric'
 LED_PINS = {'VDD': '1', 'DOUT': '2', 'GND': '3', 'DIN': '4'}  # pad numbers of an SK6812MINI-E
 
 mm = pcbnew.FromMM
@@ -23,6 +26,7 @@ to_mm = pcbnew.ToMM
 
 MARGIN = 20  # mm from the corner of the KiCad page to the board
 MIN_EDGE = 0.01  # mm: outline points closer than this are merged
+PIN1_STEP = 0.1  # mm: how much nearer pin 1 mark_pin1 tries each time
 
 
 class FlatMap:
@@ -165,7 +169,7 @@ def add_key(board, flat_map, key, number, library, socket, label, places, row_ne
         (
             'C',
             f'{KICAD_LIB}/Capacitor_SMD.pretty',
-            'C_0402_1005Metric',
+            CAP_FOOTPRINT,
             '100n',
             {'1': 'VCC', '2': 'GND'},
         ),
@@ -181,8 +185,8 @@ def add_key(board, flat_map, key, number, library, socket, label, places, row_ne
 
 
 # ---------------------------------------------------------------- silk and keep-outs
-def add_silk_text(board, message, position, size, rotation=0):
-    """Print text on the back of the board, where the parts are."""
+def silk_text(board, message, position, size, rotation=0):
+    """Text on the back of the board, where the parts are; not on the board yet."""
     text = pcbnew.PCB_TEXT(board)
     text.SetText(message)
     text.SetPosition(position)
@@ -191,15 +195,48 @@ def add_silk_text(board, message, position, size, rotation=0):
     text.SetTextThickness(mm(size * 0.15))
     text.SetTextAngleDegrees(rotation)
     text.SetMirrored(True)
-    board.Add(text)
+    return text
+
+
+def add_silk_text(board, message, position, size, rotation=0):
+    """Print text on the back of the board, where the parts are."""
+    board.Add(silk_text(board, message, position, size, rotation))
+
+
+def add_first_fitting(board, choices, what, owner=None):
+    """Print the first choice (a list of texts) whose texts all fit: inside the board and clear of
+    the pads, other print and the parts other than owner (a footprint the texts belong to), as
+    silkmarks.py checks the polarity marks. Returns its index.
+    """
+    obstacles = silkmarks.Obstacles(board)
+    reasons = []
+    for index, texts in enumerate(choices):
+        conflict = next(filter(None, (obstacles.conflict(owner, t, t.GetLayer()) for t in texts)), None)
+        if conflict is None:
+            break
+        reasons.append(conflict)
+    else:
+        raise RuntimeError(f'no place for {what} ({", ".join(sorted(set(reasons)))})')
+    for text in texts:
+        board.Add(text)
+    return index
 
 
 def mark_pin1(board, pads, distance):
-    """Print a "1" next to pin 1."""
-    away = pads['1'] - pads['3']
-    scale = distance / max(to_mm(away.EuclideanNorm()), 1e-6)
-    offset = pcbnew.VECTOR2I(int(away.x * scale), int(away.y * scale))
-    add_silk_text(board, '1', pads['1'] + offset, 1.0)
+    """Print a "1" next to pin 1: beyond it along the row, else beside it, away from pin 2. It goes
+    at the given distance (mm) from pin 1's middle, or as little nearer as it takes to fit.
+    """
+    choices = []
+    for other in ('3', '2'):
+        away = pads['1'] - pads[other]
+        for step in range(round(distance / 2 / PIN1_STEP) + 1):
+            scale = (distance - step * PIN1_STEP) / max(to_mm(away.EuclideanNorm()), 1e-6)
+            offset = pcbnew.VECTOR2I(int(away.x * scale), int(away.y * scale))
+            choices.append([silk_text(board, '1', pads['1'] + offset, 1.0)])
+    owner = next(
+        f for f in board.GetFootprints() if any(p.GetNumber() == '1' and p.GetPosition() == pads['1'] for p in f.Pads())
+    )
+    add_first_fitting(board, choices, 'the pin 1 mark', owner)
 
 
 def add_keepout(board, name, points, allow_tracks=False):

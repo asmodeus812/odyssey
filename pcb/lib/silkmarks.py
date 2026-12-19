@@ -156,7 +156,8 @@ class Obstacles:
         return polygons
 
     def others(self, footprint):
-        reference = footprint.GetReference()
+        """The parts other than footprint; all of them if it is None."""
+        reference = footprint.GetReference() if footprint else None
         return [f for f in self.board.GetFootprints() if f.GetReference() != reference]
 
     def other_silk(self, footprint, layer):

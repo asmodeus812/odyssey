@@ -14,6 +14,7 @@ case hold the board, are kept free of copper, and the joints that bend free of v
 """
 
 import json
+import math
 import os
 import sys
 
@@ -50,6 +51,7 @@ LED_CHAIN = ['U2', 'U3', 'N', 'T2', 'T3']
 
 NOTES = ['J1=J2 FFC A', '1 DIN 2 GND', '3 VCC 4 DOUT', '5 SPARE 6 U', '7 T 8 N', '9 T2 10 T3']
 NOTES_XY = (16.2, 15.4)  # near U3, in U2's axes
+NOTES_SLIDE, NOTES_STEP = 4.0, 0.25  # mm: how far, and in what steps, add_notes may move them
 
 
 def pin_nets():
@@ -119,11 +121,25 @@ def add_j2(board, flat_map, j1_pads):
 
 # ---------------------------------------------------------------- notes and keep-outs
 def add_notes(board, flat_map, side):
+    """Print the notes at NOTES_XY or, where a line would not fit there, at the nearest place within
+    NOTES_SLIDE (in U2's axes) where they all do.
+    """
     x, y = NOTES_XY
-    x *= 1.0 if flat_map.layout['g'] > 0 else -1.0
+    sign = 1.0 if flat_map.layout['g'] > 0 else -1.0
     angle = flat_map.key_angle(ZONE_KEY)
-    for i, line in enumerate([f'THUMBS {side}', *NOTES]):
-        fb.add_silk_text(board, line, flat_map.key_point(ZONE_KEY, x, y - i * 1.0), 0.8, angle)
+    lines = [f'THUMBS {side}', *NOTES]
+    steps = range(-round(NOTES_SLIDE / NOTES_STEP), round(NOTES_SLIDE / NOTES_STEP) + 1)
+    shifts = [(i * NOTES_STEP, j * NOTES_STEP) for i in steps for j in steps]
+    shifts = sorted((s for s in shifts if math.hypot(*s) <= NOTES_SLIDE), key=lambda s: (math.hypot(*s), s))
+    choices = [
+        [
+            fb.silk_text(board, line, flat_map.key_point(ZONE_KEY, sign * (x + dx), y + dy - i * 1.0), 0.8, angle)
+            for i, line in enumerate(lines)
+        ]
+        for dx, dy in shifts
+    ]
+    index = fb.add_first_fitting(board, choices, 'the notes')
+    print(side, 'notes moved by {:+.2f}, {:+.2f} mm'.format(*shifts[index]))
 
 
 def add_flex_keepouts(board, flat_map, areas):
