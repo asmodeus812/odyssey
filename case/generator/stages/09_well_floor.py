@@ -312,7 +312,7 @@ def lower_band_to_case_top(S):
         line[-1] -= max(np.max(np.polyval(line, along) - wall_top), 0.0) + 2 * STEP_EPSILON
         line_z = np.polyval(line, (face_top[band] - origin) @ direction)
         plane_top = S['zH0'][band] + S['gH'][band] * S['st'][band]
-        drop = hinge(plane_top - line_z, setting('STEPBTR', 0.5))
+        drop = hinge(plane_top - line_z, BAND_DROP_ROUND)
         S['zH0'][band] -= drop
         S['dnb'] = np.zeros(len(S['st']))
         S['dnb'][band] = drop

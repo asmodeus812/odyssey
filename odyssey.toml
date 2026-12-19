@@ -22,7 +22,9 @@ rim_front = 5.0           # mm   how high the front lip (bottom row) stands abov
                           #      Up to 3.0 the lip in front of each key sets it; the rest is a smooth rise from the front
                           #      pinky corner to the thumbs, fading out up the pinky side and into the thumbs' lip, which
                           #      it never stands above
-rim_back = 5.0            # mm   height of the back lip (number row) above the plates: 0 to 8
+rim_back = 5.0            # mm   height of the back lip (number row) above the plates: 0 to 8, and at least what the
+                          #      steps between the columns allow (they go on back under it), 3.15 with the default
+                          #      layout and opening_edge_round: less, the build stops and says the least
 rim_thumb = 4.5           # mm   how high the lip around the thumb keys stands above their plates, all around them: 0 to
                           #      6.0 (more makes a groove behind it, toward the shelf). It stands beside their keycaps,
                           #      key_clearance outside each cap's outline, so a pressed cap never comes down on it. Where

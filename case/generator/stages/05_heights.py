@@ -27,6 +27,8 @@ Provides: nearest                            the key nearest to a point
           build_ring, build_hull_ring, check_segments
                                              rings and segments
           main_corners                       the main well's corners, as build_ring gives them
+          RIM_BACK_LEAST                     the least rim_back for this layout (the build stops below it)
+          BAND_DROP_ROUND                    how far stage 09 rounds the start of the band's drop
           shelf(x, y), SHELF_PLANE           the shelf's height; its plane (z, dz/dx, dz/dy)
           shelf_level_y, SHELF_LEVEL_ROUND   it levels off behind shelf_level_y +- SHELF_LEVEL_ROUND
           c6_lip_points                      (point, height) along c6's inner lip
@@ -483,6 +485,45 @@ def check_segments(segments, main):
 
 main_corners = build_ring(main_opening, True)[4]
 check_segments(build_ring(thumb_opening, False)[3], False)
+
+
+# ---------------------------------------------------------------- the least back lip
+# Behind the number row each step between two columns goes on back under the back lip: the band, the high column's
+# plate continued (case_steps). Stage 09 keeps the band's top under the lip's round, OPENING_ROUND below the lip and
+# 2 STEP_EPSILON more, by lowering it along one straight line. It can't lower a band with no more than 3 stations of
+# its own (stage 03 added the rest, "ext"), and where a band it lowers meets the well, its drop (rounded over
+# BAND_DROP_ROUND) would leave a fin. There the band's top climbs above the high plate under the lip, and the lip stands
+# rim_back above that plate: so rim_back must be at least OPENING_ROUND + 2 STEP_EPSILON + that climb.
+BAND_DROP_ROUND = setting('STEPBTR', 0.5)  # stage 09 rounds the start of the band's drop over this much
+
+
+def least_rim_back():
+    """The least rim_back with which stage 09 keeps every band under the back lip's round, and the step that sets it."""
+    edge = joined_opening.exterior
+    least, worst = -np.inf, None
+    for S in STEPS:
+        band = np.nonzero(S['band'])[0]
+        fitted = np.count_nonzero(S['band'] & S['valid'] & ~S['ext'])
+        kept, extra = (band, 0.0) if fitted <= 3 else (band[-1:], BAND_DROP_ROUND)
+        if len(kept):
+            top = S['P'][kept] + S['st'][kept, None] * S['N'][kept]
+            lip = shapely.get_coordinates(
+                shapely.line_interpolate_point(edge, shapely.line_locate_point(edge, shapely.points(top)))
+            )
+            key = KEY[S['kh'][0]]
+            climb = S['zH0'][kept] + S['gH'][kept] * S['st'][kept] - np.array([plate_z(key, p) for p in lip])
+            need = OPENING_ROUND + 2 * STEP_EPSILON + extra + float(climb.max())
+            least, worst = (need, S) if need > least else (least, worst)
+    return np.ceil(least * 100 - 1e-6) / 100, worst
+
+
+RIM_BACK_LEAST, rim_back_step = least_rim_back()
+if RIM_BACK < RIM_BACK_LEAST - 1e-9:
+    sys.exit(
+        'case.rim_back is %g, but with this [layout] and case.opening_edge_round it must be at least %.2f: lower, the'
+        ' round of the lip behind the number row cuts into the top of the step from c%d down to c%d, which goes on back'
+        ' under it' % (RIM_BACK, RIM_BACK_LEAST, rim_back_step['hi'], rim_back_step['lo'])
+    )
 
 
 # ---------------------------------------------------------------- the shelf
