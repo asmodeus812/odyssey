@@ -114,9 +114,13 @@ def report_boards_in_case():
         ' / clips %.3f mm3' % overlap
     )
     if overlap[1] > MAX_BOARD_OVERLAP:
+        by_key = sorted(((body ^ exact_board(kid, left_flat_pieces)).volume(), kid) for kid in left_flat_pieces)[::-1]
         sys.exit(
-            'the circuit boards do not fit: %.1f mm3 of them is inside the case. A smaller skin_min or keycap_height'
-            ' makes room, and so does [layout] closer to the defaults.' % overlap[1]
+            'the circuit boards do not fit: %.1f mm3 of them is inside the case, most under %s. The case comes nearest'
+            ' the boards where it is low or narrow: higher rims (rim_side, rim_front, rim_back, rim_thumb) or wider'
+            ' margins (pinky_margin, back_margin, thumb_margin) beside those keys, or a smaller skin_min or'
+            ' board_clearance, make room, and so does [layout] closer to the defaults.'
+            % (overlap[1], ', '.join('%s (%.1f mm3)' % (kid, volume) for volume, kid in by_key[:3] if volume > 0.005))
         )
     if right_flat_pieces:
         print(

@@ -11,8 +11,8 @@ spots, a narrow ridge of thick skin is smoothed away (SKIN_BLEND).
 Takes:    the top on the fine grid (07); the well floor and the holders (09); the board clearance
           (03); the dimensions of stage 10; body.
 Provides: body                                with the recess for the cover and the interior cut
-          visible_top                         height of the visible top on the fine grid, the floor
-                                              included in the opening
+          visible_top                         height of the visible top on the fine grid: the floor in
+                                              the opening, the top elsewhere
           interior_top, interior_top_clamped  the interior's top on that grid; the same, at least
                                               0.5
           cut_limit_top                       the visible top offset down by MIN_CUT_WALL
@@ -34,10 +34,12 @@ floor_height = mtri.LinearTriInterpolator(
     mtri.Triangulation(floor_xy[:, 0], floor_xy[:, 1], floor_triangles), floor_heights
 )
 floor_z = np.ma.filled(floor_height(fine_grid_x, fine_grid_y), np.nan)
-# The floor is seen only in the opening, which the shell has a hole for. Past it, the floor reaches on under the case's
-# top (FLOOR_REACH), where the top is what is seen.
+# The floor is seen only in the opening, which the shell has a hole for, and there it is all that is seen: the top's
+# heights in the opening only shape its edge (stage 07 continues its bend into the opening, down to the outline's
+# height beside a narrow strip). Past it, the floor reaches on under the case's top (FLOOR_REACH), where the top is what
+# is seen. As off_grid_samples and skin_samples.
 in_opening_fine = ~np.isnan(floor_z) & shapely.contains_xy(joined_opening, fine_grid_x, fine_grid_y)
-visible_top = np.where(in_opening_fine, np.minimum(top_z, floor_z), top_z)
+visible_top = np.where(in_opening_fine, floor_z, top_z)
 visible_top[~in_outline_fine] = (
     0.0  # so that the skin is measured from the outer walls too
 )
