@@ -18,7 +18,9 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from envelopes import HALF_1U, UNIT, KeySolids, clearances, gap  # noqa: E402
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'generator'))
+from case_steps import MIN_WALL  # noqa: E402  the thinnest wall the case may have, also between a U key and the others
+from envelopes import HALF_1U, HOLDER_HOLE, UNIT, KeySolids, clearances, gap  # noqa: E402
 
 
 # what odyssey.toml sets
@@ -31,7 +33,6 @@ HOLDER_GAP = setting('THUMB_SPACING', 1.0)  # between the long sides of the hold
 SOLVED_PITCH = 10.0  # degrees that the row's fronts are up while the keys are placed
 U_LEAN = SOLVED_PITCH + setting('UPPER_THUMB_TILT', 4.0)  # degrees that the U keys lean ...
 EXTRA_DISTANCE = setting('THUMB_DISTANCE', 0.0)  # of T3 from c4r4, mm
-MIN_WALL = 1.0  # least wall between a U key and the others, mm
 # Least gap between the case's openings around two keys' caps, where a fin of material stays between
 # them, mm: the case would bridge a smaller gap, with slivers.
 MIN_FIN = 3.0
@@ -40,10 +41,7 @@ MIN_BEHIND = 21.0  # of a U key behind the key in front of it, mm: less would be
 ROW_SIZE = setting('THUMB_SIZE', 1.25)  # units
 HALF_EXTRA = (ROW_SIZE - 1) * UNIT / 2  # how much longer than a 1u key they are, at each end
 HALF_ROW = HALF_1U + HALF_EXTRA
-LEVEL_DROP = 2.0 * HALF_ROW / 11.38125  # mm that levelling lowers the middles of T3, T2 and N: 2 mm for 1.25u
-# How much higher the U keys are than the keys in front of them, mm, before levelling
-U_LIFT = setting('UPPER_THUMB_HEIGHT', 3.0) - LEVEL_DROP
-RIM_Y = 6.95  # mm from the middle of a key to the edge of its switch hole
+U_LIFT = setting('UPPER_THUMB_HEIGHT', 3.0)  # how much higher the U keys are than the keys in front of them, mm
 
 NO_PLACE = (
     'The thumb keys find no place beside the key well: set the thumb options and curls and rolls in [layout] nearer to'
@@ -204,7 +202,7 @@ def staggered_t3(distance):
 def rim_offset(t3):
     """How far the back edge of T3's switch hole is behind the middle of c4r4."""
     along = C4R4[:2, 1] / np.linalg.norm(C4R4[:2, 1])
-    return float(((t3 @ [0, RIM_Y, 0, 1])[:2] - C4R4[:2, 3]) @ along)
+    return float(((t3 @ [0, HOLDER_HOLE, 0, 1])[:2] - C4R4[:2, 3]) @ along)
 
 
 def row_frames(t3, pitch):
@@ -215,8 +213,12 @@ def row_frames(t3, pitch):
 
 
 def u_frame(lower, behind, aside=0.0):
-    """A U key behind its lower key, and U_LIFT higher."""
-    up = (U_LIFT - behind * lower[2, 1] - aside * lower[2, 0]) / lower[2, 2]
+    """A U key behind its lower key, U_LIFT higher than the lower key's middle will be once levelled.
+
+    Levelling turns the lower key about the back edge of its holder, HALF_ROW behind its middle, until it is level:
+    its middle ends at the height of that edge. So the U key is U_LIFT above that edge.
+    """
+    up = (U_LIFT - (behind - HALF_ROW) * lower[2, 1] - aside * lower[2, 0]) / lower[2, 2]
     return lower @ shift(aside, behind, up) @ turn_x(U_LEAN)
 
 

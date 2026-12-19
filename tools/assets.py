@@ -3,7 +3,8 @@
     python tools/assets.py inputs [--config FILE] [--low-memory]
 
   inputs  the key layout, from [layout] in odyssey.toml, and what follows from it, in case/generator/data/ and
-          pcb/lib/. Run it after you move keys. Stops first if the key-well board cannot bend to the layout.
+          pcb/lib/. Run it after you move keys. Stops first if the key-well board cannot bend to the layout, or if
+          c5 and c6 differ by less than the step that the case needs between them.
 """
 import argparse
 import json
@@ -17,10 +18,12 @@ sys.path.insert(0, REPO)
 from odyssey import (  # noqa: E402
     LAYOUT_USED,
     WORK,
-    BuildError,
     Builder,
+    BuildError,
+    check_c6_step,
     layout_env,
     load_config,
+    make_empty,
     make_folder,
     run,
     say,
@@ -32,8 +35,47 @@ def make_layout(bld, work, log, env):
     target = os.path.join(work, 'layout')
     job = bld.heavy(['sh', 'case/source/layout/layout.sh', target])
     run(job, log, 1200, dict(bld.env, **env))
+    with open(log) as f:  # with well_row_gap or well_column_gap: how far the rows and columns moved, what holds them
+        for line in f:
+            if line.startswith(('well_row_gap:', 'well_column_gap:')):
+                say('    ' + line.strip())
     check_board_bends(os.path.join(target, 'keyframes.json'), env)
+    check_c6_step(os.path.join(target, 'keyframes.json'), bld.cfg)
+    moved = moved_boards(os.path.join(DATA, 'keyframes.json'), os.path.join(target, 'keyframes.json'))
     shutil.copy(os.path.join(target, 'keyframes.json'), os.path.join(DATA, 'keyframes.json'))
+    if moved:
+        say(
+            '  NOTE: the keys of the %s moved, so the %s made before do not fit them, nor do the boards already'
+            ' ordered. Next: python -m odyssey build pcb (about 2 h: the new boards, routed again), then build case,'
+            ' and order the new boards from bin/pcb/'
+            % (' and '.join(moved), ' and '.join(BOARD_NAMES[m] for m in moved))
+        )
+
+
+BOARD_NAMES = {'key well': 'key-well boards', 'thumb cluster': 'thumb boards'}
+
+
+def moved_boards(old, new):
+    """The groups of keys, key well and thumb cluster, whose keys moved against each other: their boards change. A
+    group that only moved as a whole keeps its board.
+    """
+    import numpy as np
+
+    def frames(path):
+        with open(path) as f:
+            return {key['id']: np.array(key['matrix'], float) for key in json.load(f)['keys']}
+
+    def within(frames, keys):
+        first = np.linalg.inv(frames[keys[0]])
+        return np.array([first @ frames[key] for key in keys])
+
+    before, after = frames(old), frames(new)
+    moved = []
+    for group, is_member in (('key well', lambda k: k[0] == 'c'), ('thumb cluster', lambda k: k[0] != 'c')):
+        keys = sorted(k for k in after if is_member(k))
+        if set(keys) - set(before) or np.abs(within(before, keys) - within(after, keys)).max() > 1e-6:
+            moved.append(group)
+    return moved
 
 
 def check_board_bends(keyframes, env):
@@ -45,6 +87,11 @@ def check_board_bends(keyframes, env):
 
     settings = [float(env[name]) for name in ('PINKY_NUMBER_ROW_BACK', 'PINKY_STAGGER', 'CURL_C0C1')]
     problems = geom.number_row_problems(keyframes, *settings)
+    if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
+        problems.append(
+            'These values are for well_row_gap %g (well_keycap_profile %s); 0, the measured spacing, or a larger gap'
+            ' leaves the board more room' % (float(env['WELL_ROW_GAP']), env['WELL_KEYCAP_PROFILE'])
+        )
     if problems:
         raise BuildError('\n'.join(problems))
 
@@ -58,7 +105,7 @@ def make_holders(bld, log, env):
 def inputs(bld):
     env = layout_env(bld.cfg)
     work = make_folder(WORK, 'inputs')
-    log = os.path.join(work, 'inputs.log')
+    log = make_empty(os.path.join(work, 'inputs.log'))
     make_layout(bld, work, log, env)
     make_holders(bld, log, env)
 

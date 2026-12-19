@@ -1,5 +1,5 @@
-"""row5.py IN OUT: move the bottom keys of columns c2 and c3 in line with the rest of their column. Stops
-if two keys of the well are then too close.
+"""row5.py IN OUT: stops if two keys of the well are too close. in_line, which shape.py calls, moves the bottom keys of
+columns c2 and c3 in line with the rest of their column.
 
 A column is an arc: turning each key by the same angle gives the next one. Here that turn is taken
 from two models, with 4 and 5 rows, and applied to the column's r3 key.
@@ -14,7 +14,15 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from envelopes import KeySolids, far_enough  # noqa: E402
+from envelopes import (  # noqa: E402
+    WELL_COLUMN_GAP,
+    WELL_LEAST_GAP,
+    WELL_PROFILE,
+    WELL_ROW_GAP,
+    far_enough,
+    well_cap_gap,
+    well_key,
+)
 
 BASE_NUDGE = [0, 0, 0.5, 2.2, 0]  # mm in x, by column: the 5-row model moved its bottom keys by this much, which is undone
 OPTIONS = {  # by column: the options of odyssey.toml [layout] that move its keys
@@ -34,20 +42,32 @@ def arc_step(column, stock_frames, base_frames):
     return np.linalg.inv(nudge) @ base_frames[column] @ np.linalg.inv(stock_frames[column])
 
 
+def in_line(frames):
+    """Put c2r4 and c3r4 one arc step below their column's r3 key."""
+    steps = np.load(os.path.join(HERE, 'arc_steps.npz'))
+    for column in (2, 3):
+        frames['c%dr4' % column] = arc_step(column, steps['OLD'], steps['NEW']) @ frames['c%dr3' % column]
+
+
 def check_conflicts(frames):
     """Stop if two keys of the well are too close. thumbs.py keeps its own keys clear."""
-    solids = {key: KeySolids(frames[key]) for key in frames if key[0] == 'c'}
+    solids = {key: well_key(key, frames[key]) for key in frames if key[0] == 'c'}
     pairs = []
     for a, b in itertools.combinations(sorted(solids), 2):
         near = np.linalg.norm(frames[a][:3, 3] - frames[b][:3, 3]) <= 40
-        if near and not far_enough(solids[a], solids[b]):
+        if near and not far_enough(solids[a], solids[b], well_cap_gap(a, b)):
             pairs.append((a, b))
     if pairs:
         options = [option for pair in pairs for key in pair for option in OPTIONS[int(key[1])]]
         sys.exit(
-            'layout: %s would touch: bring %s closer to the default'
+            'layout: %s would touch (%s keycaps, at least %g mm apart, %g in a column, %g between columns): bring %s'
+            ' closer to the default'
             % (
                 ', '.join('%s and %s' % pair for pair in pairs),
+                WELL_PROFILE,
+                WELL_LEAST_GAP,
+                WELL_ROW_GAP,
+                WELL_COLUMN_GAP,
                 ' or '.join(dict.fromkeys(options)),
             )
         )
@@ -55,16 +75,9 @@ def check_conflicts(frames):
 
 def main():
     source, target = sys.argv[1], sys.argv[2]
-    frames = np.load(os.path.join(HERE, 'arc_steps.npz'))
-    stock_frames, base_frames = frames['OLD'], frames['NEW']
     with open(source) as f:
         layout = json.load(f)
     keys = {key['id']: key for key in layout['keys']}
-    for column in (2, 3):
-        key = keys['c%dr4' % column]
-        r3 = np.array(keys['c%dr3' % column]['matrix'])
-        frame = arc_step(column, stock_frames, base_frames) @ r3
-        key['matrix'] = frame.round(9).tolist()
     check_conflicts({name: np.array(key['matrix']) for name, key in keys.items()})
     with open(target, 'w') as f:
         json.dump(layout, f, indent=1)
