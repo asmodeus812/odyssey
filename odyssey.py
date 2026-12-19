@@ -162,7 +162,9 @@ LAYOUT = {
     # 0: as measured; else the least gap between two keycaps of neighbouring columns, as well_row_gap
     'well_column_gap': ('WELL_COLUMN_GAP', 0.6, (0, 2.2)),
     'thumb_key_size': ('THUMB_SIZE', 1.25, (1, 1.5)),
-    'thumb_spacing': ('THUMB_SPACING', 1.0, (1, 4)),
+    # the least gap between the caps of two neighbouring thumb keys, in 3D as they end up (curve, tilt); N stays where
+    # the measured layout puts it (thumbs.py ANCHOR_HOLDER_GAP)
+    'thumb_spacing': ('THUMB_SPACING', 0.3, (0.3, 4)),
     'thumb_curve': ('THUMB_CURVE', 5.0, (0, 8)),
     'upper_thumb_tilt': ('UPPER_THUMB_TILT', 4.0, (0, 15)),
     'upper_thumb_height': ('UPPER_THUMB_HEIGHT', 3.0, (0, 4)),

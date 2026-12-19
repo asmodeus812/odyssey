@@ -150,7 +150,10 @@ well_column_gap = 0.6     # mm   0 keeps the measured spacing. Else, after the r
                           #      2.2. c3 stays. A gap needs a key_clearance of about half of it (the openings of c0
                           #      and c1 must meet), and new key-well boards, as well_row_gap
 thumb_key_size = 1.25     # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size
-thumb_spacing = 1.0       # mm   gap between the holders of those keys
+thumb_spacing = 0.3       # mm   least gap between the caps of neighbouring thumb keys, all five, pressed or not, as they
+                          #      are curved and tilted: 0.3 to 4. Where the parts below hold two caps farther apart, they
+                          #      stay farther apart. N stays; T2, T3 and the upper keys move to it (the cluster moves
+                          #      away from the key well only where T3 would come too close)
 thumb_curve = 5.0         # deg  how much more each of them slopes down to the inner side than the one before
 upper_thumb_tilt = 4.0    # deg  how much the two upper thumb keys tilt towards you
 upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front of them

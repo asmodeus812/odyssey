@@ -2,14 +2,21 @@
 
 T3, T2 and N, 1.25u keys or THUMB_SIZE (environment), are side by side and parallel; U2 and U3 are 1u keys behind T2 and N.
 
-1. Solve: place them as close as the clearances allow, plus THUMB_DISTANCE (environment) to c4r4. T3 is on c4r4's inner plate edge, T2 and N are
-   each HOLDER_GAP from the one before, U2 and U3 are lifted and lean behind T2 and N.
+Their caps are the real caps of the case (envelopes.thumb_key): neighbouring caps are THUMB_SPACING (environment:
+thumb_spacing) apart where they come closest, in 3D, at any travel, as the keys end up: curved, levelled and tilted.
+
+1. Solve: place them as close as the clearances allow, plus THUMB_DISTANCE (environment) to c4r4. T3 is on c4r4's inner
+   plate edge, the holders of T2 and N each ANCHOR_HOLDER_GAP from the one before: that puts N, the anchor, at any
+   THUMB_SPACING. Then T2 and T3 are put THUMB_SPACING apart, back from N, which stays. U2 and U3 are lifted and lean
+   behind T2 and N, THUMB_SPACING from their caps and MIN_WALL of case from the row's openings, as they end up once
+   levelled (2).
 2. Level: turn T3, T2 and N about the back edges of their holders until they are level; then put U3
    straight behind N again: turned to its yaw and moved level onto its long axis, keeping its height,
    tilt and distance.
 3. Only where the case between the openings of the thumb keys and those of the key well (case_keys.thumb_fin, with
    CLR and CAPZ from the environment: key_clearance and keycap_height) would be thinner than case_keys.FIN_MIN on
-   these places: solve and level again with T3 farther from c4r4, the least that leaves FIN_MIN.
+   these places, or a key of the row too close to the key well (a larger thumb_spacing moves T3 towards it): move
+   the cluster farther from c4r4, the least that leaves room. Then N moves too.
 """
 
 import json
@@ -22,7 +29,7 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'generator'))
-from case_keys import FIN_MIN, thumb_fin  # noqa: E402  the case between the openings of the thumbs and the key well
+from case_keys import FIN_MIN, THUMB_ROW, thumb_fin  # noqa: E402  the case between the thumb and key-well openings
 from case_steps import MIN_WALL  # noqa: E402  the thinnest wall the case may have, also between a U key and the others
 from envelopes import (  # noqa: E402
     HALF_1U,
@@ -32,6 +39,7 @@ from envelopes import (  # noqa: E402
     KeySolids,
     clearances,
     gap,
+    thumb_key,
 )
 
 
@@ -41,7 +49,10 @@ def setting(name, default):
 
 
 ROLL_STEP = setting('THUMB_CURVE', 5.0)  # degrees that each next key of the row rolls down
-HOLDER_GAP = setting('THUMB_SPACING', 1.0)  # between the long sides of the holders, mm
+# Least gap between the real caps of two neighbouring thumb keys, mm
+THUMB_SPACING = setting('THUMB_SPACING', 0.3)
+# Gap between the holders of T3, T2 and N in the row that puts N, mm: the row of the measured layout. N stays there
+ANCHOR_HOLDER_GAP = 1.0
 SOLVED_PITCH = 10.0  # degrees that the row's fronts are up while the keys are placed
 U_LEAN = SOLVED_PITCH + setting('UPPER_THUMB_TILT', 4.0)  # degrees that the U keys lean ...
 EXTRA_DISTANCE = setting('THUMB_DISTANCE', 0.0)  # of T3 from c4r4, mm
@@ -147,9 +158,7 @@ C4R4 = well_frames['c4r4']
 
 
 def thumb_solids(frames):
-    return {
-        key: KeySolids(frames[key], HALF_ROW if key in ROW else HALF_1U) for key in THUMBS
-    }
+    return {key: thumb_key(frames[key], THUMB_ROW, ROW_SIZE if key in ROW else 1.0) for key in THUMBS}
 
 
 def slack(gaps):
@@ -159,6 +168,12 @@ def slack(gaps):
     """
     cap, socket = gaps
     return min(cap - MIN_CAP_GAP, socket - MIN_SOCKET_GAP)
+
+
+def thumb_slack(a, b, spacing=THUMB_SPACING):
+    """The same, of two thumb keys: their real caps spacing apart, the parts below them MIN_SOCKET_GAP."""
+    cap, socket = clearances(a, b)
+    return min(cap - spacing, socket - MIN_SOCKET_GAP)
 
 
 def well_slack(key):
@@ -181,10 +196,6 @@ def wall_between(a, b):
 def fin_between(a, b):
     """The gap between the holes in the case for two caps."""
     return gap(a.opening(12.0), b.opening(12.0), 10.0)
-
-
-def holder_gap(a, b):
-    return gap(a.holder, b.holder)
 
 
 # ---------------------------------------------------------------- the cluster
@@ -226,20 +237,20 @@ def row_frames(t3, pitch):
     return {'T3': drop(t3), 'T2': drop(t2), 'N': drop(t2 @ step)}
 
 
-def u_frame(lower, behind, aside=0.0):
+def u_frame(lower, behind):
     """A U key behind its lower key, U_LIFT higher than the lower key's middle will be once levelled.
 
     Levelling turns the lower key about the back edge of its holder, HALF_ROW behind its middle, until it is level:
     its middle ends at the height of that edge. So the U key is U_LIFT above that edge.
     """
-    up = (U_LIFT - (behind - HALF_ROW) * lower[2, 1] - aside * lower[2, 0]) / lower[2, 2]
-    return lower @ shift(aside, behind, up) @ turn_x(U_LEAN)
+    up = (U_LIFT - (behind - HALF_ROW) * lower[2, 1]) / lower[2, 2]
+    return lower @ shift(0, behind, up) @ turn_x(U_LEAN)
 
 
-def u_frames(row, u2_behind, u3_behind, u3_aside=0.0):
+def u_frames(row, u2_behind, u3_behind):
     return {
         'U2': u_frame(row['T2'], u2_behind),
-        'U3': u_frame(row['N'], u3_behind, u3_aside),
+        'U3': u_frame(row['N'], u3_behind),
     }
 
 
@@ -254,36 +265,48 @@ def solve_t3(c4r4):
     return bisect(feasible, -4.0, 20.0, 20)
 
 
-def solve_row_pitch(t3):
-    """The least distance between the centres of T3, T2 and N."""
-
-    def row_solids(pitch):
-        frames = row_frames(t3, pitch)
-        return [KeySolids(frames[key], HALF_ROW) for key in ROW]
+def solve_row_pitch(t3, spacing):
+    """The least distance between the centres of T3, T2 and N, with their caps spacing apart once levelled."""
 
     def gap_slack(pitch):
-        a, b, c = row_solids(pitch)
-        return min(holder_gap(a, b) - HOLDER_GAP, holder_gap(b, c) - HOLDER_GAP)
+        frames = level_row(row_frames(t3, pitch))
+        a, b, c = (thumb_key(frames[key], THUMB_ROW, ROW_SIZE) for key in ROW)
+        return min(thumb_slack(a, b, spacing), thumb_slack(b, c, spacing))
 
-    def clearance_slack(pitch):
-        a, b, c = row_solids(pitch)
-        between = min(slack(clearances(a, b)), slack(clearances(b, c)))
-        return min(between, well_slack(b), well_slack(c))
+    return bisect(gap_slack, 15.0, 30.0, 22)
 
-    pitch = bisect(gap_slack, 15.0, 30.0, 22)
-    if clearance_slack(pitch) < 0:
-        pitch = bisect(lambda p: min(gap_slack(p), clearance_slack(p)), pitch, 34.0, 18)
-    return pitch
+
+def anchor_pitch(t3):
+    """The distance between the centres of T3, T2 and N with their holders ANCHOR_HOLDER_GAP apart: it puts N."""
+
+    def gap_slack(pitch):
+        frames = row_frames(t3, pitch)
+        a, b, c = (KeySolids(frames[key], HALF_ROW) for key in ROW)
+        return min(gap(a.holder, b.holder), gap(b.holder, c.holder)) - ANCHOR_HOLDER_GAP
+
+    return bisect(gap_slack, 15.0, 30.0, 22)
+
+
+def anchored_row(t3):
+    """T3, T2 and N THUMB_SPACING apart, with N where anchor_pitch puts it: their turns do not depend on the
+    spacing, so the row only moves.
+    """
+    anchor = row_frames(t3, anchor_pitch(t3))['N']
+    row = row_frames(t3, solve_row_pitch(t3, THUMB_SPACING))
+    move = shift(*(anchor[:3, 3] - row['N'][:3, 3]))
+    return {key: move @ frame for key, frame in row.items()}
 
 
 def solve_u_keys(row):
-    """How far U2 and U3 are behind the lower keys, and U3 to the side."""
+    """How far U2 and U3 are behind the lower keys. Their limits are checked on the keys as they end up, levelled
+    (level): levelling puts U3 straight behind N again, which moves it, so a limit checked before it would not hold.
+    """
 
     def u_slack(key, others, *places):
-        """How much room a U key has to these keys; also all the solids."""
-        solids = thumb_solids({**row, **u_frames(row, *places)})
+        """How much room a U key has to these keys, levelled; also all the solids."""
+        solids = thumb_solids(level({**row, **u_frames(row, *places)}))
         u = solids[key]
-        values = [slack(clearances(u, solids[other])) for other in others]
+        values = [thumb_slack(u, solids[other]) for other in others]
         values += [wall_between(u, solids[t]) - MIN_WALL for t in ROW]
         return min(values), solids
 
@@ -293,29 +316,31 @@ def solve_u_keys(row):
     def u3_slack(behind):
         return u_slack('U3', [*ROW, 'U2'], u2_behind, behind)[0]
 
-    def u3_fin_slack(aside):
-        value, solids = u_slack('U3', [*ROW, 'U2'], u2_behind, u3_behind, aside)
-        return min(value, fin_between(solids['U2'], solids['U3']) - MIN_FIN)
-
     # The keys of the well are beside a U key, not in front of it: moving it back does not take it
     # away from them, it only slides it along them. So it stays where its own row puts it, and stops
     # the build if a well key is too close there.
     u2_behind = first_feasible(u2_slack, MIN_BEHIND, 40.0)
     u3_behind = first_feasible(u3_slack, MIN_BEHIND, 40.0)
-    u3_aside = first_feasible(u3_fin_slack, 0.0, 8.0)
-    solids = u_slack('U3', [], u2_behind, u3_behind, u3_aside)[1]
+    solids = u_slack('U3', [], u2_behind, u3_behind)[1]
     for key in ('U2', 'U3'):
         if well_slack(solids[key]) < 0:
             sys.exit(U_TOO_CLOSE % key)
-    return u2_behind, u3_behind, u3_aside
+    return u2_behind, u3_behind
 
 
-def solve(extra=0.0):
-    """The thumb keys, not levelled yet. extra: how much farther T3 is from c4r4."""
-    t3 = staggered_t3(solve_t3(KeySolids(C4R4)) + EXTRA_DISTANCE + extra)
-    row = row_frames(t3, solve_row_pitch(t3))
+def solve(distance):
+    """The thumb keys, not levelled yet, with T3 this far from c4r4."""
+    row = anchored_row(staggered_t3(distance))
     frames = {**row, **u_frames(row, *solve_u_keys(row))}
     return {key: frame.round(9) for key, frame in frames.items()}
+
+
+def moved_out(frames, distance, extra):
+    """The keys of solve(distance), with T3 extra farther from c4r4: the cluster only moves, as its turns and its
+    keys' places to each other do not depend on the distance, so it is not solved again.
+    """
+    step = shift(*(staggered_t3(distance + extra)[:3, 3] - staggered_t3(distance)[:3, 3]))
+    return {key: (step @ frame).round(9) for key, frame in frames.items()}
 
 
 # ---------------------------------------------------------------- level
@@ -353,13 +378,19 @@ def aligned_behind(frame, lower):
     return result
 
 
-def level(frames):
+def level_row(frames):
+    """T3, T2 and N levelled, the other keys as they are."""
     result = dict(frames)
     # one rotation for all three, so that they stay parallel
     rotation = levelling_rotation(frames['T3'][:3, 1])
     for key in ROW:
         back = (frames[key] @ [0, HALF_ROW, 0, 1])[:3]
         result[key] = shift(*back) @ rotation @ shift(*(-back)) @ frames[key]
+    return result
+
+
+def level(frames):
+    result = level_row(frames)
     result['U3'] = aligned_behind(frames['U3'], result['N'])
     return result
 
@@ -379,10 +410,19 @@ def case_fin(frames):
     return thumb_fin(keys, WELL_PROFILE, CAP_TOP, CAP_CLEARANCE)[0]
 
 
+def room(frames):
+    """How much room the thumb keys (solve) leave the key well: below 0, too little."""
+    near = min(well_slack(KeySolids(frames[key], HALF_ROW)) for key in ROW)
+    return min(case_fin(level(frames)) - FIN_MIN, near)
+
+
 def main():
-    frames = level(solve())
-    if case_fin(frames) < FIN_MIN:
-        frames = level(solve(bisect(lambda extra: case_fin(level(solve(extra))) - FIN_MIN, 0.0, 10.0, 14)))
+    distance = solve_t3(KeySolids(C4R4)) + EXTRA_DISTANCE
+    frames = solve(distance)
+    if room(frames) < 0:
+        extra = bisect(lambda extra: room(moved_out(frames, distance, extra)), 0.0, 10.0, 14)
+        frames = moved_out(frames, distance, extra)
+    frames = level(frames)
     for key in layout['keys']:
         if key['group'] == 'thumb':
             key['matrix'] = frames[key['id']].round(9).tolist()

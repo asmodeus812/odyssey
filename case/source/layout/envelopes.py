@@ -5,7 +5,8 @@ In a key's own axes, x runs across the key, y along it, and z = 0 is the top of 
 The caps of the key well are the real caps of a keycap profile (keycaps.py cap_points), WELL_KEYCAP_PROFILE in the
 environment (odyssey.toml [layout] well_keycap_profile), and their gaps are the real ones, at any key travel. Two of
 them stay the profile's least gap apart, two of the same column WELL_ROW_GAP (well_row_gap) and two of neighbouring
-columns WELL_COLUMN_GAP (well_column_gap) if that is more. The thumb keys keep a plain block, MIN_CAP_GAP apart.
+columns WELL_COLUMN_GAP (well_column_gap) if that is more. The thumb keys have the same real caps, of the bottom row and
+as long as the key (thumb_key); thumbs.py keeps them THUMB_SPACING (thumb_spacing) apart.
 """
 
 import functools
@@ -128,14 +129,19 @@ def clearances(a, b, cap_far=30.0):
 
 
 @functools.cache
-def real_cap(row):
-    """The real cap of a key-well row, as it sweeps from pressed to not pressed, in the key's axes."""
-    return m3.Manifold.hull_points(keycaps.cap_points(WELL_PROFILE, row))
+def real_cap(row, u=1.0):
+    """The real cap of a key-well row, u units long, as it sweeps from pressed to not pressed, in the key's axes."""
+    return m3.Manifold.hull_points(keycaps.cap_points(WELL_PROFILE, row, u))
 
 
 def well_key(key, frame):
     """The solids of a key of the well, by its name c<column>r<row>, with the real cap of its row."""
     return KeySolids(frame, cap=real_cap(int(key[3])))
+
+
+def thumb_key(frame, row, u):
+    """The solids of a thumb key, u units long, with the real cap of a key-well row: case_keys.THUMB_ROW, the case's."""
+    return KeySolids(frame, HALF_1U + (u - 1) * UNIT / 2, cap=real_cap(row, u))
 
 
 def well_caps_gap(a, b, frame_a, frame_b, least):

@@ -95,12 +95,13 @@ def real_caps(profile):
         return {row: shapes[row] for row in shapes.files}
 
 
-def cap_points(profile, row):
-    """The corners of the real cap of a key-well row (0 the number row .. 4), from pressed to not pressed, in the key's
-    axes (z = 0: the top of its plate): their hull is the space the cap sweeps.
+def cap_points(profile, row, u=1.0):
+    """The corners of the real cap of a key-well row (0 the number row .. 4), for a key u units long, from pressed to
+    not pressed, in the key's axes (z = 0: the top of its plate): their hull is the space the cap sweeps. A longer cap
+    is the same cap with a straight middle (UNIT_LENGTH per unit), as real_footprint.
     """
     data = PROFILES[profile]
-    cap = real_caps(profile)[data['well_rows'][row]]
+    cap = longer(real_caps(profile)[data['well_rows'][row]], u)
     rest = SLIDER_TOP - data['stem_inset']
     return np.r_[cap + (0, 0, rest - TRAVEL), cap + (0, 0, rest)]
 
@@ -127,8 +128,14 @@ def real_footprint(profile, row, u=1.0):
     """The plan outline of a key-well row's real cap (real_caps), for a key u units long, in the key's axes: the points
     whose hull it is. A longer cap is the same cap with a straight middle (UNIT_LENGTH per unit).
     """
-    cap = real_caps(profile)[PROFILES[profile]['well_rows'][row]][:, :2]
-    return cap + np.c_[np.zeros(len(cap)), np.sign(cap[:, 1]) * (u - 1) * UNIT_LENGTH / 2]
+    return longer(real_caps(profile)[PROFILES[profile]['well_rows'][row]], u)[:, :2]
+
+
+def longer(cap, u):
+    """The points of a 1u cap, in its axes, moved out along the key for a cap u units long: the same cap with a straight
+    middle, UNIT_LENGTH per unit.
+    """
+    return cap + np.sign(cap[:, 1:2]) * (u - 1) * UNIT_LENGTH / 2 * np.array([0, 1, 0][: cap.shape[1]])
 
 
 def skirt_heights(profile):
