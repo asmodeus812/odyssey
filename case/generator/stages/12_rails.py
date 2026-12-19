@@ -130,8 +130,9 @@ rails_plan = rails_plan.buffer(-(RAIL_SIDE + RAIL_WALL), join_style=1).buffer(
 # ---------------------------------------------------------------- flat cable channels
 # A flat cable runs along the cover, from its connector on a key board to the rails, and there up
 # over the rail. It needs a channel unless its connector is right above the rails. These are the (u,
-# w) of the connectors J3 and J5 on the controller board.
-CONTROLLER_FFC = {'well': (-9.0, -18.7), 'thumb': (-34.0, 1.5)}
+# w) of the connectors J3 and J5 on the controller board: LAYOUT in pcb/controller/gen_controller.py,
+# u = 43 - y and w = 22.5 - x.
+CONTROLLER_FFC = {'well': (-9.0, -18.7), 'thumb': (-39.2, 1.5)}
 
 
 def ribbon_channel(connector):

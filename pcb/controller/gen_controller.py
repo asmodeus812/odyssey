@@ -5,7 +5,8 @@
 
 The board holds the nice!nano, a power switch, a reset button, sockets for the battery (J7) and for
 a power switch in the case (J8), and three flat-cable connectors: to the key-well board (16 pins),
-to the thumb board (10) and for add-ons (8). Next to each is a pin header with the same connections.
+to the thumb board (10) and for add-ons (8). They are at the board's edges, each with a pin header
+with the same connections just inside it.
 
 Based on a controller board licensed under CC BY 4.0 (see LICENSE).
 """
@@ -106,12 +107,12 @@ LAYOUT = {
     'addon_header': (31.0, 12.5),
     'well': (41.2, 52.0),
     'well_header': (31.5, 52.0),
-    'thumb': (21.0, 77.0),
-    'thumb_header': (21.0, 83.1),
+    'thumb': (21.0, 82.2),  # at the bottom edge, as the other two are at the inner edge
+    'thumb_header': (21.0, 72.5),
     'hole': (40.4, 28.0),
     'reset': (23.0, 58.5),
     'power': (8.0, 58.5),
-    'battery': (16.0, 67.0),
+    'battery': (16.0, 65.5),  # between the buttons and J6
     'power_button': (8.5, 50.5),
     'label': (6.2, 70.6),
 }
@@ -417,15 +418,17 @@ class ControllerBoard:
         self.add_text('1', x1 + distance * dx / length, y1 + distance * dy / length, 0.8)
 
     def label_connector(self, name):
+        """Print the connector's name between it and its header, a little nearer the connector."""
         _, reference, header_reference, axis, label = CONNECTORS[name]
         x, y = self.to_page(name)
+        header_x, header_y = self.to_page(name + '_header')
         text = f'{label} {reference}/{header_reference}'
-        if axis == 'y':  # between the connector and its header
-            header_x, _ = self.to_page(name + '_header')
-            x = (x + header_x) / 2 + 0.4 * self.inward
+        if axis == 'y':
+            x = (x + header_x) / 2 + math.copysign(0.4, x - header_x)
             self.add_text(text, x, y, 0.8, 90 * self.inward)
         else:
-            self.add_text(text, x, y - 4.3, 0.8)
+            y = (y + header_y) / 2 + math.copysign(0.4, y - header_y)
+            self.add_text(text, x, y, 0.8)
 
     def add_connector(self, name, nets):
         pin_count = CONNECTORS[name][0]
@@ -521,9 +524,12 @@ class ControllerBoard:
         self.add_text(self.side.upper(), x, y, 1.0)
         x, y = self.to_page('reset')
         self.add_text('RST', x, y + 3.6, 0.9)
-        for number, sign in ((1, '+'), (2, '-')):
+        # beside the battery socket, each beyond its own pin: the header J6 is below it
+        dx, dy = pin_vector(battery, 2, 1)
+        length = math.sqrt(dx**2 + dy**2)
+        for number, sign, outwards in ((1, '+', 4.0), (2, '-', -4.0)):
             x, y = pad_xy(battery, number)
-            self.add_text(sign, x, y + 4.2, 1.2)
+            self.add_text(sign, x + outwards * dx / length, y + outwards * dy / length, 1.2)
         x, y = self.to_page('power')
         self.add_text('PWR', x + 7.4 * self.inward, y, 0.9)  # toward the inner edge, as J8 is above
         # "+" is the battery, "S" the switched side

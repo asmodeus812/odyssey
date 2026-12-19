@@ -660,7 +660,8 @@ def find_usb_mouth(u, w, depth):
     """Find the USB-C port on the nice!nano: its opening (u, w), and its height above the board."""
     receptacle = (depth < -10.5) & (np.abs(w - 11.0) < 6.0) & (u > 24.0)
     if receptacle.sum() > 50:
-        mouth = float(np.max(u[receptacle])), float(np.median(w[receptacle]))
+        # across, the middle of its sides: a median of the sampled points moves with the sampling
+        mouth = float(np.max(u[receptacle])), float((w[receptacle].min() + w[receptacle].max()) / 2)
         height = float(-depth[receptacle].min() - 1.6)
     else:
         mouth, height = (BOARD_HALF_L - 11.5, 11.0), 11.3
