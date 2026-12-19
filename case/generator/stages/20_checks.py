@@ -208,6 +208,9 @@ key_parts = {
 connector_parts = [(name, room) for name, _, room in connector_rooms]
 bend_parts = [('bend %s|%s' % (bend['a'], bend['b']), bend['m']) for bend in board_bends]
 all_parts = list(key_parts.items()) + connector_parts + bend_parts
+# The cover that each part keeps below the visible surface (case_steps.rule, as stages 07 and 09 build it): BOARD_COVER
+# over a board with its socket and over a connector's room, BEND_COVER over a bend's room
+part_covers = [BOARD_COVER] * (len(key_parts) + len(connector_parts)) + [BEND_COVER] * len(bend_parts)
 
 
 def report_conflicts():
@@ -243,26 +246,25 @@ def report_part_gaps():
     """
     case_tree = cKDTree(case_samples_off_holders())
     gaps, depths = [], []
-    for name, part in all_parts:
+    for (name, part), cover in zip(all_parts, part_covers):
         points = sample_part(part)
         to_case, _ = case_tree.query(points)
         to_skin, _ = skin_tree.query(points)
         gaps.append((name, gap_to_case(part, to_case, ignored=(all_holders, all_clips))))
-        depths.append((name, float(to_skin.min()), *points[np.argmin(to_skin)]))
+        depths.append((name, float(to_skin.min()), cover, *points[np.argmin(to_skin)]))
     tight = [gap for gap in sorted(gaps, key=lambda g: g[1]) if gap[1] < 1.0]
     print(
         'flex check: parts (board + socket / bend / connector) inside the case less holders / clips %.3f'
         ' mm3; min clearance to the skin / walls (not holders): %s'
         % (sum(-gap for _, gap in gaps if gap < 0), ', '.join('%s %+.2f' % gap for gap in tight))
     )
-    needed = SKIN_MIN + SKIN_BOARD_GAP
-    shallow = [depth for depth in depths if depth[1] < needed - 0.05]
+    shallow = [depth for depth in depths if depth[1] < depth[2] - 0.05]
     print(
-        'flex check: SKIN_MIN conflicts (part closer than %.1f mm to the visible surface, skin kept'
-        ' %.1f): %d' % (needed, SKIN_MIN, len(shallow))
+        'flex check: SKIN_MIN conflicts (part closer than its cover to the visible surface: %.1f mm, a bend\'s room'
+        ' %.1f; skin kept %.1f): %d' % (BOARD_COVER, BEND_COVER, SKIN_MIN, len(shallow))
     )
-    for depth in sorted(shallow, key=lambda d: d[1]):
-        print('  SKIN_MIN %-22s %.2f mm below the visible surface at (%.1f, %.1f, %.1f)' % depth)
+    for depth in sorted(shallow, key=lambda d: d[1] - d[2]):
+        print('  SKIN_MIN %-22s %.2f mm below the visible surface (cover %.1f) at (%.1f, %.1f, %.1f)' % depth)
 
 
 report_conflicts()
@@ -488,7 +490,7 @@ def draw_sections(path):
     lips = {lip.name: lip for lip in left_lips}
     thumb_lip, well_lip = lips['N front'], lips['c0r0 top']
     c2, c3, c4 = KEY['c2r2']['M'], KEY['c3r4']['M'], KEY['c4r2']['M']
-    strip = (BOARD_KEYS['c3r4']['T'] @ [0, -27.8, 0, 1])[:3]
+    strip = (BOARD_KEYS['c3r4']['T'] @ [0, geom.strip_parts(well_layout)['J1'][1], 0, 1])[:3]  # through the connectors
     lip_z = well_lip.centre[2]
     sections = (
         (

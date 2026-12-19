@@ -13,14 +13,20 @@ key_clearance = 1.0       # mm   gap between each keycap and the edge of its key
                           #      allow less: the case between thumb and key-well openings stays 0.4 wide)
 keycap_height = 16.0      # mm   height of the keycap space kept free above each switch plate: 10 to 18
 # A plate is the flat surface that a key's switch clips into. A lip is the edge of the case around the keys.
-rim_side = 4.5            # mm   height of the side lips above the plates: 0 to 8
-rim_front = 3.0           # mm   height of the front lip (bottom row) above the plates: 0 to 3.5
+rim_side = 6.5            # mm   how high the left and right sides stand above the plates: 0 to 10.5, below keycap_height.
+                          #      Up to 4.5 the lip beside each key sets it; the rest is a smooth rise: an arch beside the
+                          #      little finger, a slope past the thumbs. Beside the thumbs the side stands at least about
+                          #      1.3 above that lip, to stay smooth
+rim_front = 5.0           # mm   how high the front lip (bottom row) stands above the plates: 0 to 6.5, below keycap_height.
+                          #      Up to 3.0 the lip in front of each key sets it; the rest is a smooth rise from the front
+                          #      pinky corner to the thumbs, fading out up the pinky side and into the thumbs' lip, which
+                          #      it never stands above
 rim_back = 5.0            # mm   height of the back lip (number row) above the plates: 0 to 8
-rim_thumb = 2.5           # mm   height of the lip around the thumb keys above their plates: 0 to 8
-side_lift = 2.0           # mm   how much higher the left and right sides of the case are than those lips, to hide more
-                          #      of the switches. The palm, the front and the back stay as they are. 0: not raised
-                          #      (with less than about 1.3, the right side still rises by 1.3: that makes it smooth).
-                          #      0 to 6; rim_side + side_lift stays below keycap_height
+rim_thumb = 4.5           # mm   how high the lip around the thumb keys stands above their plates, all around them: 0 to
+                          #      6.0 (more makes a groove behind it, toward the shelf). It stands beside their keycaps,
+                          #      key_clearance outside each cap's outline, so a pressed cap never comes down on it. Where
+                          #      the case around them is higher, that sets it. The palm rest stays as it is: the top
+                          #      between it and the lip takes up the change
 
 # -- outline
 back_margin = 9.0         # mm   case strip behind the middle of the number-row keycaps, where it is thinnest: 7 to 30.
@@ -32,7 +38,8 @@ corner_radius = 20.0      # mm   radius of the back corners of the outline. Abov
                           #      than 2.5 mm of case beside the pinky keys
 palm_corner_radius = 25.0 # mm   radius of the front-pinky palm corner (the front-inner corner is 1.25 x this): 1 to 40
 top_edge_round = 2.5      # mm   round on the outer top edge: 0 to 6
-opening_edge_round = 1.5  # mm   round on the edges of the key openings: 0.5 to 2.5
+opening_edge_round = 1.5  # mm   round on the edges of the key openings: 0.5 to 2.5. Along the thumb keys its radius
+                          #      is up to 4 (as wide as the top there allows) and its depth this
 
 # -- palm rest
 # The front heights are measured from the key datum: the desk, when the keys are not lifted. The keys rise with a thicker
@@ -55,7 +62,8 @@ nut_width = 5.7           # mm   width of the pockets for the palm rest's M3 nut
 top_skin = 3.0            # mm   thickness of the case's top: 2 to 3.5
 skin_min = 1.2            # mm   the top gets thinner to make room for the boards, but never thinner than this: 0.8 to
                           #      1.3, and at most top_skin
-board_clearance = 0.5     # mm   gap between the boards and the top: 0 to 1
+board_clearance = 0.2     # mm   gap between the boards and the top: 0 to 1. The boards' outlines are made to within
+                          #      0.2 mm, and the switches hold the boards in place
 wall_thickness = 3.0      # mm   outer wall thickness: 2 to 3
 
 # -- bottom covers and heat-set inserts
@@ -121,6 +129,22 @@ c6_counter_roll = 10.0    # deg  how much of c5's tilt is taken back for c6
 pinky_stagger = 0.0       # mm   how much further c0 and c1 sit towards you (below 0: away from you)
 pinky_number_row_back = 0.0  # mm   how far c0r0 and c1r0 move straight back, at most until level with c2r0; the
                           #      case between them and c0r1 / c1r1 becomes a bridge. inputs says which values work
+# The keycaps of the key well (not the thumbs'): the case leaves room for them, and the keys stay apart by their shape.
+# With a well_row_gap or well_column_gap above 0 the profile also sets where the keys go, so changing it then needs new
+# key-well boards too.
+well_keycap_profile = "oem"  #   "oem" (rows: number row R4, QWERTY R3, ASDF R2, ZXCV and bottom row R1) or "cherry"
+well_row_gap = 0.0        # mm   0 keeps the measured spacing. Else the rows of each column move together (or apart)
+                          #      until the nearest two keycaps of the column are this far apart: from the profile's
+                          #      least gap (0.3 for both) to 1.2, or less where a layout cannot move its rows that
+                          #      far apart (inputs says the most it allows). The columns stay where they are. Like
+                          #      every [layout] change it needs new key-well boards: inputs, then build pcb (about
+                          #      2 h, the boards are routed again), then order the new boards from bin/pcb/. Boards
+                          #      made or ordered for another spacing do not fit
+well_column_gap = 0.0     # mm   0 keeps the measured spacing. Else, after the rows, the columns move sideways together
+                          #      (or apart) until the nearest two keycaps of neighbouring columns are this far apart,
+                          #      or something holds them first (inputs says what): from the profile's least gap to
+                          #      2.2. c3 stays. A gap needs a key_clearance of about half of it (the openings of c0
+                          #      and c1 must meet), and new key-well boards, as well_row_gap
 thumb_key_size = 1.25     # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size
 thumb_spacing = 1.0       # mm   gap between the holders of those keys
 thumb_curve = 5.0         # deg  how much more each of them slopes down to the inner side than the one before

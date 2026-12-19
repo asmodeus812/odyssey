@@ -23,11 +23,13 @@ from scipy.spatial import cKDTree
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'generator'))
+# the thinnest wall the case may have; how far a face may turn (case_steps.turn_model)
+from case_steps import MAX_TURN, MIN_WALL, TURN_LENGTH, TURN_REACH  # noqa: E402
 from step_profile import section_geometry, step_profile  # noqa: E402
 
-MIN_WALL = 1.0  # mm
 MIN_ANGLE = 5.0  # degrees: a triangle with a smaller angle is called a sliver
 RIM_DEPTH = 1.5  # the rim is the top part of a step's face, this high
+TURN_PIECES = 16  # face_turns weighs a face by its area within TURN_REACH: it cuts it into TURN_PIECES^2 pieces
 # To measure thickness, a ray goes from a face into the material until it comes out. If it comes out
 # through a face that doesn't point roughly the other way, it has passed a solid edge, not a thin
 # wall.
@@ -36,7 +38,7 @@ SOLID_EDGE_DOT = -0.5
 # the standard case overlaps the boards by this much, at most
 MAX_BOARD_IN_CASE = {'c1r0': 1.10, 'c4r0': 0.09}  # mm3
 MAX_PARTS_IN_CASE = 1.198  # mm3
-MAX_SKIN_MIN_CONFLICTS = 4
+MAX_SKIN_MIN_CONFLICTS = 0  # every part keeps its cover (case_steps.rule's BOARD_COVER, BEND_COVER)
 MAX_TUCK_OVERLAP = 0.01  # mm3
 
 
@@ -71,6 +73,10 @@ def check_keycap_space(gates, log):
         ('keycap space 0.000', r'case material inside keycap space: ([\d.]+)'),
         ('strict footprint (plate + 1.0) 0.000', 'case ' + above_plate),
         ('palm strict footprint 0.000', 'palm ' + above_plate),
+        (
+            'thumb keycaps: case top only beside, key_clearance out 0.000',
+            r'case top within key_clearance of the thumb keycaps, pressed or not: ([\d.]+)',
+        ),
     ):
         volume = number_in(log, pattern)
         gates.check(name, volume == 0.0, '%s mm3' % volume)
@@ -104,7 +110,7 @@ def check_skin(gates, log):
     lines = [line.strip() for line in log.split('\n')]
     details = '; '.join(line for line in lines if line.startswith('SKIN_MIN '))
     gates.check(
-        'SKIN_MIN conflicts <= now (4)',
+        'SKIN_MIN conflicts: none',
         conflicts is not None and conflicts <= MAX_SKIN_MIN_CONFLICTS,
         '%s :: %s' % (conflicts, details),
     )
@@ -292,8 +298,12 @@ def check_slivers(gates, mesh, surfaces, visible):
 
 
 def face_turns(step, mesh, visible, tree):
-    """How much a step's face turns every 0.5 mm along it, as (degrees, place)."""
-    stations = np.nonzero(step['valid'] & (np.abs(step['lam'] - step['lam0']) < 1e-6))[0][::5]
+    """How much a step's face turns every TURN_LENGTH along it, as (degrees, place): the mean normal of its faces within
+    TURN_REACH of each place, each by its area within that reach (case_steps.turn_model holds the face's turns as this
+    measures them). A face's area within the reach: its share of TURN_PIECES^2 equal pieces whose centres are within.
+    """
+    every = int(round(TURN_LENGTH / np.median(np.linalg.norm(np.diff(step['P'], axis=0), axis=1))))
+    stations = np.nonzero(step['valid'] & (np.abs(step['lam'] - step['lam0']) < 1e-6))[0][::every]
     top_z, foot_z = geometry_at(step, stations)[:2]
     lean, n = step['lam'][stations], step['N'][stations]
     expected = np.c_[n, lean[:, None]] / np.sqrt(1 + lean**2)[:, None]
@@ -302,12 +312,24 @@ def face_turns(step, mesh, visible, tree):
     places = np.c_[step['P'][stations] + s[:, None] * n, middle_z]
     is_tall = (top_z - foot_z) - step['rT'][stations] - step['rB'][stations] > 0.6
 
+    size = np.linalg.norm(mesh.corners[visible] - mesh.centres[visible][:, None], axis=2).max(1)  # centre to corner
+    # the pieces' centres, in a face's corners' weights: k^2 triangles, k a side, upright and (but at the edge) upturned
+    k = TURN_PIECES
+    corner = np.array([(i, j) for i in range(k) for j in range(k - i)], float)
+    upturned = corner[corner.sum(1) < k - 1]
+    centres = np.r_[corner + 1 / 3, upturned + 2 / 3] / k
+    pieces = np.c_[centres, 1 - centres.sum(1)]
+
     def mean_normal(place, normal):
-        near = [visible[i] for i in tree.query_ball_point(place, 0.25)]
-        near = [face for face in near if mesh.normals[face] @ normal > np.cos(np.radians(30))]
+        near = np.array(tree.query_ball_point(place, TURN_REACH + size.max()), int)
+        near = near[np.linalg.norm(mesh.centres[visible[near]] - place, axis=1) - size[near] < TURN_REACH]
+        near = visible[near]
+        near = near[mesh.normals[near] @ normal > np.cos(np.radians(30))]
+        within = np.linalg.norm(np.einsum('pk,fkc->fpc', pieces, mesh.corners[near]) - place, axis=2) < TURN_REACH
+        area = mesh.areas[near] * within.mean(1)
         mean = None
-        if near:
-            mean = (mesh.normals[near] * mesh.areas[near, None]).sum(0)
+        if area.sum() > 0:
+            mean = (mesh.normals[near] * area[:, None]).sum(0)
             mean = mean / max(np.linalg.norm(mean), 1e-12)
         return mean
 
@@ -328,16 +350,17 @@ def check_smoothness(gates, mesh, steps, visible):
     for step in steps:
         turns = face_turns(step, mesh, visible, tree)
         for turn, place in sorted(turns, key=lambda t: -t[0])[:3]:
-            if turn > 3:
+            if turn > MAX_TURN:
                 print('      turn %.1f deg at (%.1f %.1f %.1f) %s' % (turn, *place, step_name(step)))
         degrees = [turn for turn, _ in turns]
         worst, typical = (max(degrees), np.percentile(degrees, 99)) if turns else (np.nan, np.nan)
-        ok &= not turns or worst <= 3.0
+        ok &= not turns or worst <= MAX_TURN
         reports.append(
             '%s max %.2f (99%% %.2f, %d steps)' % (step_name(step), worst, typical, len(turns))
         )
     gates.check(
-        'smooth along every step: face normal turns <= 3 deg per 0.5 mm', ok, ', '.join(reports)
+        'smooth along every step: face normal turns <= %g deg per %g mm' % (MAX_TURN, TURN_LENGTH), ok,
+        ', '.join(reports),
     )
 
 

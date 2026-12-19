@@ -17,6 +17,7 @@ Finished files go to a folder per stage in bin/ (or --out DIR). Logs and half-fi
 """
 import argparse
 import glob
+import importlib
 import json
 import math
 import os
@@ -43,7 +44,6 @@ CASE = {
     'rim_front': 'RIM_F',
     'rim_back': 'RIM_B',
     'rim_thumb': 'RIM_T',
-    'side_lift': 'RIM_LIFT',
     'back_margin': 'BACKM',
     'pinky_margin': 'WALL',
     'thumb_margin': 'THOFF',
@@ -91,11 +91,11 @@ CASE = {
 RANGES = {
     'key_clearance': (0.5, 1.1),  # some [layout]s allow less: see check_openings
     'keycap_height': (10, 18),
-    'rim_side': (0, 8),
-    'rim_front': (0, 3.5),
+    'rim_side': (0, 10.5),
+    'rim_front': (0, 6.5),  # more stands above the palm's crest in front of the bottom row: a ridge
     'rim_back': (0, 8),
-    'rim_thumb': (0, 8),
-    'side_lift': (0, 6),
+    'rim_thumb': (0, 6),  # more: behind the thumbs, where the top climbs to the shelf, a groove behind the lip. The
+    # keycaps set no limit: the lip is key_clearance outside their outlines (cap_outline), so a pressed cap passes it
     'back_margin': (7, 30),
     'pinky_margin': (3, 30),
     'thumb_margin': (8, 13),  # less is too short for corner_radius 38; more makes a second hump on the palm
@@ -126,7 +126,7 @@ RANGES = {
     'screw_head_diameter': (6.82, 7.0),  # an ISO 10642 M3 head is at most 6.72 wide; more sinks through the thinnest cover
     'usb_port_height': (9, 24),  # raised to just above the ledge when lower: see usb_port_least; more: the switch beside
     # the port runs into the top with some [layout]s
-    'usb_port_offset': (16, 30),  # where the back wall curves into the corner, the port moves on (stage 12); more: the
+    'usb_port_offset': (16, 30),  # where the back wall curves into the corner, the port moves on (stage 04); more: the
     # port's cable boot leaves the board's path, and the board slides back into the parts behind it
     'switch_offset': (0.8, 30),  # less: the switch's recess cuts into the port's plate
     'switch_clearance': (0, 1.65),  # more: the slot is as high as the switch, and does not hold it
@@ -147,13 +147,19 @@ LAYOUT = {
     'curl_c2_c3': ('CURL_C2C3', 0.0, (0, 10)),
     'curl_c4': ('CURL_C4', 5.0, (0, 5)),
     'curl_c5': ('CURL_C5', 10.0, (0, 14)),
-    'roll_c4': ('ROLL_C4', 5.0, (4, 8)),  # less, with curl_c4 5, curl_c2_c3 0 and skin_min 1.3: c3's keycaps hold the step
-    # to c3 back, closer than skin_min over c4r0's board
-    'roll_c5': ('ROLL_C5', 10.0, (4, 10.5)),  # more, with roll_c4 8, curl_c5 14 and curl_c2_c3 10: c5's or c6's rows touch
-    'c6_counter_roll': ('C6_COUNTER', 10.0, (8.5, 20)),  # less: c5 and c6 may differ by less than a step (1 mm)
+    # with too little roll, c3's keycaps can hold the step to c3 back, closer than skin_min over c4's board: check_steps
+    # refuses those
+    'roll_c4': ('ROLL_C4', 5.0, (0, 8)),
+    'roll_c5': ('ROLL_C5', 10.0, (4, 14)),  # with a large curl_c5, rows of c5 or c6 touch: the layout refuses those
+    'c6_counter_roll': ('C6_COUNTER', 10.0, (8, 20)),  # c5 and c6 must differ by a step: check_c6_step refuses less
     'pinky_stagger': ('PINKY_STAGGER', 0.0, (-2, 6)),
     # at most level with c2r0, which depends on the curls and the stagger: shape.py refuses more
     'pinky_number_row_back': ('PINKY_NUMBER_ROW_BACK', 0.0, (0, 21.88)),
+    # 0: as measured; else the least gap between two keycaps of a column, at least the profile's least_gap (layout_env).
+    # A layout that cannot move its rows that far apart is refused by shape.py, which names the most it allows
+    'well_row_gap': ('WELL_ROW_GAP', 0.0, (0, 1.2)),
+    # 0: as measured; else the least gap between two keycaps of neighbouring columns, as well_row_gap
+    'well_column_gap': ('WELL_COLUMN_GAP', 0.0, (0, 2.2)),
     'thumb_key_size': ('THUMB_SIZE', 1.25, (1, 1.5)),
     'thumb_spacing': ('THUMB_SPACING', 1.0, (1, 4)),
     'thumb_curve': ('THUMB_CURVE', 5.0, (0, 8)),
@@ -161,10 +167,12 @@ LAYOUT = {
     'upper_thumb_height': ('UPPER_THUMB_HEIGHT', 3.0, (0, 4)),
     'thumb_distance': ('THUMB_DISTANCE', 0.0, (0, 10)),
 }
+# [layout] well_keycap_profile: the keycaps of the key well, a profile of case/source/layout/keycaps.py
+WELL_KEYCAP_PROFILE = 'WELL_KEYCAP_PROFILE'  # its environment variable
 KNOWN_SETTINGS = {
     'output': {'format', 'halves'},
     'case': set(CASE) | {'advanced'},
-    'layout': set(LAYOUT),
+    'layout': set(LAYOUT) | {'well_keycap_profile'},
 }
 
 # file that the generator writes to out/case/: its name in bin/case/, without the extension
@@ -258,9 +266,11 @@ def output_halves(cfg):
 
 
 def stage_sources():
-    """The text of all the stages of the generator."""
+    """The text of all the stages of the generator, and of the modules they share (case_steps reads settings too)."""
     source = ''
-    for path in sorted(glob.glob(os.path.join(REPO, 'case', 'generator', 'stages', '*.py'))):
+    generator = os.path.join(REPO, 'case', 'generator')
+    paths = glob.glob(os.path.join(generator, 'stages', '*.py')) + glob.glob(os.path.join(generator, '*.py'))
+    for path in sorted(paths):
         with open(path, encoding='utf-8') as f:
             source += f.read()
     return source
@@ -284,7 +294,7 @@ def advanced_settings(section):
             if not isinstance(value, str):
                 raise BuildError('case.advanced.%s must be text' % name)
         else:
-            raise BuildError('case.advanced.%s: no file in case/generator/stages/ has this setting' % name)
+            raise BuildError('case.advanced.%s: no file in case/generator/ has this setting' % name)
     return dict(section)
 
 
@@ -300,41 +310,58 @@ SCREW_L_TOL = 0.29  # its length tolerance, either way
 SCREW_HEAD_D = 6.72  # its head's largest width
 MIN_THREAD = 3.0  # thread that a screw must grip in an insert
 KEYFRAMES = os.path.join(REPO, 'case', 'generator', 'data', 'keyframes.json')  # where the layout put the keys
+HOLDERS_META = os.path.join(REPO, 'case', 'generator', 'data', 'holders_L.meta.json')  # how far the keys went up
 THUMB_KEYS = ('T3', 'T2', 'N', 'U2', 'U3')
 FIN_MIN = 0.4  # thinnest case between the opening of a thumb key and that of another key
 
 
-def openings_gap(keys, clearance, cap_top):
-    """The least plan distance between the opening of a thumb key and that of a key-well key, and the two keys.
+def generator_module(name):
+    """A module of the case generator (case/generator/), the one its stages use."""
+    sys.path.insert(0, os.path.join(REPO, 'case', 'generator'))
+    return importlib.import_module(name)
 
-    An opening is the outline of the cap with its clearance, as in case/generator/stages/00_setup.py: the whole height
-    of the cap counts.
+
+def case_keys():
+    """The keys of the applied layout, in the case's axes, as the generator reads them (case_keys.load_keys)."""
+    with open(HOLDERS_META) as f:
+        meta = json.load(f)
+    return generator_module('case_keys').load_keys(KEYFRAMES, meta)
+
+
+def opening_outline(key, clearance, cap_top):
+    """The plan outline of a key's opening, as the generator makes it (case_keys.cap_outline): a key-well cap is one
+    of the applied layout's well_keycap_profile, a thumb key's cap a block keycap_height high on the footprint of that
+    profile's bottom-row cap.
     """
-    import numpy as np
-    from shapely.geometry import MultiPoint
+    return generator_module('case_keys').cap_outline(key, layout_used()[WELL_KEYCAP_PROFILE], cap_top, clearance)
 
-    outlines = {}
-    for key in keys:
-        x, y = 9.0 + clearance, (19 * key['u'] - 1) / 2 + clearance
-        corners = [[cx, cy, z, 1.0] for z in (0.0, cap_top) for cx, cy in ((-x, -y), (x, -y), (x, y), (-x, y))]
-        outlines[key['id']] = MultiPoint((np.array(corners) @ key['M'].T)[:, :2]).convex_hull
+
+def openings_gap(keys, clearance, cap_top):
+    """The least plan distance between the opening of a thumb key and that of a key-well key, and the two keys."""
+    outlines = {key['id']: opening_outline(key, clearance, cap_top) for key in keys}
     pairs = [(t, w) for t in THUMB_KEYS for w in outlines if w not in THUMB_KEYS]
     return min((outlines[t].distance(outlines[w]), t, w) for t, w in pairs)
 
 
-def check_openings(v):
-    """Refuse a key_clearance that leaves too little case between the thumb keys and the key well (rule R19)."""
-    import numpy as np
+def columns_gap(keys, clearance, cap_top):
+    """The largest plan distance between the openings of two neighbouring key-well columns, and the left one. A
+    column's opening is the hull of its keys' openings, as in case/generator/stages/01_openings.py; the well's opening
+    is one only if each meets the next.
+    """
+    from shapely.ops import unary_union
 
-    with open(KEYFRAMES) as f:
-        keys = [
-            {
-                'id': key['id'],
-                'M': np.array(key['matrix'], float).reshape(4, 4),
-                'u': float(key.get('size', '1u').rstrip('u')),
-            }
-            for key in json.load(f)['keys']
-        ]
+    hulls = [
+        unary_union([opening_outline(key, clearance, cap_top) for key in keys if key['id'][:2] == 'c%d' % c]).convex_hull
+        for c in range(7)
+    ]
+    return max((hulls[c].distance(hulls[c + 1]), c) for c in range(6))
+
+
+def check_openings(v):
+    """Refuse a key_clearance that leaves too little case between the thumb keys and the key well (rule R19), or too
+    little room for the openings of neighbouring key-well columns to meet (with a large well_column_gap).
+    """
+    keys = case_keys()
     gap, thumb, other = openings_gap(keys, v['CLR'], v['CAPZ'])
     if gap < FIN_MIN - 1e-9:
         least, most = 0.0, v['CLR']  # the most that fits is between these
@@ -349,129 +376,101 @@ def check_openings(v):
             ' openings of %s and %s would be less than %g mm apart'
             % (v['CLR'], v['CAPZ'], math.floor(least * 100) / 100, thumb, other, FIN_MIN)
         )
-
-
-HOLDERS_META = os.path.join(REPO, 'case', 'generator', 'data', 'holders_L.meta.json')  # how far the keys went up
-BOARD_BOX = os.path.join(REPO, 'case', 'generator', 'data', 'board_box.npz')  # the controller's box, seen from above
-# The thumb board's J2 header with its plug, below the board, in U2's axes: middle (x toward U3), size, height
-HEADER_AT, HEADER_SIZE, HEADER_HEIGHT = (24.7, 21.0), (12.7, 5.1), 12.0
-BOARD_MID_Z, BOARD_T = -5.3, 0.6  # the middle of the flex boards in a key's axes, and their thickness
-# The controller's parts on the J2 side, across its board (w, from its middle toward the thumbs): from w0 to w1 they
-# reach this high above the board (the nice!nano in its socket). Its USB receptacle, higher, is at the back end, where
-# J2 does not come. Its board lies UNDER_CONTROLLER above the battery slot: 1 mm of room and 1.75 mm for the pins.
-CONTROLLER_PARTS = ((-22.5, 16.5, 10.75), (16.5, 22.5, 10.0))
-UNDER_CONTROLLER = 2.75
-
-
-def header_room_gap(v):
-    """How far the room for the thumb board's J2 header is above the controller's parts, where it is over the
-    controller board (None: it is beside it), in mm; below 0 they overlap.
-
-    The room is as in case/generator/stages/11_flex_cavity.py. The case's outline decides where along its length the
-    controller sits, so this takes the parts as high as CONTROLLER_PARTS all along the board: where the room is over
-    lower parts it refuses up to 0.75 mm too early.
-    """
-    import numpy as np
-    from shapely.geometry import MultiPoint
-
-    with open(KEYFRAMES) as f:
-        frames = {key['id']: np.array(key['matrix'], float).reshape(4, 4) for key in json.load(f)['keys']}
-    with open(HOLDERS_META) as f:
-        meta = json.load(f)
-    u2 = frames['U2'].copy()
-    u2[2, 3] += meta['lift'] - meta['floorZ']  # in the case's z
-    side = 1.0 if (np.linalg.inv(frames['U2']) @ frames['U3'][:, 3])[0] > 0 else -1.0
-    clearance = v['FX_M']
-    half_x, half_y = HEADER_SIZE[0] / 2 + clearance, HEADER_SIZE[1] / 2 + clearance
-    bottom = BOARD_MID_Z - BOARD_T / 2 - HEADER_HEIGHT - clearance
-    corners = np.array(
-        [
-            [side * HEADER_AT[0] + sx * half_x, HEADER_AT[1] + sy * half_y, bottom, 1.0]
-            for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))
-        ]
-    ) @ u2.T
-    # the controller's strip: its box and the strip in front of it, as in stage 09, along the box's long side
-    box = np.load(BOARD_BOX)['board'][:-1]
-    along = max((box[(i + 1) % 4] - box[i] for i in range(4)), key=np.linalg.norm)
-    across = np.array([along[1], -along[0]]) / np.linalg.norm(along)
-    yaw = math.radians(-6.0)
-    strip = np.array([math.cos(yaw), math.sin(yaw)]) * v['CTRL_EXT']
-    centre = np.asarray(MultiPoint(np.r_[box, box - strip]).convex_hull.centroid.coords[0])
-    w = (corners[:, :2] - centre) @ across
-    w *= 1.0 if w.mean() > 0 else -1.0  # toward the thumbs
-    parts_bottom = v['COV_T'] + v['RAIL_BATT'] + UNDER_CONTROLLER + v['CTRL_T']
-    gaps = []
-    for w0, w1, height in CONTROLLER_PARTS:
-        # the room's bottom is a plane: over a band of w, its lowest point is a corner or where an edge crosses
-        # the band's edge
-        points = [corners[i, 2] for i in range(4) if w0 <= w[i] <= w1]
-        for i in range(4):
-            a, b = i, (i + 1) % 4
-            for edge in (w0, w1):
-                if (w[a] - edge) * (w[b] - edge) < 0:
-                    points.append(corners[a, 2] + (edge - w[a]) / (w[b] - w[a]) * (corners[b, 2] - corners[a, 2]))
-        gaps += [z - parts_bottom - height for z in points]
-    gap = min(gaps) if gaps else None
-    return gap
-
-
-def check_header_room(v, shown):
-    """Refuse a reserve_header_space whose room for the thumb J2 header runs into the controller's parts."""
-    gap = header_room_gap(v)
-    if gap is not None and gap < 0:
-        slot = math.floor((v['RAIL_BATT'] + gap) * 100) / 100
-        smaller = ' a case.battery_slot of at most %g,' % slot if slot >= RANGES['battery_slot'][0] else ''
+    apart, column = columns_gap(keys, v['CLR'], v['CAPZ'])
+    if apart > 1e-9:
+        least, most = v['CLR'], v['CLR'] + apart  # the least that is enough is between these
+        for _ in range(20):
+            middle = (least + most) / 2
+            if columns_gap(keys, middle, v['CAPZ'])[0] > 1e-9:
+                least = middle
+            else:
+                most = middle
         raise BuildError(
-            '%s is true, but the room for the thumb board\'s J2 header is %.2f mm too low over the controller with'
-            ' this [layout] and %s %g: set%s a larger layout.upper_thumb_height or thumb_distance, another'
-            ' upper_thumb_tilt, or reserve_header_space = false'
-            % (shown('J2_ON'), -gap, shown('RAIL_BATT'), v['RAIL_BATT'], smaller)
+            'case.key_clearance is %g, but must be at least %.2f with this [layout], or layout.well_column_gap smaller:'
+            ' the openings of c%d and c%d would not meet' % (v['CLR'], math.ceil(most * 100) / 100, column, column + 1)
         )
 
 
-U2_FROM_B = 6.3  # U2's corner is at most this far from B's plate edge for the slope, as in stage 03
-SLOPE_EDGE_RISE = 0.0885  # the edge beside U2 is this much above U2's plate corner, as in stage 07
-LANDING_OUT = 0.3  # the slope meets B this far out from its opening, as in stage 07
-SLOPE_LEAST_RISE = 0.1  # more than 0 by more than slope_rise misses stage 07's own measure by
-
-
-def slope_rise(v):
-    """How much higher the edge beside U2 is than B's plate where the slope meets it, in mm (stage 07's slope).
-
-    Below 0 the slope would fall from B toward the upper thumb keys, and the case there would come down onto the end
-    of B's board.
+def check_c6_step(keyframes, cfg):
+    """Refuse a [layout] whose c5 and c6 differ by less than a step: the case needs one between them (stage 03 makes it
+    by the same rule, case_keys.plane_difference, and stage 09 stops without it). keyframes: the layout's, before the
+    keys are lifted into the case, which moves them all by the same height.
     """
-    import numpy as np
-    from shapely.geometry import LineString, MultiPoint
-
-    with open(KEYFRAMES) as f:
-        frames = {key['id']: np.array(key['matrix'], float).reshape(4, 4) for key in json.load(f)['keys']}
-    b, u2 = frames['c5r3'], frames['U2'].copy()
-    back, front = (b @ [9.0, 9.0, 0.0, 1.0])[:2], (b @ [9.0, -9.0, 0.0, 1.0])[:2]
-    outward = np.array([back[1] - front[1], front[0] - back[0]]) / np.linalg.norm(back - front)
-    corner = (u2 @ [-9.0, 9.0, 0.0, 1.0])[:3]
-    moved = max((corner[:2] - back) @ outward - U2_FROM_B, 0) / (u2[:2, 0] @ outward)
-    corner = corner - moved * u2[:3, 0]
-    # where the slope meets B: the edge of B's opening (cap and clearance, seen from above)
-    x, y = 9.0 + v['CLR'], 9.0 + v['CLR']
-    cap = [[cx, cy, z, 1.0] for z in (0.0, v['CAPZ']) for cx in (-x, x) for cy in (-y, y)]
-    opening = MultiPoint((np.array(cap) @ b.T)[:, :2]).convex_hull
-    across = opening.intersection(LineString([(-500.0, corner[1]), (500.0, corner[1])]))
-    landing_x = (across.bounds[2] if not across.is_empty else float(back[0])) + LANDING_OUT
-    normal, centre = b[:3, 2], b[:3, 3]
-    b_z = centre[2] - (normal[0] * (landing_x - centre[0]) + normal[1] * (corner[1] - centre[1])) / normal[2]
-    return corner[2] + SLOPE_EDGE_RISE - b_z
+    v = {**generator_defaults(), **advanced_settings(cfg.get('case', {}).get('advanced', {}))}
+    shared = generator_module('case_keys')
+    column = {c: [key for key in shared.layout_keys(keyframes) if key['id'][:2] == 'c%d' % c] for c in (5, 6)}
+    difference = shared.plane_difference(column[5], column[6])
+    if abs(difference) < v['STEPDZ']:
+        raise BuildError(
+            'layout: c5 and c6 would differ by %.2f mm, less than a step (%g mm), which the case needs between them:'
+            ' set a larger c6_counter_roll' % (math.floor(abs(difference) * 100) / 100, v['STEPDZ'])
+        )
 
 
 def check_slope(v):
-    """Refuse upper thumb keys so low beside B that the slope between them would fall (stage 07 stops there too)."""
-    rise = slope_rise(v)
-    if rise < SLOPE_LEAST_RISE:
+    """Refuse upper thumb keys so low beside B that the slope from them would not fall toward B: the case there would
+    come down onto the end of B's board. Stage 07 stops there too, by the same rule (case/generator/thumb_slope.py).
+    """
+    slope = generator_module('thumb_slope')
+    keys = {key['id']: key for key in case_keys()}
+    b = keys['c5r3']['M']
+    u2 = slope.u2_beside_b(b, keys['U2']['M'])[0]
+    edge = slope.slope_edge(u2, v['BSKO'], v['BSZO'], v['BSZY'])
+    landing = slope.landing_line(b, opening_outline(keys['c5r3'], v['CLR'], v['CAPZ']), v['BSF'])
+    rise, gradient = slope.rise_at_u2(edge, landing, b, u2)
+    if gradient < 0:
         raise BuildError(
             'the upper thumb keys are too low beside the key well (the case between them and B would come down onto'
-            ' B\'s board): raise layout.upper_thumb_height by at least %.2f, or set a larger upper_thumb_tilt or a'
-            ' smaller roll_c5' % (math.ceil((SLOPE_LEAST_RISE - rise) * 100) / 100)
+            ' B\'s board): raise layout.upper_thumb_height%s, or set a larger upper_thumb_tilt or a smaller roll_c5'
+            % (' by at least %.2f' % (math.ceil(-rise * 100) / 100) if rise < 0 else '')
         )
+
+
+def check_steps(v):
+    """Refuse a [layout] and skin_min where the face of a step between two columns can't be placed: the low column's
+    keycaps keep it from going out far enough to keep skin_min and board_clearance over the high column's boards, or
+    case_steps.MIN_WALL around its switches, or no face that far out turns little enough. The step is placed
+    as stage 03 places it (case/generator/case_steps.py), on the same boards: their islands as made (cut back beside the
+    steps, geom.made_boards).
+    """
+    sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
+    import geom
+
+    steps = generator_module('case_steps')
+    keys = [key for key in case_keys() if key['id'] not in THUMB_KEYS]
+    profile = layout_used()[WELL_KEYCAP_PROFILE]
+
+    def refused(c, skin):
+        """What refuses the face of the step between c and c + 1 (case_steps.place_face), or None; and the step."""
+        left, right = ([key for key in keys if key['id'][:2] == 'c%d' % n] for n in (c, c + 1))
+        rule = steps.rule({**v, 'SKIN_MIN': skin})
+        step = steps.layout_rooms(rule, left, right, profile, geom.made_boards, cut=False)
+        return (None, None) if step is None else (step[3]['refused'], step[1])
+
+    for c in range(6):
+        what, S = refused(c, v['SKIN_MIN'])
+        if what is not None:
+            movers = {mover for n in (S['hi'], S['lo']) for mover in steps.PART_MOVERS['c%d' % n].split(', ')}
+            layout = 'layout.%s closer to their defaults' % ', '.join(sorted(movers) + ['well_row_gap', 'well_column_gap'])
+            if what == 'parts':
+                least, most = RANGES['skin_min'][0], v['SKIN_MIN']  # the most that works is between these
+                for _ in range(12):
+                    middle = (least + most) / 2
+                    least, most = (middle, most) if refused(c, middle)[0] is None else (least, middle)
+                raise BuildError(
+                    'case.skin_min is %g, but with this [layout] it must be at most %s: the step from c%d down to c%d'
+                    ' would leave the skin over c%d\'s board thinner, as c%d\'s keycaps keep the step\'s face from going'
+                    ' out. Or set %s'
+                    % (v['SKIN_MIN'], '%.2f' % (math.floor(least * 100) / 100) if refused(c, least)[0] is None
+                       else 'less', S['hi'], S['lo'], S['hi'], S['lo'], layout)
+                )
+            raise BuildError(
+                'the step from c%d down to c%d would leave %s, as c%d\'s keycaps keep the step\'s face from going out:'
+                ' set %s'
+                % (S['hi'], S['lo'], {'rim': 'less than %g mm of case around c%d\'s switches' % (
+                    steps.MIN_WALL, S['hi']), 'turn': 'a face that turns more than %g degrees every %g mm' % (
+                    steps.MAX_TURN, steps.TURN_LENGTH)}[what], S['lo'], layout)
+            )
 
 
 def screw_clear_depth(v):
@@ -573,13 +572,7 @@ def check_settings(settings, advanced):
             1.65,
             'or the slot is as high as the switch, and does not hold it',
         ),
-        (
-            shown('RIM_S') + ' + ' + shown('RIM_LIFT'),
-            v['RIM_S'] + v['RIM_LIFT'],
-            None,
-            v['CAPZ'] - 0.05,
-            'keycap_height - 0.05, or the side lips stand above the keycaps',
-        ),
+        (shown('RIM_S'), v['RIM_S'], None, v['CAPZ'] - 0.05, under_caps),
         (shown('RIM_F'), v['RIM_F'], None, v['CAPZ'] - 0.05, under_caps),
         (shown('RIM_B'), v['RIM_B'], None, v['CAPZ'] - 0.05, under_caps),
         (shown('RIM_T'), v['RIM_T'], None, v['CAPZ'] - 0.05, under_caps),
@@ -590,8 +583,7 @@ def check_settings(settings, advanced):
             raise BuildError('%s is %g, but must be at most %g: %s' % (what, value, most, why))
     check_openings(v)
     check_slope(v)
-    if v['J2_ON']:
-        check_header_room(v, shown)
+    check_steps(v)
 
 
 def case_settings(cfg):
@@ -627,6 +619,14 @@ def case_settings(cfg):
     return settings
 
 
+def keycaps():
+    """The keycap profiles (case/source/layout/keycaps.py)."""
+    sys.path.insert(0, os.path.join(REPO, 'case', 'source', 'layout'))
+    import keycaps as module
+
+    return module
+
+
 def layout_env(cfg):
     """From the [layout] section: the environment variables for the layout scripts."""
     section = cfg.get('layout', {})
@@ -634,6 +634,21 @@ def layout_env(cfg):
     for name, (variable, default, limits) in LAYOUT.items():
         value = number_in_range('layout.' + name, section.get(name, default), limits)
         env[variable] = repr(value)
+    profiles = keycaps().PROFILES
+    profile = section.get('well_keycap_profile', keycaps().DEFAULT)
+    if not isinstance(profile, str) or profile not in profiles:
+        raise BuildError(
+            'layout.well_keycap_profile is %s, but must be one of: %s' % (profile, ', '.join('"%s"' % p for p in profiles))
+        )
+    env[WELL_KEYCAP_PROFILE] = profile
+    for name in ('well_row_gap', 'well_column_gap'):
+        variable, _, (_, most) = LAYOUT[name]
+        gap, least = float(env[variable]), profiles[profile]['least_gap']
+        if 0 < gap < least - 1e-9:
+            raise BuildError(
+                'layout.%s is %g, but with layout.well_keycap_profile "%s" it must be 0 (the measured spacing) or from'
+                ' %g to %g' % (name, gap, profile, least, most)
+            )
     cover = cfg.get('case', {}).get('cover_thickness', 3.0)  # the keys rise with the cover
     env['COVER_T'] = repr(number_in_range('case.cover_thickness', cover, RANGES['cover_thickness']))
     size = float(env['THUMB_SIZE'])
@@ -643,12 +658,9 @@ def layout_env(cfg):
 
 
 def layout_used():
-    """The settings that the files the build reads were made with: layout_env when they were made. A setting that is
-    not in the file came later, and the files have its default.
-    """
+    """The settings that the files the build reads were made with: layout_env when they were made."""
     with open(LAYOUT_USED) as f:
-        used = json.load(f)
-    return {**{variable: repr(float(default)) for variable, default, _ in LAYOUT.values()}, **used}
+        return json.load(f)
 
 
 def layout_applied(cfg):
