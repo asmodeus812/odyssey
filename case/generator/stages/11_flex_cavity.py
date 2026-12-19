@@ -124,10 +124,14 @@ def ear(centre, z0=None):
     wall_core = case_outline.difference(
         case_outline.buffer(-OUTER_WALL_T, join_style=1).buffer(0.3, join_style=1)
     )
-    contact = plan.buffer(0.5, join_style=1).intersection(wall_core)
+    reach = plan.buffer(0.5, join_style=1)
+    contact = reach.intersection(wall_core)
     # it rises as far as it stands out from the wall, which makes 45 degrees
     rise = max(Point(p).distance(contact) for p in plan.exterior.coords)
-    rim = prism(plan, z0, rim_z - EAR_CHAMFER)
+    # the rim reaches into the wall as far as the top does, so that none of its sides lies on the wall's inner face
+    # (the interior's, stage 13): one owner per face, no zero-thickness slivers between the two
+    wall = case_outline.difference(case_outline.buffer(-OUTER_WALL_T, join_style=1))
+    rim = prism(unary_union([plan, reach.intersection(wall)]), z0, rim_z - EAR_CHAMFER)
     top = m3.Manifold.batch_hull(
         [
             prism(plan, rim_z - EAR_CHAMFER - 0.01, rim_z - EAR_CHAMFER),
