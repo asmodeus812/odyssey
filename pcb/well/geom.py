@@ -423,8 +423,21 @@ def flattest_s(end, turn):
     return high, arcs
 
 
+FLATTEST_NECKS = {}  # flattest_neck by its two frames' bytes: the board and the layout measure the same necks again
+
+
 def flattest_neck(frame_a, frame_b):
-    """The flattest S (or C) of the neck between two keys of a column."""
+    """The flattest S (or C) of the neck between two keys of a column (the same frames: the same SNeck, unchanged)."""
+    frame_a, frame_b = np.asarray(frame_a, float), np.asarray(frame_b, float)
+    key = frame_a.tobytes() + frame_b.tobytes()
+    if key not in FLATTEST_NECKS:
+        if len(FLATTEST_NECKS) >= 100000:
+            FLATTEST_NECKS.clear()
+        FLATTEST_NECKS[key] = measure_flattest_neck(frame_a, frame_b)
+    return FLATTEST_NECKS[key]
+
+
+def measure_flattest_neck(frame_a, frame_b):
     north = 1.0 if position_in(frame_a, frame_b)[1] > 0 else -1.0
     y_a, y_b = (ISLAND_NORTH, ISLAND_SOUTH) if north > 0 else (ISLAND_SOUTH, ISLAND_NORTH)
     to_a = np.linalg.inv(frame_a)

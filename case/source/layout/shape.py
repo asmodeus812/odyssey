@@ -222,13 +222,20 @@ def moved_steps(frames, moving):
             if not set(column_keys(frames, column) + column_keys(frames, column + 1)) <= set(moving)]
 
 
+STEP_ROOMS = {}  # step_rooms by the exact frames of its two columns
+
+
 def step_rooms(frames, column):
     """The rooms of the step between a column and the next (case_steps.layout_rooms), by the two keys of each section:
     {(high key, low key): {what: mm (turn: degrees)}}, none where there is no step.
     """
-    sides = [[well_key(key, frames[key]) for key in column_keys(frames, c)] for c in (column, column + 1)]
-    step = case_steps.layout_rooms(STEP_RULE, *sides, envelopes.WELL_PROFILE, boards)
-    return {} if step is None else step[0]
+    keys = column_keys(frames, column) + column_keys(frames, column + 1)
+    exact = (column, tuple((key, np.asarray(frames[key], float).tobytes()) for key in keys))
+    if exact not in STEP_ROOMS:  # the same frames: the same step, measured once
+        sides = [[well_key(key, frames[key]) for key in column_keys(frames, c)] for c in (column, column + 1)]
+        step = case_steps.layout_rooms(STEP_RULE, *sides, envelopes.WELL_PROFILE, boards)
+        STEP_ROOMS[exact] = {} if step is None else step[0]
+    return STEP_ROOMS[exact]
 
 
 def caps_room(a, b, frame_a, frame_b, cap_gap):
@@ -478,8 +485,8 @@ def close_columns(frames, moves, gap, reach=CLOSE_RANGE, aim=caps_room, aim_step
 
 
 def settle(close, frames, moves, gap):
-    """Close the rows or the columns again until none moves more than CLOSE_DONE mm, at most CLOSE_PASSES times: a row
-    may wait for the next column's rows (at a step). Returns the most that any moved the first time.
+    """Close the columns again (clear_columns) until none moves more than CLOSE_DONE mm, at most CLOSE_PASSES times: a
+    column may wait for the next one (at a step). Returns the most that any moved the first time.
     """
     passes, most, first = 0, np.inf, None
     while most > CLOSE_DONE and passes < CLOSE_PASSES:
@@ -489,9 +496,9 @@ def settle(close, frames, moves, gap):
 
 
 def close_well(frames, gaps):
-    """The rows move first (well_row_gap), then the columns (well_column_gap), as the rows decide which keys of two
-    columns are nearest; and again, until the columns no longer move. Stops if they still move after CLOSE_PASSES
-    rounds. gaps: the two settings. Returns the moves (add_move).
+    """The rows move first (well_row_gap), then the columns (well_column_gap), each once a round, as the rows decide
+    which keys of two columns are nearest; and again, until the columns no longer move (none more than CLOSE_DONE mm).
+    Stops if they still move after CLOSE_PASSES rounds. gaps: the two settings. Returns the moves (add_move).
     """
     moves, rounds, moved = Moves(), 0, True
     while moved:
@@ -502,9 +509,9 @@ def close_well(frames, gaps):
             )
         rounds += 1
         if gaps['well_row_gap'] > NEGLIGIBLE:
-            settle(close_rows, frames, moves, gaps['well_row_gap'])
+            close_rows(frames, moves, gaps['well_row_gap'])
         moved = gaps['well_column_gap'] > NEGLIGIBLE
-        moved = moved and settle(close_columns, frames, moves, gaps['well_column_gap']) > CLOSE_DONE
+        moved = moved and close_columns(frames, moves, gaps['well_column_gap']) > CLOSE_DONE
     return moves
 
 
