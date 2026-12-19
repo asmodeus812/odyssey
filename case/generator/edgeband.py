@@ -22,10 +22,27 @@ SIMPLIFY = 0.001  # mm: removes points that are almost exactly on a straight lin
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def roll(distance, radius):
-    """How far a rounded edge is below the flat surface, at a distance in from the edge."""
-    d = np.clip(distance, 0, radius)
-    return radius - np.sqrt(np.maximum(radius * radius - (radius - d) ** 2, 0))
+def roll(distance, radius, depth=None):
+    """How far a rounded edge is below the flat surface, at a distance in from the edge.
+
+    The round is a quarter circle of this radius. With a depth, it is an arc of this radius that goes only depth down
+    at the edge: it meets the edge a little steeper than upright, and reaches arc_reach in.
+    """
+    if depth is None:
+        d = np.clip(distance, 0, radius)
+        below = radius - np.sqrt(np.maximum(radius * radius - (radius - d) ** 2, 0))
+    else:
+        radius = np.maximum(radius, depth)
+        reach = arc_reach(radius, depth)
+        u = np.clip(reach - np.asarray(distance, float), 0, reach)
+        below = radius - np.sqrt(np.maximum(radius * radius - u * u, 0))
+    return below
+
+
+def arc_reach(radius, depth):
+    """How far in from the edge a round of this radius and depth reaches."""
+    radius = np.maximum(radius, depth)
+    return np.sqrt(radius * radius - (radius - depth) ** 2)
 
 
 def sample_line(line, spacing):
@@ -175,14 +192,15 @@ def near_distance(line, points, cutoff):
     return distance
 
 
-def edge_rows(polygons, radii, gap, spacing, step_degrees):
-    """The rows along all edges, as (points, is_closed, edge number, distance from the edge).
+def edge_rows(polygons, distances, gap, spacing):
+    """The rows along all edges, at the given distances from each, as (points, is_closed, edge number, distance from
+    the edge).
 
     A row stops where it comes closer to another edge, so rows never cross.
     """
     rows = []
-    for number, (polygon, radius) in enumerate(zip(polygons, radii)):
-        for d in row_distances(radius, step_degrees):
+    for number, polygon in enumerate(polygons):
+        for d in distances[number]:
             is_outline = number == 0
             line = polygon.buffer(-d if is_outline else d, quad_segs=32).boundary
             if not is_outline:
@@ -198,8 +216,22 @@ def edge_rows(polygons, radii, gap, spacing, step_degrees):
     return rows
 
 
+def reached_parts(row, reach):
+    """The stretches of a row where reach(points) is at least its distance, each as an open row."""
+    points, closed, number, d = row
+    reached = reach(points) >= d
+    if reached.all():
+        parts = [row]
+    else:
+        start = int(np.argmin(reached)) if closed else 0
+        order = np.roll(np.arange(len(points)), -start)
+        cut = np.split(order, np.nonzero(np.diff(reached[order].astype(int)))[0] + 1)
+        parts = [(points[part], False, number, d) for part in cut if reached[part[0]] and len(part) >= 3]
+    return parts
+
+
 def build_top(
-    outline, openings, height_fn, outer_round, lip_round, grid_points, spacing, edge_spacing
+    outline, openings, height_fn, outer_round, lip_round, grid_points, spacing, edge_spacing, lip_radius=None
 ):
     """The solid under a top surface with rounded edges. Its walls are vertical, its bottom flat at z 0.
 
@@ -208,7 +240,13 @@ def build_top(
     outer_round, lip_round   radius of the round at the outline / at the openings
     grid_points, spacing     the grid of mesh points, and the distance between them
     edge_spacing             distance between the mesh points along the edges
+    lip_radius(xy) -> r      where a lip's round is wider: its radius near each point, still lip_round deep (roll)
     Returns (vertices, faces).
+
+    Where a lip's round is wider, it gets more rows beyond lip_round, as far in as it reaches, no farther apart than
+    the points along them: the top there still curves across the lip, and on to its crest. The grid starts beyond
+    them, half its own spacing beyond the last row: where it has extra points (as where the top curves), closer. So
+    the triangles between are no larger than the grid's own.
     """
     min_z = 1.0
     gap = spacing * 0.6
@@ -219,14 +257,36 @@ def build_top(
     if not domain.is_valid:
         reason = shapely.is_valid_reason(domain)
         raise ValueError('outline / openings overlap or touch: ' + reason)
-    rows = edge_rows(polygons, radii, gap, edge_spacing, 10.0)
+
+    def lip_reach(xy):
+        """How far in the lips' round reaches, near each point."""
+        if lip_radius is None:
+            reach = np.full(len(xy), float(lip_round))
+        else:
+            reach = arc_reach(lip_radius(xy), lip_round)
+        return reach
+
+    widest = max([lip_round] + [float(lip_reach(ring).max()) for ring in rings[1:]])
+    count = int(np.ceil((widest - lip_round) / edge_spacing - 1e-9))
+    wider = lip_round + (widest - lip_round) * np.arange(1, count + 1) / max(count, 1)
+    lip_rows = np.r_[row_distances(lip_round, 10.0), wider]
+    rows = edge_rows(polygons, [row_distances(outer_round, 10.0)] + [lip_rows] * len(openings), gap, edge_spacing)
+    rows = [
+        part for row in rows for part in (reached_parts(row, lip_reach) if row[2] > 0 and row[3] > lip_round else [row])
+    ]
 
     # keep the grid points that are on the top and not on a round
     grid = np.asarray(grid_points, float)
     keep = shapely.contains_xy(domain, grid[:, 0], grid[:, 1])
-    for polygon, radius in zip(polygons, radii):
-        distance = near_distance(polygon.exterior, grid, radius + spacing)
-        keep &= distance > radius + 0.5 * spacing
+    own_spacing = np.clip(cKDTree(grid).query(grid, k=2)[0][:, 1], edge_spacing, spacing)
+    for number, polygon in enumerate(polygons):
+        reach = radii[0] if number == 0 else widest
+        distance = near_distance(polygon.exterior, grid, reach + spacing)
+        near = np.isfinite(distance)
+        if number > 0:
+            reach = np.full(len(grid), float(lip_round))
+            reach[near] = lip_reach(grid[near])
+        keep &= distance > reach + 0.5 * own_spacing
     grid = grid[keep]
 
     # all mesh points, and the edges the mesh must have
@@ -247,13 +307,17 @@ def build_top(
     cdt_seconds = time.time() - start
 
     # heights: the top, lowered at the rounds
-    distance = np.array([near_distance(p.exterior, xy, max(radii) + spacing) for p in polygons])
+    distance = np.array([near_distance(p.exterior, xy, max(radii + [widest]) + spacing) for p in polygons])
     for number in range(len(polygons)):
         on_row = np.nonzero(input_of >= 0)[0]
         on_row = on_row[own_edge[input_of[on_row]] == number]
         distance[number, on_row] = own_distance[input_of[on_row]]
     lip_distance = distance[1:].min(0) if len(openings) else np.full(len(xy), np.inf)
-    rounds = height_fn(xy) - roll(distance[0], outer_round) - roll(lip_distance, lip_round)
+    if lip_radius is None:
+        lip_rolled = roll(lip_distance, lip_round)
+    else:
+        lip_rolled = roll(lip_distance, lip_radius(xy), lip_round)
+    rounds = height_fn(xy) - roll(distance[0], outer_round) - lip_rolled
     z = np.maximum(rounds, min_z)
 
     triangles = keep_inside(xy, triangles, input_of, len(grid), rings)
