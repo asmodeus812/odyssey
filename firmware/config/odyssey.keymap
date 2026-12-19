@@ -12,12 +12,14 @@
  *   &tog X    turn layer X on or off
  *   &trans    the same as the layer below
  *   &none     nothing
+ *   &rgb_ug X lighting: RGB_TOG on/off, RGB_EFF next effect, RGB_BRI/BRD brightness, or a colour from colors.dtsi
  */
 
 #include <behaviors.dtsi>
 #include <dt-bindings/zmk/bt.h>
 #include <dt-bindings/zmk/keys.h>
 #include <dt-bindings/zmk/rgb.h>
+#include "colors.dtsi" // the colours of the Mod layer, as named on the Glove80
 
 // layer numbers, in the order of the layers below
 #define BASE   0
@@ -79,19 +81,21 @@
          * Mod: keyboard settings. Hold the top inner key of the right half.
          * BT_SEL 0..4 pick one of five Bluetooth computers, BT_CLR forgets the current one.
          * bootloader restarts the half you press it on, ready to flash. mac_ver types the firmware version.
-         * studio_unlock lets ZMK Studio edit the keymap. rgb_ug = lighting: on/off (TOG), next effect (EFF),
-         * brightness up/down (BRI/BRD).
+         * studio_unlock lets ZMK Studio edit the keymap.
+         * Lighting (rgb_ug), as on the Glove80: left hand Q to T speed, saturation, hue and brightness up and on/off,
+         * A to G the same down and the next effect, also the next effect and on/off below C and V and on the thumbs.
+         * Below M and comma brightness down and up. Right hand Y to P, H to ; and N to /: colours (colors.dtsi).
          */
         mod_layer {
             display-name = "Mod";
             bindings = <
-                &none          &bt BT_SEL 0 &bt BT_SEL 1 &bt BT_SEL 2 &bt BT_SEL 3 &bt BT_SEL 4 &none           &trans      &none           &none           &none           &none &none &none
-                &none          &none        &none        &none        &none        &none        &bootloader     &bootloader &none           &none           &none           &none &none &none
-                &studio_unlock &none        &none        &none        &none        &none        &none           &none       &none           &none           &none           &none &none &none
-                &none          &none        &none        &none        &mac_ver     &none                                    &none           &none           &none           &none &none &none
-                &none          &none        &none        &none        &none                                                                 &rgb_ug RGB_BRI &rgb_ug RGB_BRD &none &none &none
-                                                                                   &none        &none           &bt BT_CLR  &none
-                                                                      &none        &none        &none           &none       &rgb_ug RGB_EFF &rgb_ug RGB_TOG
+                &none          &bt BT_SEL 0    &bt BT_SEL 1    &bt BT_SEL 2    &bt BT_SEL 3    &bt BT_SEL 4    &none           &trans      &none           &none           &none          &none          &none           &none
+                &none          &rgb_ug RGB_SPI &rgb_ug RGB_SAI &rgb_ug RGB_HUI &rgb_ug RGB_BRI &rgb_ug RGB_TOG &bootloader     &bootloader &rgb_ug MAGENTA &rgb_ug TEAL   &rgb_ug LIME   &rgb_ug WINKLE &rgb_ug ROSE     &none
+                &studio_unlock &rgb_ug RGB_SPD &rgb_ug RGB_SAD &rgb_ug RGB_HUD &rgb_ug RGB_BRD &rgb_ug RGB_EFF &none           &none       &rgb_ug VIOLET  &rgb_ug AZURE  &rgb_ug AZURE  &rgb_ug NAVY   &rgb_ug BURGUNDY &none
+                &none          &none           &none           &none           &mac_ver        &none                                    &rgb_ug BLOSSOM &rgb_ug SPRING &rgb_ug IVORY  &rgb_ug PEACH  &rgb_ug PLUM     &none
+                &none          &none           &none           &rgb_ug RGB_EFF &rgb_ug RGB_TOG                                                          &rgb_ug RGB_BRD &rgb_ug RGB_BRI &none &none &none
+                                                                                               &none           &none           &bt BT_CLR  &none
+                                                                               &none           &none           &none           &none       &rgb_ug RGB_EFF &rgb_ug RGB_TOG
             >;
         };
     };
