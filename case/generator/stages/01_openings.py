@@ -25,11 +25,28 @@ cross2, merge_straight_runs = case_keys.cross2, case_keys.merge_straight_runs  #
 
 
 # ---------------------------------------------------------------- round corners
+# A corner that turns by less than this is cut by points spaced evenly along the outline no more than a round of radius
+# r is cut by points r apart: (r / 2) sin(turn / 2) = r (1 - cos 30 deg), 31 deg. Stage 07's EDGE_STEP is at most
+# stage 03's SHARP_CORNER_ROUND, so the shell's wall follows such a corner as closely as it follows that round.
+FOLLOWED_TURN = 2 * np.arcsin(2 * (1 - np.cos(np.radians(30))))
+
+
+def sharp_convex_corners(polygon, turn):
+    """The corners of a polygon's outline that turn by more than turn, convex ones only. The steps of less than 0.1
+    micron that buffering leaves are not corners.
+    """
+    points = np.asarray(orient(polygon.simplify(1e-4), 1.0).exterior.coords[:-1])
+    before, after = points - np.roll(points, 1, 0), np.roll(points, -1, 0) - points
+    turns = np.arctan2(before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0], (before * after).sum(1))
+    return points[turns > turn]
+
+
 def round_poly(poly, convex_r, concave_r, case=(), case_r=0.0):
     """Round a polygon's corners, its convex ones by convex_r and its concave ones by concave_r; straight edges stay
     where they are. case: regions outside the polygon that stay outside it, whose corners with it are rounded by
     case_r (<= concave_r) instead. That closing changes nothing else: what concave_r has rounded, a smaller radius
-    leaves as it is.
+    leaves as it is. Where a case region's edge meets a round's arc, the corner it leaves sticks into the case; where
+    it turns by more than FOLLOWED_TURN, it is rounded by case_r too.
     """
 
     def grown(region, distance):
@@ -37,7 +54,18 @@ def round_poly(poly, convex_r, concave_r, case=(), case_r=0.0):
 
     rounded = grown(grown(grown(poly, -convex_r), convex_r + concave_r), -concave_r)
     if case:
-        rounded = grown(grown(rounded.difference(unary_union(case)), case_r), -case_r)
+        case = unary_union(case)
+        rounded = largest_polygon(grown(grown(rounded.difference(case), case_r), -case_r))
+        tips = [
+            Point(p).buffer(2 * case_r)
+            for p in sharp_convex_corners(rounded, FOLLOWED_TURN)
+            if case.distance(Point(p)) < case_r
+        ]
+        if tips:
+            # the opened outline there, cut out across the round's arcs (the two outlines run together elsewhere)
+            tips = unary_union(tips)
+            opened = grown(grown(rounded, -case_r), case_r)
+            rounded = unary_union([rounded.difference(tips), opened.intersection(tips)])
     return largest_polygon(rounded)
 
 
