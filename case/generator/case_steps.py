@@ -264,17 +264,22 @@ def make_stations(R, high, low, high_column, low_column, low_opening):
     edge_point, edge_dir, _ = back_edge(low_opening)
     to_edge = cross2(edge_point - high.points[0], edge_dir) / cross2(high.backward, edge_dir)
     n_band = int(np.ceil(max(to_edge, 0) / R.STATION_SPACING)) if to_edge > 0 else 0
-    band_points = high.points[0] + (np.arange(n_band, 0, -1) * R.STATION_SPACING)[:, None] * high.backward
+    # the band goes on past its end as far as the smoothing reaches, and those stations are dropped after it: so every
+    # station of the band lies where it lies however long the band is (the opening's back edge moves with the caps'
+    # clearance), and the boards cut beside the step (board_trims) hold at the stations the case checks
+    sigma = R.CHAIN_SMOOTHING / R.STATION_SPACING
+    past = int(4.0 * sigma + 0.5)  # gaussian_filter1d's reach (truncate 4)
+    band_points = high.points[0] + (np.arange(n_band + past, 0, -1) * R.STATION_SPACING)[:, None] * high.backward
 
     back_key = high.keys[0]
     chain_points, chain_z, chain_gradient = high.resampled(R.STATION_SPACING)
     points = np.r_[band_points, chain_points]
     z = np.r_[plane_height(back_key, band_points), chain_z]
-    gradient = np.r_[np.tile(plane_gradient(back_key), (n_band, 1)), chain_gradient]
+    gradient = np.r_[np.tile(plane_gradient(back_key), (n_band + past, 1)), chain_gradient]
     # smoothed, as the chain turns a few degrees between one key and the next
-    smooth = gaussian_filter1d(points, R.CHAIN_SMOOTHING / R.STATION_SPACING, axis=0, mode='nearest')
-    z = z + ((smooth - points) * gradient).sum(1)
-    points = smooth
+    smooth = gaussian_filter1d(points, sigma, axis=0, mode='nearest')
+    z = (z + ((smooth - points) * gradient).sum(1))[past:]
+    points, gradient = smooth[past:], gradient[past:]
     along = np.gradient(points, axis=0)
     along /= np.maximum(np.linalg.norm(along, axis=1), 1e-12)[:, None]
     normal = np.c_[along[:, 1], -along[:, 0]]

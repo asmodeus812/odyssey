@@ -9,8 +9,9 @@ halves = ["L", "R"]       # which halves of the case to write: left, right or bo
 
 [case]
 # -- key well and lips
-key_clearance = 1.0       # mm   gap between each keycap and the edge of its key opening: 0.5 to 1.1 (some [layout]s
-                          #      allow less: the case between thumb and key-well openings stays 0.4 wide)
+key_clearance = 1.0       # mm   gap between each keycap and the edge of its key opening: 0.5 to 1.1. The thumb keys
+                          #      are placed for it and keycap_height, so that the case between thumb and key-well
+                          #      openings stays 0.4 wide (tools/assets.py inputs; again when the build asks)
 keycap_height = 16.0      # mm   height of the keycap space kept free above each switch plate: 10 to 18
 # A plate is the flat surface that a key's switch clips into. A lip is the edge of the case around the keys.
 rim_side = 6.5            # mm   how high the left and right sides stand above the plates: 0 to 10.5, below keycap_height.
@@ -63,9 +64,10 @@ nut_width = 5.7           # mm   width of the pockets for the palm rest's M3 nut
 # -- shell
 top_skin = 3.0            # mm   thickness of the case's top: 2 to 3.5
 skin_min = 1.2            # mm   the top gets thinner to make room for the boards, but never thinner than this: 0.8 to
-                          #      1.3, and at most top_skin
-board_clearance = 0.2     # mm   gap between the boards and the top: 0 to 1. The boards' outlines are made to within
-                          #      0.2 mm, and the switches hold the boards in place
+                          #      1.3, and at most top_skin. skin_min + board_clearance: at most 1.4 with the default
+                          #      layout (the boards are cut back beside the steps between columns for the defaults)
+board_clearance = 0.2     # mm   gap between the boards and the top: 0 to 1, and with skin_min (see there). The boards'
+                          #      outlines are made to within 0.2 mm, and the switches hold the boards in place
 wall_thickness = 3.0      # mm   outer wall thickness: 2 to 3
 
 # -- bottom covers and heat-set inserts

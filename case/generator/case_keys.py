@@ -76,6 +76,21 @@ def cap_outline(key, profile, cap_top, clearance):
     return MultiPoint(key_to_world(key, cap_corners(key, profile, cap_top, clearance, 0.0))[:, :2]).convex_hull
 
 
+# Between the opening of a thumb key and that of a key-well key, the case keeps a fin at least FIN_MIN thick (rule R19).
+# odyssey.py check_openings refuses a key_clearance that leaves less, and thumbs.py moves the thumb keys out where the
+# fin on their final places would be thinner: both measure it here, on the openings the stages cut.
+FIN_MIN = 0.4
+
+
+def thumb_fin(keys, profile, cap_top, clearance):
+    """The least plan distance between the opening (cap_outline) of a thumb key and that of a key-well key, and the
+    two keys: (mm, thumb key id, key-well key id).
+    """
+    outlines = {key['id']: cap_outline(key, profile, cap_top, clearance) for key in keys}
+    thumbs = sorted(key for key in outlines if key in THUMB_IDS)
+    return min((outlines[t].distance(outlines[w]), t, w) for t in thumbs for w in outlines if w not in THUMB_IDS)
+
+
 # ---------------------------------------------------------------- a column's opening
 # A column's opening is the hull of its keys' openings (cap_outline), with nearly straight runs made exactly straight.
 def cross2(u, v):

@@ -89,7 +89,7 @@ CASE = {
 # The least and the greatest value of each number in [case]. A limit that depends on other settings is in
 # check_settings instead, with its reason. Within these, the generator may still find that the parts don't fit together.
 RANGES = {
-    'key_clearance': (0.5, 1.1),  # some [layout]s allow less: see check_openings
+    'key_clearance': (0.5, 1.1),  # the thumb keys are placed for it (thumbs.py); check_openings, check_steps
     'keycap_height': (10, 18),
     'rim_side': (0, 10.5),
     'rim_front': (0, 6.5),  # more stands above the palm's crest in front of the bottom row: a ridge
@@ -114,6 +114,7 @@ RANGES = {
     'nut_width': (5.5, 5.95),  # an M3 nut is 5.5 across flats, and turns in a pocket wider than 5.95
     'top_skin': (2, 3.5),
     'skin_min': (0.8, 1.3),  # more: the default keys' boards are closer than that to the top; lowered to top_skin when more
+    # skin_min + board_clearance: at most what the steps allow (check_steps), 1.4 with the default layout
     'board_clearance': (0, 1),
     'wall_thickness': (2, 3),
     'cover_thickness': (2.2, 4.75),  # less: the countersink goes through; more: the M3x8 screws grip less than 3 mm
@@ -312,7 +313,6 @@ MIN_THREAD = 3.0  # thread that a screw must grip in an insert
 KEYFRAMES = os.path.join(REPO, 'case', 'generator', 'data', 'keyframes.json')  # where the layout put the keys
 HOLDERS_META = os.path.join(REPO, 'case', 'generator', 'data', 'holders_L.meta.json')  # how far the keys went up
 THUMB_KEYS = ('T3', 'T2', 'N', 'U2', 'U3')
-FIN_MIN = 0.4  # thinnest case between the opening of a thumb key and that of another key
 
 
 def generator_module(name):
@@ -337,10 +337,10 @@ def opening_outline(key, clearance, cap_top):
 
 
 def openings_gap(keys, clearance, cap_top):
-    """The least plan distance between the opening of a thumb key and that of a key-well key, and the two keys."""
-    outlines = {key['id']: opening_outline(key, clearance, cap_top) for key in keys}
-    pairs = [(t, w) for t in THUMB_KEYS for w in outlines if w not in THUMB_KEYS]
-    return min((outlines[t].distance(outlines[w]), t, w) for t, w in pairs)
+    """The least plan distance between the opening of a thumb key and that of a key-well key, and the two keys
+    (case_keys.thumb_fin, as thumbs.py measures it).
+    """
+    return generator_module('case_keys').thumb_fin(keys, layout_used()[WELL_KEYCAP_PROFILE], cap_top, clearance)
 
 
 def columns_gap(keys, clearance, cap_top):
@@ -362,19 +362,25 @@ def check_openings(v):
     little room for the openings of neighbouring key-well columns to meet (with a large well_column_gap).
     """
     keys = case_keys()
+    fin_min = generator_module('case_keys').FIN_MIN
     gap, thumb, other = openings_gap(keys, v['CLR'], v['CAPZ'])
-    if gap < FIN_MIN - 1e-9:
+    if gap < fin_min - 1e-9:
         least, most = 0.0, v['CLR']  # the most that fits is between these
         for _ in range(20):
             middle = (least + most) / 2
-            if openings_gap(keys, middle, v['CAPZ'])[0] >= FIN_MIN:
+            if openings_gap(keys, middle, v['CAPZ'])[0] >= fin_min:
                 least = middle
             else:
                 most = middle
+        used = layout_used()
+        placed = (used.get('CLR'), used.get('CAPZ')) == (repr(float(v['CLR'])), repr(float(v['CAPZ'])))
         raise BuildError(
             'case.key_clearance is %g (with keycap_height %g), but must be at most %.2f with this [layout]: the'
-            ' openings of %s and %s would be less than %g mm apart'
-            % (v['CLR'], v['CAPZ'], math.floor(least * 100) / 100, thumb, other, FIN_MIN)
+            ' openings of %s and %s would be less than %g mm apart%s'
+            % (v['CLR'], v['CAPZ'], math.floor(least * 100) / 100, thumb, other, fin_min, '' if placed else
+               '. Or place the keys for this key_clearance and keycap_height: python tools/assets.py inputs (the thumb'
+               ' keys move out as far as the case between them and the key well needs; it says if the boards must be'
+               ' made again)')
         )
     apart, column = columns_gap(keys, v['CLR'], v['CAPZ'])
     if apart > 1e-9:
@@ -427,11 +433,12 @@ def check_slope(v):
 
 
 def check_steps(v):
-    """Refuse a [layout] and skin_min where the face of a step between two columns can't be placed: the low column's
-    keycaps keep it from going out far enough to keep skin_min and board_clearance over the high column's boards, or
-    case_steps.MIN_WALL around its switches, or no face that far out turns little enough. The step is placed
-    as stage 03 places it (case/generator/case_steps.py), on the same boards: their islands as made (cut back beside the
-    steps, geom.made_boards).
+    """Refuse a [layout], key_clearance and cover over the boards where the face of a step between two columns can't be
+    placed: the low column's keycaps keep it from going out far enough to keep skin_min and board_clearance over the
+    high column's boards, or case_steps.MIN_WALL around its switches, or no face that far out turns little enough. The
+    step is placed as stage 03 places it (case/generator/case_steps.py), on the same boards: their islands as made (cut
+    back beside the steps for the default settings, geom.island_cuts), so a cover thicker than the defaults' may not
+    fit. Where a thinner cover lets every step be placed, the message says the most it may be.
     """
     sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
     import geom
@@ -439,38 +446,51 @@ def check_steps(v):
     steps = generator_module('case_steps')
     keys = [key for key in case_keys() if key['id'] not in THUMB_KEYS]
     profile = layout_used()[WELL_KEYCAP_PROFILE]
+    cover = v['SKIN_MIN'] + v['SKIN_CLR']  # the case's top over the boards (case_steps.rule's BOARD_COVER)
+    thinnest = RANGES['skin_min'][0] + RANGES['board_clearance'][0]
 
-    def refused(c, skin):
-        """What refuses the face of the step between c and c + 1 (case_steps.place_face), or None; and the step."""
+    def refused(c, board_cover):
+        """What refuses the face of the step between c and c + 1 (case_steps.place_face) with this cover over the
+        boards, or None; and the step.
+        """
         left, right = ([key for key in keys if key['id'][:2] == 'c%d' % n] for n in (c, c + 1))
-        rule = steps.rule({**v, 'SKIN_MIN': skin})
+        rule = steps.rule({**v, 'SKIN_CLR': board_cover - v['SKIN_MIN']})
         step = steps.layout_rooms(rule, left, right, profile, geom.made_boards, cut=False)
         return (None, None) if step is None else (step[3]['refused'], step[1])
 
-    for c in range(6):
-        what, S = refused(c, v['SKIN_MIN'])
-        if what is not None:
-            movers = {mover for n in (S['hi'], S['lo']) for mover in steps.PART_MOVERS['c%d' % n].split(', ')}
-            layout = 'layout.%s closer to their defaults' % ', '.join(sorted(movers) + ['well_row_gap', 'well_column_gap'])
-            if what == 'parts':
-                least, most = RANGES['skin_min'][0], v['SKIN_MIN']  # the most that works is between these
-                for _ in range(12):
-                    middle = (least + most) / 2
-                    least, most = (middle, most) if refused(c, middle)[0] is None else (least, middle)
-                raise BuildError(
-                    'case.skin_min is %g, but with this [layout] it must be at most %s: the step from c%d down to c%d'
-                    ' would leave the skin over c%d\'s board thinner, as c%d\'s keycaps keep the step\'s face from going'
-                    ' out. Or set %s'
-                    % (v['SKIN_MIN'], '%.2f' % (math.floor(least * 100) / 100) if refused(c, least)[0] is None
-                       else 'less', S['hi'], S['lo'], S['hi'], S['lo'], layout)
-                )
+    def most(c):
+        """The most cover over the boards, in 0.01 mm, with which the step between c and c + 1 is placed, or None."""
+        least, greatest = math.ceil(thinnest * 100 - 1e-6), math.ceil(cover * 100 - 1e-6)  # in 0.01 mm
+        works = refused(c, least / 100)[0] is None
+        while works and greatest - least > 1:  # the most that works is least or more, and less than greatest
+            middle = (least + greatest) // 2
+            least, greatest = (middle, greatest) if refused(c, middle / 100)[0] is None else (least, middle)
+        return least / 100 if works else None
+
+    found = [(c,) + refused(c, cover) for c in range(6)]
+    found = [(most(c), c, what, S) for c, what, S in found if what is not None]
+    if found:
+        fits = [step for step in found if step[0] is not None]
+        limit, c, what, S = min(fits) if len(fits) == len(found) else next(s for s in found if s[0] is None)
+        movers = {mover for n in (S['hi'], S['lo']) for mover in steps.PART_MOVERS['c%d' % n].split(', ')}
+        layout = 'layout.%s closer to their defaults' % ', '.join(sorted(movers) + ['well_row_gap', 'well_column_gap'])
+        leaves = {
+            'parts': 'the skin over c%d\'s board thinner than case.skin_min + case.board_clearance' % S['hi'],
+            'rim': 'less than %g mm of case around c%d\'s switches' % (steps.MIN_WALL, S['hi']),
+            'turn': 'a face that turns more than %g degrees every %g mm' % (steps.MAX_TURN, steps.TURN_LENGTH),
+        }[what]
+        if limit is not None:
             raise BuildError(
-                'the step from c%d down to c%d would leave %s, as c%d\'s keycaps keep the step\'s face from going out:'
-                ' set %s'
-                % (S['hi'], S['lo'], {'rim': 'less than %g mm of case around c%d\'s switches' % (
-                    steps.MIN_WALL, S['hi']), 'turn': 'a face that turns more than %g degrees every %g mm' % (
-                    steps.MAX_TURN, steps.TURN_LENGTH)}[what], S['lo'], layout)
+                'case.skin_min + case.board_clearance is %g (%g + %g), but with this [layout] and key_clearance it must'
+                ' be at most %.2f: more, the step from c%d down to c%d would leave %s, as c%d\'s keycaps keep the'
+                ' step\'s face from going out (the boards are cut back beside the steps for the default settings). Or'
+                ' set case.key_clearance, %s'
+                % (cover, v['SKIN_MIN'], v['SKIN_CLR'], limit, S['hi'], S['lo'], leaves, S['lo'], layout)
             )
+        raise BuildError(
+            'the step from c%d down to c%d would leave %s, as c%d\'s keycaps keep the step\'s face from going out:'
+            ' set %s' % (S['hi'], S['lo'], leaves, S['lo'], layout)
+        )
 
 
 def screw_clear_depth(v):
@@ -649,8 +669,12 @@ def layout_env(cfg):
                 'layout.%s is %g, but with layout.well_keycap_profile "%s" it must be 0 (the measured spacing) or from'
                 ' %g to %g' % (name, gap, profile, least, most)
             )
-    cover = cfg.get('case', {}).get('cover_thickness', 3.0)  # the keys rise with the cover
+    case = cfg.get('case', {})
+    cover = case.get('cover_thickness', 3.0)  # the keys rise with the cover
     env['COVER_T'] = repr(number_in_range('case.cover_thickness', cover, RANGES['cover_thickness']))
+    # the thumb keys move out where the case between their openings and the key well's would be too thin (thumbs.py)
+    for name, variable, default in (('key_clearance', 'CLR', 1.0), ('keycap_height', 'CAPZ', 16.0)):
+        env[variable] = repr(number_in_range('case.' + name, case.get(name, default), RANGES[name]))
     size = float(env['THUMB_SIZE'])
     if size not in THUMB_KEY_SIZES:
         raise BuildError('layout.thumb_key_size is %g, but must be 1, 1.25 or 1.5' % size)
@@ -666,8 +690,9 @@ def layout_used():
 def layout_applied(cfg):
     """Were the files that the build reads made with this [layout]?"""
     used, env = layout_used(), layout_env(cfg)
-    used.pop('COVER_T', None)
-    env.pop('COVER_T')
+    for name in ('COVER_T', 'CLR', 'CAPZ'):  # checked on their own: check_cover_applied, check_openings
+        used.pop(name, None)
+        env.pop(name)
     return used == env
 
 

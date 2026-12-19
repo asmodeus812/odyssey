@@ -7,6 +7,9 @@ T3, T2 and N, 1.25u keys or THUMB_SIZE (environment), are side by side and paral
 2. Level: turn T3, T2 and N about the back edges of their holders until they are level; then put U3
    straight behind N again: turned to its yaw and moved level onto its long axis, keeping its height,
    tilt and distance.
+3. Only where the case between the openings of the thumb keys and those of the key well (case_keys.thumb_fin, with
+   CLR and CAPZ from the environment: key_clearance and keycap_height) would be thinner than case_keys.FIN_MIN on
+   these places: solve and level again with T3 farther from c4r4, the least that leaves FIN_MIN.
 """
 
 import json
@@ -19,8 +22,17 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'generator'))
+from case_keys import FIN_MIN, thumb_fin  # noqa: E402  the case between the openings of the thumbs and the key well
 from case_steps import MIN_WALL  # noqa: E402  the thinnest wall the case may have, also between a U key and the others
-from envelopes import HALF_1U, HOLDER_HOLE, UNIT, KeySolids, clearances, gap  # noqa: E402
+from envelopes import (  # noqa: E402
+    HALF_1U,
+    HOLDER_HOLE,
+    UNIT,
+    WELL_PROFILE,
+    KeySolids,
+    clearances,
+    gap,
+)
 
 
 # what odyssey.toml sets
@@ -42,6 +54,8 @@ ROW_SIZE = setting('THUMB_SIZE', 1.25)  # units
 HALF_EXTRA = (ROW_SIZE - 1) * UNIT / 2  # how much longer than a 1u key they are, at each end
 HALF_ROW = HALF_1U + HALF_EXTRA
 U_LIFT = setting('UPPER_THUMB_HEIGHT', 3.0)  # how much higher the U keys are than the keys in front of them, mm
+CAP_CLEARANCE = setting('CLR', 1.0)  # the case's key_clearance: around a key's cap, its opening
+CAP_TOP = setting('CAPZ', 16.0)  # the case's keycap_height: how high a thumb key's cap reaches above its plate
 
 NO_PLACE = (
     'The thumb keys find no place beside the key well: set the thumb options and curls and rolls in [layout] nearer to'
@@ -296,8 +310,9 @@ def solve_u_keys(row):
     return u2_behind, u3_behind, u3_aside
 
 
-def solve():
-    t3 = staggered_t3(solve_t3(KeySolids(C4R4)) + EXTRA_DISTANCE)
+def solve(extra=0.0):
+    """The thumb keys, not levelled yet. extra: how much farther T3 is from c4r4."""
+    t3 = staggered_t3(solve_t3(KeySolids(C4R4)) + EXTRA_DISTANCE + extra)
     row = row_frames(t3, solve_row_pitch(t3))
     frames = {**row, **u_frames(row, *solve_u_keys(row))}
     return {key: frame.round(9) for key, frame in frames.items()}
@@ -349,8 +364,25 @@ def level(frames):
     return result
 
 
+def case_fin(frames):
+    """The case between the openings of the thumb keys on these places and those of the key well, mm, as the case
+    cuts the openings (case_keys.thumb_fin).
+    """
+    keys = [
+        {
+            'id': key['id'],
+            'M': frames[key['id']].round(9) if key['id'] in frames else np.array(key['matrix'], float),
+            'u': ROW_SIZE if key['id'] in ROW else float(key.get('size', '1u').rstrip('u')),
+        }
+        for key in layout['keys']
+    ]
+    return thumb_fin(keys, WELL_PROFILE, CAP_TOP, CAP_CLEARANCE)[0]
+
+
 def main():
     frames = level(solve())
+    if case_fin(frames) < FIN_MIN:
+        frames = level(solve(bisect(lambda extra: case_fin(level(solve(extra))) - FIN_MIN, 0.0, 10.0, 14)))
     for key in layout['keys']:
         if key['group'] == 'thumb':
             key['matrix'] = frames[key['id']].round(9).tolist()

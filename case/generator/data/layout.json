@@ -17,5 +17,7 @@
  "UPPER_THUMB_HEIGHT": "3.0",
  "THUMB_DISTANCE": "0.0",
  "WELL_KEYCAP_PROFILE": "oem",
- "COVER_T": "3.0"
+ "COVER_T": "3.0",
+ "CLR": "1.0",
+ "CAPZ": "16.0"
 }
