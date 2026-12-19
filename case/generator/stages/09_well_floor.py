@@ -6,7 +6,7 @@ The floor is a mesh of triangles:
   2. Where two columns differ in height, a step stands between them (stage 03). Its rounds are made
      to fit the space here.
   3. The rest is the "free floor": the smoothest surface between plates and steps that stays below
-     the keycaps.
+     the keycaps and its cover above the parts (BOARD_COVER, BEND_COVER).
   4. Near the B key, it continues the slope of stage 07, so that the floor and the case's top meet
      without an edge.
 The body is then the shell with this floor, minus the holes for the switches, plus their holders.
@@ -26,15 +26,13 @@ the distance across the step, from the high column toward the low one:
                      plate's edge
 
 Takes:    the openings, the rim and the keys; STEPS and its helpers (03); shell, prism, top_height
-          (08); the B slope surface (07).
+          (08); the B slope surface and rest_on_limits (07).
 Provides: floor_xy, floor_triangles, floor_heights
                                     the floor mesh: plan vertices, triangles, heights
           plate_footprints          plan outlines of the plates
           FLOOR_REACH               how far the floor reaches past the openings
           shell, body               the shell with the floor; the case body
           switch_cavities, holders  the cavities cut from the body; the switch holders
-          controller_room, controller_room_top
-                                    space reserved for the controller: plan and top
 """
 
 import pickle
@@ -42,9 +40,9 @@ import tempfile
 
 import build123d as bd
 import matplotlib.tri as mtri
-import shapely.affinity
 from edgeband import constrained_delaunay, keep_inside, sample_ring
 from scipy.interpolate import PchipInterpolator
+import envelopes  # the keys' solids (case/source/layout, on the path case_keys sets): what the case removes for a key
 
 FLOOR_REACH = setting('FLB', 1.5)  # the floor goes on this far past the edge of the openings
 MIN_PLATE_GAP = setting('WMIN', 0.1)
@@ -60,6 +58,7 @@ FILLET_GAP_SHARE = setting('FK', 0.45)  # or over this share of the gap between 
 # below, says why.
 WALL_EPSILON = setting('EPSW', 0.05)
 SWITCH_ROOM_WALL = setting('SWRW', 1.3)  # see switch_rooms
+PLATE_CUT = 0.01  # mm: a switch's cavity goes on this far above its plate, through it
 
 floor_domain = unary_union([main_opening, joined_opening]).buffer(FLOOR_REACH, join_style=1)
 if floor_domain.geom_type != 'Polygon':
@@ -135,12 +134,6 @@ def plate_footprint(key):
 plate_footprints = [plate_footprint(k) for k in KEYS]
 
 
-def cap_box_sides(key, margin):
-    """The space of a key's cap, with a margin around it, as limits in the key's own axes."""
-    hy = (19 * key['u'] - 1) / 2
-    return (-9.0 - margin, 9.0 + margin), (-hy - margin, hy + margin), (1.0, CAP_TOP)
-
-
 def below_plate(low, high):
     """The side of a line on which plate `low` is below plate `high`."""
     d = plate_planes[low] - plate_planes[high]
@@ -160,11 +153,11 @@ def plane_inside_cap(cap, plate, margin):
     gradient = to_key @ np.array([[1, 0], [0, 1], [plate_planes[plate, 1], plate_planes[plate, 2]]])
     base = to_key @ (np.array([0, 0, plate_planes[plate, 0]]) - key['M'][:3, 3])
     region = plate_footprints[plate].buffer(30)
-    for g, b, (low, high) in zip(gradient, base, cap_box_sides(key, margin)):
+    for normal, offset in zip(*cap_planes(key, margin)):
+        g, b = normal @ gradient, normal @ base + offset
         if np.linalg.norm(g) >= 1e-12:
-            region = region.intersection(half_plane(g, high - b))
-            region = region.intersection(half_plane(-g, b - low))
-        elif not low <= b <= high:
+            region = region.intersection(half_plane(g, -b))
+        elif b > 0:
             region = Polygon()
     return region
 
@@ -220,22 +213,24 @@ def two_nearest(distances):
 def cap_box_crossing(key, xy, margin):
     """Where a vertical line through each point crosses the space of a key's cap.
 
-    Returns the z where it enters, the z where it leaves (lower if it misses), and the entry z for
-    each pair of opposite sides.
+    Returns the z where it enters, the z where it leaves (lower if it misses), and the entry z through its
+    sides across the key, along it, and its bottom: the sides whose normals point most along the key's x, y and z.
     """
     axes = key['M'][:3, :3]
     start = (np.c_[xy, np.zeros(len(xy))] - key['M'][:3, 3]) @ axes
     enters, leaves = np.full(len(xy), -np.inf), np.full(len(xy), np.inf)
-    side_entries = []
-    for axis, (low, high) in enumerate(cap_box_sides(key, margin)):
-        climb = axes[2, axis]
+    side_entries = [np.full(len(xy), -np.inf) for _ in range(3)]
+    for normal, offset in zip(*cap_planes(key, margin)):
+        climb, level = normal @ axes[2], start @ normal + offset  # inside where level + z * climb <= 0
         if abs(climb) < 1e-9:
-            enters[(start[:, axis] < low) | (start[:, axis] > high)] = np.inf
+            enters[level > 0] = np.inf
+        elif climb < 0:
+            axis = int(np.argmax(np.abs(normal)))
+            side_entries[axis] = np.maximum(side_entries[axis], -level / climb)
+            enters = np.maximum(enters, side_entries[axis])
         else:
-            t_low, t_high = (low - start[:, axis]) / climb, (high - start[:, axis]) / climb
-            side_entries.append(np.minimum(t_low, t_high))
-            enters = np.maximum(enters, side_entries[-1])
-            leaves = np.minimum(leaves, np.maximum(t_low, t_high))
+            leaves = np.minimum(leaves, -level / climb)
+    side_entries = [entry for entry in side_entries if np.isfinite(entry).all()]
     return enters, leaves, side_entries
 
 
@@ -321,48 +316,31 @@ def lower_band_to_case_top(S):
         S['zH0'][band] -= drop
         S['dnb'] = np.zeros(len(S['st']))
         S['dnb'][band] = drop
-        # The lower top brings the leaning face closer to the high column's boards: cover them again (stage 03).
-        parts = part_samples([dict(id=key_id) for key_id in S['kh']])
-        cover_parts(S, dict(parts=in_sections(S, cKDTree(S['P']), parts)), refuse=False)
-
-
-def ease_low_faces(S):
-    """Where the step is low, lean its face more, until it is just a ramp."""
-    z_top, z_foot = step_section(S)[:2]
-    ease = smoothstep(np.clip((1.5 * MIN_STEP_HEIGHT - (z_top - z_foot)) / MIN_STEP_HEIGHT, 0, 1))
-    ramp_lean = (S['w'] - np.maximum(S['st'], 0)) / np.maximum(z_top - z_foot, 1e-3)
-    S['lam'] = S['lam0'] + (np.maximum(S['lam0'], ramp_lean) - S['lam0']) * ease
+        # The face stays where stage 03 put it: its top is where the lower plane meets it, further out down its lean.
+        # (s on the face at height z: st + lam (top - z); on the plane: z = zH0 + gH s.)
+        lam, gH = S['lam'][band], S['gH'][band]
+        S['st'][band] = (S['st'][band] + lam * (plane_top - S['zH0'][band])) / (1 + lam * gH)
 
 
 def fit_step_rounds(S):
-    """Choose the radii of a step's two rounds, and where its mesh points start."""
-    top_z, foot_z, foot_s, top_turn, foot_turn, top_run, foot_run = step_section(S)
+    """The radii of a step's two rounds, as stage 03 chose them (case_steps.shape_face, its top_round and foot_round),
+    and where its mesh points start. Only what this stage knows changes them, and only toward more case: behind the
+    number row, where the step was lowered to the case's top, its edge is the case's lip, which has a round already
+    (no top round); the foot round stays out of the caps' space (keep_step_below_caps); and a top round that starts
+    just past the high plate's edge grows to start on it (snap_round_to_plate_edge).
+    """
+    top_z, foot_z, _, top_turn, foot_turn, top_run, _ = step_section(S)
     face_length = (top_z - foot_z) * np.sqrt(1 + S['lam'] ** 2)
     top_tan, foot_tan = np.tan(top_turn / 2), np.tan(foot_turn / 2)
-    # room for the top round: up to the switch hole
-    top_room = np.maximum(S['st'] - S['shl'], 0) / np.maximum(top_run, 1e-6)
-    foot_room = np.maximum(S['w'] - foot_s, 0) / np.maximum(foot_run, 1e-6)  # for the foot round: up to the low plate
-    top_r, foot_r = np.minimum(STEP_ROUND, top_room), np.minimum(STEP_ROUND, foot_room)
-    shrink = np.minimum(1.0, face_length / np.maximum(top_r * top_tan + foot_r * foot_tan, 1e-9))
-    top_r, foot_r = top_r * shrink, foot_r * shrink
 
-    # If the step behind the number row was lowered to the case's top, its edge is the case's lip,
-    # which has a round already.
     in_open_well = in_region(
         joined_opening.buffer(-0.3, join_style=1), section_points(S, S['st'] - 0.5)
     )
     lowered = S.get('dnb', np.zeros(len(S['st']))) > 0
-    top_r = np.where(S['band'] & ~in_open_well & lowered, 0.0, top_r)
-    foot_r = np.minimum(foot_r, S['rBcap'])
-
-    def smooth_along(radius):
-        window = max(int(round(0.5 * LIMIT_SMOOTHING / STATION_SPACING)), 1)
-        envelope = running_envelope(np.where(S['valid'], radius, STEP_ROUND), window, 'min')
-        return np.clip(np.minimum(radius, envelope), 0, STEP_ROUND)
-
-    S['rT'], S['rB'] = smooth_along(top_r), smooth_along(foot_r)
+    S['rT'] = np.where(S['band'] & ~in_open_well & lowered, 0.0, S['top_round'])
+    S['rB'] = np.minimum(S['foot_round'], case_steps.smooth_radius(STEP_RULE, S['rBcap'], S['valid']))
     max_top_r = np.minimum(
-        np.maximum((face_length - S['rB'] * foot_tan) / np.maximum(top_tan, 1e-9), 0.0), top_room
+        np.maximum((face_length - S['rB'] * foot_tan) / np.maximum(top_tan, 1e-9), 0.0), S['top_room']
     )
     snap_round_to_plate_edge(S, top_run, max_top_r)
     S['a1'] = S['st'] - S['rT'] * top_run
@@ -375,15 +353,17 @@ def fit_step_rounds(S):
 
 
 def snap_round_to_plate_edge(S, top_run, max_top_r):
-    """If the top round starts almost at the high plate's edge, make it start exactly there.
+    """If the top round starts just past the high plate's edge, make it start exactly there: it grows, never shrinks
+    (case_steps measured the face with the radius it chose). Where it starts just inside, cut_high_plates cuts the plate
+    back to it.
 
     Otherwise several lines a few microns apart would leave slivers in the solid.
     """
     past_edge = S['st'] - S['rT'] * top_run - S['e']
-    distance = np.abs(past_edge)
-    target = np.sign(past_edge) * np.clip(2.0 * (distance - STEP_EPSILON), 0.0, distance)
+    distance = np.maximum(past_edge, 0.0)
+    target = np.clip(2.0 * (distance - STEP_EPSILON), 0.0, distance)
     change = np.where(
-        np.isfinite(past_edge), (past_edge - target) / np.maximum(top_run, 1e-6), np.nan
+        np.isfinite(past_edge), (distance - target) / np.maximum(top_run, 1e-6), np.nan
     )
     in_rows = S['valid'] & ~S['band']
     at_plate = in_rows & np.isfinite(change)
@@ -396,38 +376,22 @@ def snap_round_to_plate_edge(S, top_run, max_top_r):
 
 
 def keep_step_below_caps(S):
-    """Shrink the foot round, then move the face toward the high column, until no sample of the
-    profile enters a cap space.
+    """Shrink the foot round until no sample of the profile enters a cap space: the face itself keeps its gap to the
+    caps (stage 03's cap_gap), but the foot round fills the corner below it.
     """
     S['rBcap'] = np.full(len(S['st']), STEP_ROUND)
     fit_step_rounds(S)
-    first_st = S['st'].copy()
-    # the face goes no nearer to the high column's parts than stage 03 put it for them (cover_parts)
-    parts = part_samples([dict(id=key_id) for key_id in S['kh']])
-    for_parts = np.minimum(face_least(S, dict(parts=in_sections(S, cKDTree(S['P']), parts))), first_st)
-    moved = np.zeros(len(first_st))
-    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(S['P'], axis=0), axis=1))]
-    held = first_st <= for_parts
     half_mm = int(round(0.5 / STATION_SPACING))
     for _ in range(12):
         xy, z, station = step_profile_points(S)
         entering = np.zeros(len(S['st']), bool)
         if len(xy):
-            bottom = cap_bottom(xy, np.minimum(S['capm'][station], STEP_CAP_GAP))
+            bottom = cap_bottom(xy, S['cap_gap'][station])
             entering[station[z > bottom - CAP_MARGIN + 1e-6]] = True
         if not entering.any():
             break
         entering = np.convolve(entering.astype(float), np.ones(2 * half_mm + 1), 'same') > 0
-        shrinkable = entering & (S['rB'] > 0.05)
-        S['rBcap'] = np.where(shrinkable, S['rB'] * 0.6, S['rBcap'])
-        # Neighbouring stations move along, smoothly. Otherwise the face would get fins. A station that the
-        # parts hold where it is can't move: it doesn't pull its neighbours along.
-        moved = moved + np.where(entering & ~shrinkable & ~held, 0.1, 0.0)
-        free_st = first_st - spread_moves(moved, along)
-        # where the parts hold the face out, it bends out to them as smoothly as it moves
-        hold = np.maximum(for_parts - free_st, 0.0)
-        held = hold > 0
-        S['st'] = np.maximum(free_st + spread_moves(hold, along), for_parts)
+        S['rBcap'] = np.where(entering & (S['rB'] > 0.05), S['rB'] * 0.6, S['rBcap'])
         fit_step_rounds(S)
     if entering.any():
         count = entering.sum()
@@ -439,7 +403,6 @@ for S in STEPS:
 for S in STEPS:
     if S['band'].any():
         lower_band_to_case_top(S)
-    ease_low_faces(S)
     keep_step_below_caps(S)
 
 
@@ -509,17 +472,28 @@ lost_strips = [
 
 
 def own_plate(index, grow=0.0):
-    """A key's plate, grown by `grow`, without what was cut from it."""
-    plate = plate_footprints[index].buffer(grow, join_style=2) if grow else plate_footprints[index]
-    if lost_strips[index].area > 1e-6:
-        plate = plate.difference(lost_strips[index].buffer(WALL_EPSILON, join_style=2))
+    """A key's plate, grown by `grow`, without what was cut from it.
+
+    The cut reaches WALL_EPSILON into the plate, and out through the grown edge beside it. Grown only as
+    far as the plate, it could leave a film of float noise along that edge, which would close the cut
+    into a hole, and prism() fills holes.
+    """
+    footprint = plate_footprints[index]
+    plate = footprint.buffer(grow, join_style=2) if grow else footprint
+    lost = lost_strips[index]
+    if lost.area > 1e-6:
+        cut = lost.buffer(WALL_EPSILON, join_style=2)
+        if grow:
+            cut = cut.union(lost.buffer(WALL_EPSILON + grow, join_style=2).difference(footprint))
+        plate = plate.difference(cut)
     return plate
 
 
 # ---------------------------------------------------------------- rails behind the last row
 # Behind the number row, the floor between two columns of equal height has nothing to hold its
 # shape, and would sag into a notch. So the side edges of their plates are continued straight back.
-# These lines are called rails here.
+# These lines are called rails here. Where the two edges run together, each rail stops short of the
+# other, as it does at a plate or the floor's edge: past there they would cross.
 rails = []  # (key index, points)
 rail_strips = []  # areas between two rails that are a wall
 
@@ -544,6 +518,15 @@ def rail_points(corner, direction):
     return points[np.cumprod(free).astype(bool)]
 
 
+def short_of(rail, corner, other):
+    """The rail up to where it comes within half a mesh step of the other one."""
+    if len(other):
+        line = LineString(np.r_[[corner], other])
+        clear = shapely.distance(line, xy_points(rail)) > 0.5 * MESH_STEP
+        rail = rail[np.cumprod(clear).astype(bool)]
+    return rail
+
+
 def add_rails(column):
     """The rails between a column and the next one, if they end at the same place."""
     a, b = 'c%dr0' % column, 'c%dr0' % (column + 1)
@@ -552,6 +535,10 @@ def add_rails(column):
     gap = np.linalg.norm(corner_a - corner_b)
     if gap <= WALL_GAP and abs((corner_a - corner_b) @ back_a) <= 1.0:
         rail_a, rail_b = rail_points(corner_a, back_a), rail_points(corner_b, back_b)
+        rail_a, rail_b = (
+            short_of(rail_a, corner_b, rail_b),
+            short_of(rail_b, corner_a, rail_a),
+        )
         rails.extend(
             (key, rail) for key, rail in ((key_a, rail_a), (key_b, rail_b)) if len(rail) > 1
         )
@@ -668,8 +655,7 @@ def step_zone_points():
         z.append(heights)
         # On a steep face the rows are very close together when seen from above. So must be the
         # first row and the plate's edge.
-        row_spacing = np.clip(S['lam'][station] * setting('STEPFZ', 0.7), 0.025, STATION_SPACING)
-        keep_off.append(np.minimum(0.03, 0.3 * row_spacing))
+        keep_off.append(face_keep_off(S['lam'][station]))
     zone = unary_union(zones).buffer(0.03)
     xy, z, keep_off = np.vstack(xy), np.concatenate(z), np.concatenate(keep_off)
     keep = in_free_floor(xy)
@@ -698,7 +684,9 @@ def find_shared_ring():
     """The shell's points along the opening's edge, and which of them the floor uses too."""
     ring_xy = sample_ring(joined_opening, EDGE_STEP)
     nearest_ring = rim_tree.query(ring_xy)[1]
+    # where the round takes all of the wall below the lip: wall less than the floor reaches into the opening's wall
     shared = rim_at_b_slope[nearest_ring] & (rim_round_share[nearest_ring] < 0.98)
+    shared &= rim_wall_left[nearest_ring] < WALL_EPSILON
     shared &= (slope_edge_offset(ring_xy) < 7.0) & (ring_xy[:, 1] < 20.2)
     shared &= ~in_region(step_zone.buffer(0.12), ring_xy)
     shared &= shapely.distance(all_plates, shapely.points(ring_xy)) > 0.12
@@ -754,18 +742,51 @@ def sampled_ring(line):
     return points[np.linalg.norm(points - np.roll(points, 1, 0), axis=1) > 0.01]
 
 
+def step_sections():
+    """Each section of each step, as a line across its zone and 0.3 mm on (plate_ring's reach near a step)."""
+    lines = []
+    for S in STEPS:
+        valid = S['valid']
+        start = section_points(S, S['s0'] - 0.6 * STATION_SPACING - 0.3)[valid]
+        end = section_points(S, zone_end(S) + 0.3)[valid]
+        lines.append(np.stack([start, end], 1))
+    return shapely.linestrings(np.concatenate(lines))
+
+
 def plate_ring(region):
-    """Points along a plate's edge, closer together at a step."""
-    coarse = sampled_ring(region.exterior)
+    """Points along a plate's edge, at most MESH_STEP apart, and STATION_SPACING near a step. Where a step's section
+    crosses the edge, it has a point, and between two sections the edge has points only where they are further apart
+    than STATION_SPACING: the section's own points end on it (the face's foot on the low plate, the start on the high
+    one), so the triangles between two sections join their points. A point between them would join the plate's edge to
+    the face's points high above it, as long thin triangles.
+    """
     near_steps = step_zone.buffer(0.3)
+    corners = np.asarray(region.exterior.coords)
+    crossings = shapely.get_coordinates(shapely.intersection(sections, region.exterior))
     points = []
-    for p, q in zip(coarse, np.r_[coarse[1:], coarse[:1]]):
-        if near_steps.intersects(LineString([p, q])):
-            n = int(np.ceil(np.linalg.norm(q - p) / STATION_SPACING))
-        else:
-            n = 1
-        points += list(p + (q - p) * (np.arange(n) / n)[:, None])
-    return np.asarray(points)
+    for a, b in zip(corners[:-1], corners[1:]):
+        edge = b - a
+        length = np.linalg.norm(edge)
+        at = (crossings - a) @ edge / length**2
+        off = np.abs((crossings - a) @ np.r_[edge[1], -edge[0]]) / length
+        at = np.sort(at[(off < 1e-6) & (at > 0) & (at < 1)])
+        for start, end in zip(np.r_[0.0, at], np.r_[at, 1.0]):
+            p, q = a + start * edge, a + end * edge
+            if 0 < start and end < 1:  # between two sections: as near STATION_SPACING apart as whole pieces make them
+                n = max(int(np.round(np.linalg.norm(q - p) / STATION_SPACING)), 1)
+                points += list(p + (q - p) * (np.arange(n) / n)[:, None])
+            else:
+                pieces = max(int(np.ceil(np.linalg.norm(q - p) / MESH_STEP)), 1)
+                for k in range(pieces):
+                    u, v = p + (q - p) * k / pieces, p + (q - p) * (k + 1) / pieces
+                    near = near_steps.intersects(LineString([u, v]))
+                    n = int(np.ceil(np.linalg.norm(v - u) / STATION_SPACING)) if near else 1
+                    points += list(u + (v - u) * (np.arange(n) / n)[:, None])
+    points = np.asarray(points)
+    return points[np.linalg.norm(points - np.roll(points, 1, 0), axis=1) > 0.01]
+
+
+sections = step_sections()
 
 
 EDGE_SLIVER = 0.01  # mm
@@ -870,47 +891,43 @@ def cotangent_laplacian():
 
 
 laplacian = cotangent_laplacian()
-ramp_z = fixed_z.copy()
-ramp_z[free] = spsolve(
-    laplacian[free][:, free].tocsc(), -laplacian[free][:, fixed] @ fixed_z[fixed]
-)
 cap_z = np.full(vertex_count, np.inf)  # the floor stays below this
 cap_z[free] = soft_cap_bottom(floor_xy[free])
-floor_heights = ramp_z.copy()
 free_index = np.nonzero(free)[0]
 
 
 # ---- bending into the plates
-# Near a plate, the floor bends into the plate's plane. A step that goes on behind a plate continues
-# that plane, so there the floor bends into the step instead.
+# Near a plate, the floor bends into the plate's plane. A step that goes on behind a plate, or in front
+# of it, continues that plane, so there the floor bends into the step instead.
 def carried_plane_edges():
     """The edges of those steps, as (key index, points)."""
     edges = []
     for S in STEPS:
-        low, high = S['kl'][0], S['kh'][0]
-        for key_id, s, is_high in (
-            (low, zone_end(S), False),
-            (high, S['s0'] - 0.6 * STATION_SPACING, True),
-        ):
-            i = key_ids.index(key_id)
-            key = KEYS[i]
-            points = section_points(S, s)
-            hy = 9.0 * key['u']
-            left, right = key_to_world(key, np.array([[-9.0, hy, 0.0], [9.0, hy, 0.0]]))[:, :2]
-            back_middle = np.stack([left, right]).mean(0)
-            backward = np.array([right[1] - left[1], left[0] - right[0]])
-            backward *= np.sign(backward @ (back_middle - key['M'][:2, 3])) / np.linalg.norm(
-                backward
-            )
-            behind = S['valid'] & np.isfinite(s) & ((points - back_middle) @ backward > 1e-3)
-            if is_high:  # not where it was lowered to the case's top
-                behind &= np.abs(S['zH0'] - plane_z(np.full(len(points), i), S['P'])) < 1e-6
-            edges += [(i, points[run]) for run in runs_of(behind) if len(run) > 1]
+        # past the back edge of the first keys, and past the front edge of the last ones
+        for end, side in ((0, 1.0), (-1, -1.0)):
+            low, high = S['kl'][end], S['kh'][end]
+            for key_id, s, is_high in (
+                (low, zone_end(S), False),
+                (high, S['s0'] - 0.6 * STATION_SPACING, True),
+            ):
+                i = key_ids.index(key_id)
+                key = KEYS[i]
+                points = section_points(S, s)
+                hy = side * 9.0 * key['u']
+                left, right = key_to_world(key, np.array([[-9.0, hy, 0.0], [9.0, hy, 0.0]]))[:, :2]
+                edge_middle = np.stack([left, right]).mean(0)
+                outward = np.array([right[1] - left[1], left[0] - right[0]])
+                outward *= np.sign(outward @ (edge_middle - key['M'][:2, 3])) / np.linalg.norm(outward)
+                beyond = S['valid'] & np.isfinite(s) & ((points - edge_middle) @ outward > 1e-3)
+                if is_high:  # not where it was lowered to the case's top
+                    beyond &= np.abs(S['zH0'] - plane_z(np.full(len(points), i), S['P'])) < 1e-6
+                edges += [(i, points[run]) for run in runs_of(beyond) if len(run) > 1]
     return edges
 
 
-def ease_into_plates():
-    """Ease the ramps into the plates."""
+def plate_ease():
+    """For each free point: the plane that it eases into, and how much of the ramp it keeps (0 at the plate, 1 from
+    the fillet's width on)."""
     xy = floor_xy[free_index]
     distances = plate_distances(xy)
     for i, points in rails + carried_plane_edges():
@@ -918,27 +935,88 @@ def ease_into_plates():
     plate, _, d1, d2 = two_nearest(distances)
     width = np.minimum(FILLET_WIDTH, FILLET_GAP_SHARE * (d1 + d2))
     t = np.clip(d1 / np.maximum(width, 1e-9), 0, 1)
-    plate_plane = plane_z(plate, xy)
-    floor_heights[free_index] = plate_plane + (ramp_z[free_index] - plate_plane) * (
-        1 - (1 - t) ** 2
-    )
+    return plane_z(plate, xy), 1 - (1 - t) ** 2
 
+
+ease_plane, ease_share = plate_ease()
 
 # ---- keycaps
 # Keep the floor below the keycaps' space. Simply cutting it off at that height would leave a ragged
-# line, so the two heights are blended.
+# line, so the two heights are blended (soft_minimum, over CAP_ROUND).
 CAP_ROUND = setting('CAPR', 1.0)
 
 
-def keep_below_caps():
-    """Lower the free floor where it would reach into the space of a keycap."""
-    global floor_heights
-    below_cap = free & np.isfinite(cap_z)
-    floor_heights[below_cap] = soft_minimum(floor_heights[below_cap], cap_z[below_cap], CAP_ROUND)
+# ---- boards
+# The free floor keeps its cover above every board, socket, connector and bend's room (BOARD_COVER, BEND_COVER:
+# all_part_samples), as stage 20's check measures them: a ball of the cover + PART_COVER around each of their points
+# stays under the floor's points, and the flat triangles between the points keep that too, as a point that is above the
+# balls grown by its longest edge does. That is a lower limit in
+# the free floor's own solve. The floor is the ramp eased into the plates and blended under the keycaps, each a rising
+# function of the ramp at each point, so the limit is the ramp that gives the needed floor through both. Under a
+# keycap the floor can rise no higher than the keycap's space: the limit is that height there. Where the smoothest
+# ramp would come lower, it rests on its limit and is as smooth as it can be around it (the active set: points come
+# to rest on the limit where they would pass below it, and are let go where the limit holds them down). The slope and
+# the corner near B are set into the floor after, as their own shapes (below).
+def part_floor(extra):
+    """The height that the free floor keeps above to stay each part's cover + extra from it, at each point (-1000:
+    no part near). extra: one for all points, or one for each."""
+    points, covers = all_part_samples()
+    least = np.full(vertex_count, -1e3)
+    xy = floor_xy[free_index]
+    extra = np.broadcast_to(extra, vertex_count)[free_index]
+    for k, near in enumerate(cKDTree(points[:, :2]).query_ball_point(xy, covers.max() + extra)):
+        if near:
+            p, reach = points[near], covers[near] + extra[k]
+            room = reach**2 - ((p[:, :2] - xy[k]) ** 2).sum(1)
+            if (room >= 0).any():
+                least[free_index[k]] = np.max((p[:, 2] + np.sqrt(np.maximum(room, 0.0)))[room >= 0])
+    return least
 
 
-ease_into_plates()
-keep_below_caps()
+def longest_edges():
+    """The longest mesh edge at each point."""
+    edges = np.r_[floor_triangles[:, [0, 1]], floor_triangles[:, [1, 2]], floor_triangles[:, [2, 0]]]
+    longest = np.zeros(vertex_count)
+    for end in (0, 1):
+        np.maximum.at(longest, edges[:, end], np.linalg.norm(np.diff(floor_xy[edges], axis=1)[:, 0], axis=1))
+    return longest
+
+
+def least_ramp():
+    """The least ramp at each point (-inf: no limit)."""
+    need = part_floor(PART_COVER + longest_edges())[free_index]
+    cap, half = cap_z[free_index], CAP_ROUND / 2
+    # the floor that soft_minimum gives: the ramp eased as it is below cap - half, the cap itself from cap + half on
+    into_round = np.clip((need - cap + half) / half, 0, 1)
+    eased = np.where(need < cap - half, need, cap - half + 2 * half * (1 - np.sqrt(1 - into_round)))
+    eased = np.where(need < cap, eased, cap + half)
+    limited = (need > -1e3) & (ease_share > 0)
+    least = np.full(vertex_count, -np.inf)
+    least[free_index[limited]] = (ease_plane + (eased - ease_plane) / np.where(limited, ease_share, 1))[limited]
+    return least
+
+
+def solve_ramp():
+    """The free floor's ramp: the smoothest heights between the fixed ones, resting on least_ramp where it would come
+    lower."""
+    matrix, given = laplacian[free][:, free], -laplacian[free][:, fixed] @ fixed_z[fixed]
+    smoothest, ramp = fixed_z.copy(), fixed_z.copy()
+    smoothest[free] = spsolve(matrix.tocsc(), given)
+    least = least_ramp()
+    ramp[free] = rest_on_limits(matrix, given, least[free], "the floor's ramp over the boards (stage 09)")
+    if (ramp > smoothest + 1e-6).any():
+        print(
+            '  floor rests on its clearance over the boards at %d points, raised by up to %.2f mm'
+            % ((ramp[free] == least[free]).sum(), (ramp - smoothest).max())
+        )
+    return ramp
+
+
+ramp_z = solve_ramp()
+floor_heights = ramp_z.copy()
+floor_heights[free_index] = ease_plane + (ramp_z[free_index] - ease_plane) * ease_share
+below_cap = free & np.isfinite(cap_z)
+floor_heights[below_cap] = soft_minimum(floor_heights[below_cap], cap_z[below_cap], CAP_ROUND)
 floor_heights = np.maximum(np.minimum(floor_heights, cap_z), 0.5)
 
 
@@ -1190,67 +1268,6 @@ flatten_c6r2_strip()
 meet_wall_start()
 
 
-# ---- boards
-# A ramp between keys of different heights can pass close over the higher key's board edge or over a
-# bend between the two, and so can the slope and the corner above. Last, the free floor is made to
-# stay SKIN_MIN above every board, socket and bend, as stage 13's fit check measures them: a ball of
-# SKIN_MIN + PART_COVER around each of their points stays under the floor's points. Where it does not,
-# the flat triangles between the points must keep that too: a point that is above the balls grown by
-# its longest edge is, and so is every triangle with such corners. The floor is raised that far by the
-# smoothest lift that does it, and nothing at the plates, steps and rails: as the free floor itself was
-# made (the mesh's Laplace equations, here with the shortfall as a floor under the lift). Never into a
-# keycap's space.
-def part_floor(reach):
-    """The height that the free floor keeps above to stay reach from the parts, at each point (-1000: no
-    part near). reach: one for all points, or one for each."""
-    points = all_part_samples()
-    least = np.full(vertex_count, -1e3)
-    xy = floor_xy[free_index]
-    reach = np.broadcast_to(reach, vertex_count)[free_index]
-    for k, near in enumerate(cKDTree(points[:, :2]).query_ball_point(xy, reach)):
-        if near:
-            p = points[near]
-            rise = np.sqrt(np.maximum(reach[k] ** 2 - ((p[:, :2] - xy[k]) ** 2).sum(1), 0.0))
-            least[free_index[k]] = np.max(p[:, 2] + rise)
-    return least
-
-
-def smoothest_lift(shortfall):
-    """The smoothest lift of the free floor that is at least shortfall at each point, 0 at the fixed ones:
-    the Laplace equations with the points where it is held up at their shortfall, found by adding the points
-    that end up short and freeing those that pull the lift down (an active set).
-    """
-    lift = np.zeros(vertex_count)
-    held = free & (shortfall > 0)
-    for _ in range(30):
-        loose = free & ~held
-        lift[:] = 0.0
-        lift[held] = shortfall[held]
-        lift[loose] = spsolve(laplacian[loose][:, loose].tocsc(), -laplacian[loose][:, held] @ shortfall[held])
-        pull = laplacian @ lift  # > 0: the point holds the lift up
-        now_held = (held & (pull > 0)) | (loose & (lift < shortfall - 1e-9))
-        if (now_held == held).all():
-            break
-        held = now_held
-    return lift
-
-
-unraised = floor_heights.copy()
-if (free & (part_floor(SKIN_MIN + PART_COVER) > floor_heights)).any():
-    edges = np.r_[floor_triangles[:, [0, 1]], floor_triangles[:, [1, 2]], floor_triangles[:, [2, 0]]]
-    longest_edge = np.zeros(vertex_count)
-    for end in (0, 1):
-        np.maximum.at(longest_edge, edges[:, end], np.linalg.norm(np.diff(floor_xy[edges], axis=1)[:, 0], axis=1))
-    shortfall = np.where(free, part_floor(SKIN_MIN + PART_COVER + longest_edge) - floor_heights, 0.0)
-    lift = smoothest_lift(shortfall)
-    raised_floor = lift > 1e-6
-    floor_heights[raised_floor] = np.minimum(unraised[raised_floor] + lift[raised_floor], cap_z[raised_floor])
-    print(
-        '  floor raised over the boards at %d points (%d short), by up to %.2f mm'
-        % (raised_floor.sum(), (shortfall > 0).sum(), np.max(floor_heights - unraised))
-    )
-
-
 # ---------------------------------------------------------------- the floor as a solid
 def build_floor_solid():
     """Close the floor into a solid, with walls at its edge and a flat bottom."""
@@ -1283,27 +1300,16 @@ grown_opening = joined_opening.buffer(WALL_EPSILON, join_style=1)
 shell = shell + (prism(grown_opening, -1, 300) ^ floor_solid)
 
 
-# ---------------------------------------------------------------- space for the controller
-# The controller board is larger than the box that shaped the outline, so it needs some more room.
-# Nothing is cut here: the later stages keep out of this room.
-board_yaw = np.radians(-6.0)
-board_strip = np.array([np.cos(board_yaw), np.sin(board_yaw)]) * setting('CTRL_EXT', 12.5)
-controller_room = unary_union(
-    [controller_box, shapely.affinity.translate(controller_box, -board_strip[0], -board_strip[1])]
-).convex_hull
-controller_room_top = max(controller_box_z1, setting('CTRL_TOP', 23.3))
-
-
 # ---------------------------------------------------------------- switch cavities and holders
-# The hole for a switch is a box, 13 mm deep, tilted with the plate. It must not cut into the floor
-# of the next key, so only the part straight below its own plate counts.
+# The hole for a switch is the room below its holder (envelopes.cavity_boxes), on up through the plate, tilted with
+# the plate; the holder, with its hole for the switch, then goes back in. It must not cut into the floor of the next
+# key, so only the part straight below its own plate counts.
 def switch_cavity(index):
     """The space to cut out below a key's plate for its switch."""
     key = KEYS[index]
-    half_length = 9.0 * key['u']
-    box = m3.Manifold.cube([18 - 0.04, 2 * half_length - 0.04, 13.01])
-    box = box.translate([-9 + 0.02, -half_length + 0.02, -13.0]).transform(key['M'][:3, :4])
-    return box ^ prism(own_plate(index), -50, 300)
+    low, high = envelopes.cavity_boxes(envelopes.HALF_1U * key['u'])[1]
+    box = m3.Manifold.cube([high[0] - low[0], high[1] - low[1], PLATE_CUT - low[2]]).translate(list(low))
+    return box.transform(key['M'][:3, :4]) ^ prism(own_plate(index), -50, 300)
 
 
 def load_holders():

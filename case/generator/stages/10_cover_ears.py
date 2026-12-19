@@ -7,11 +7,11 @@ The cover's screws go into "ears": round posts in the corners, merged into the o
 a hole for a heat-set insert, a brass thread that is pressed in with a soldering iron. An ear's top
 slopes up into the wall at 45 degrees, so it prints without support.
 
-Provides: the dimensions below.
+Provides: the dimensions below. The cover's thickness, COVER_T, is in stage 00, and the outer wall's,
+          OUTER_WALL_T, in stage 04: the controller's place needs them.
 """
 
 # ---- cover
-COVER_T = setting('COV_T', 3.0)  # thickness
 COVER_CLEARANCE = setting('COV_CLR', 0.2)  # clearance around it
 COVER_INSET = setting('BWALL', 3.0)  # distance from the outline to the edge of the cover's recess
 LEDGE_WIDTH = setting('BLEDGE', 2.5)  # width of the ledge it rests on
@@ -21,7 +21,6 @@ COUNTERSINK_D = setting('CS_D', 6.9)  # 90 degree countersink for an ISO 10642 s
 
 # ---- shell
 TOP_T = setting('SKIN', 3.0)  # thickness of the top
-OUTER_WALL_T = setting('WALLT', 3.0)  # thickness of the outer wall
 HOLDER_WALL = setting('HKW', 1.5)  # material kept around a key's plate
 COLLAR_WIDTH = setting('COLLAR_W', 2.5)  # a collar around each keycap: its width, and its depth under the plate
 COLLAR_DEPTH = setting('COLLAR_D', 3.0)

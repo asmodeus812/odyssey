@@ -158,7 +158,8 @@ class CaseSurface:
 
     def distances(self, points):
         """For each point: its distance, whether it is near, and whether it is inside the case."""
-        distance, nearest = self.tree.query(points)
+        # only points nearer than NEAR are used, and the bound keeps their nearest point and distance as they are
+        distance, nearest = self.tree.query(points, distance_upper_bound=NEAR)
         near = distance < NEAR
         j = nearest[near]
         inside = np.zeros(len(points), bool)

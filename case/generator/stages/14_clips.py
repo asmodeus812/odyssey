@@ -13,7 +13,7 @@ the rows squeezed together, the upper row goes up past the hooks, and then sprin
 The clips keep out of the upper row's way in. If the case is in its way, the case makes room for it, as
 far as the skin keeps skin_min.
 
-Takes:    the board lips and clearance (11); corner_ears; shell, body; stage 10's dimensions.
+Takes:    the board lips and clearance (03); corner_ears; shell, body; stage 10's dimensions.
 Provides: body                      with the clips and hooks, and with the insert holes in the ears
           all_clips                 the clips and hooks as one solid
           clip_reports              (lip name, dict with vol, embed, c, t, or None if there is no
@@ -173,7 +173,7 @@ def best_tuck(case):
 
 
 def tuck_room(front_drop):
-    """Room in the case for the upper row's way in: its clearance (stage 11) in each place on the way, up to SKIN_MIN
+    """Room in the case for the upper row's way in: its clearance (stage 03) in each place on the way, up to SKIN_MIN
     below the visible surface. That is measured from the fit check's samples, as the grid's skin is coarse at a step
     or at an opening's edge, where the upper row goes in.
     """

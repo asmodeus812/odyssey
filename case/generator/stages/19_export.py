@@ -1,6 +1,6 @@
 """Stage 19: finish the cover, report on the parts, and write their files.
 
-Takes:    case and palm (18); cover (14); the rails and the controller (12); the display module
+Takes:    case and palm (18); cover (14); the rails (12) and the controller (04); the display module
           (16).
 Provides: body  the finished case, for the checks of stage 20
 Writes:   the parts and mocks listed in generator.py.
@@ -103,7 +103,7 @@ for fit_name, fit_part in (
     fit_check.pair(
         'power switch', fit_name, 0.5, fit_check.gap_of(fit_switch, fit_part, 0.5), 'switch_offset, usb_port_offset'
     )
-fit_skirts = fit_check.union([fit_check.skirt_space(key, 0.5, 1.0) for key in KEYS])
+fit_skirts = fit_check.union([fit_check.skirt_space(key, cap_corners(key, low=0.5), 0.5) for key in KEYS])
 for fit_name in ('case', 'palm'):
     fit_check.overlap(
         'pressed keycap skirts',
@@ -261,9 +261,9 @@ if HAS_DISPLAY:
 # ---------------------------------------------------------------- report: the split
 def keycap_space(key, above_plate):
     """The space of a key's cap, from a height above its plate."""
-    depth = 19 * key['u'] - 1
-    block = m3.Manifold.cube([18, depth, CAP_TOP - above_plate])
-    return block.translate([-9, -depth / 2, above_plate]).transform(key['M'][:3, :4])
+    space = m3.Manifold.hull_points(cap_corners(key, low=above_plate))
+    above = m3.Manifold.cube([100.0, 100.0, 100.0]).translate([-50.0, -50.0, above_plate])
+    return (space ^ above).transform(key['M'][:3, :4])
 
 
 def keycap_spaces(above_plate):
@@ -309,6 +309,31 @@ for key in KEYS:
     if blocked.volume() > 1e-3:
         bounds = np.round(blocked.bounding_box(), 1)
         print('   %s: %.3f mm3, bbox %s' % (key['id'], blocked.volume(), bounds))
+
+
+# The thumb keys' lip, and all of the top around their opening, stands beside their caps: key_clearance outside the
+# real cap's outline, at every height that the cap passes when pressed (case_keys.cap_outline makes the opening so).
+# Inside the opening, between two thumb keys, the floor only stays below the caps (stage 09, keycap_space above).
+def thumb_cap_side(key):
+    """The space that a thumb key's opening leaves beside its cap: key_clearance around the real cap's outline (its
+    profile's bottom-row cap, keycaps.real_footprint), from the bottom of its skirt when pressed up to keycap_height.
+    """
+    keycaps = case_keys.keycaps
+    footprint = MultiPoint(keycaps.real_footprint(WELL_PROFILE, case_keys.THUMB_ROW, key['u'])).convex_hull
+    ring = np.asarray(footprint.buffer(CAP_CLEARANCE, quad_segs=64).exterior.coords[:-1])
+    pressed = keycaps.skirt_heights(WELL_PROFILE)[1]
+    corners = np.r_[np.c_[ring, np.full(len(ring), pressed)], np.c_[ring, np.full(len(ring), CAP_TOP)]]
+    return m3.Manifold.hull_points(corners).transform(key['M'][:3, :4])
+
+
+opening_space = prism(joined_opening, -100.0, 400.0)
+beside_thumbs = {
+    key['id']: ((body ^ thumb_cap_side(key)) - opening_space).volume() for key in KEYS if key['id'] in THUMB_IDS
+}
+print(
+    'case top within key_clearance of the thumb keycaps, pressed or not: %.3f mm3 (%s)'
+    % (sum(beside_thumbs.values()), ', '.join('%s %.3f' % item for item in sorted(beside_thumbs.items())))
+)
 
 solid_pieces = [piece for piece in pieces if piece.volume() > 1.0]
 enclosed_voids = [piece.volume() for piece in pieces if piece.volume() < 0]

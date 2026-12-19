@@ -1,7 +1,7 @@
 """Stage 17: cut the body into case and palm rest, and add the bolts between them (see stage 15).
 
 Takes:    body; the seam (15); the interior (11, 13) and what must stay clear: the switch cavities
-          and holders (09), the board clearance (11), the rails and cable channels (12).
+          and holders (09), the board clearance (03), the rails and cable channels (12).
 Provides: case, palm                          the two parts
           uncut_body                          the body before the cut
           case_corner_ears, palm_corner_ears  corner_ears by part, (name, position) each

@@ -5,7 +5,7 @@
   switch   a G-Switch SS-12F13-G070 slide switch. The wall gets a slot for its lever, and a recess
            inside that holds its frame.
 
-Takes:    the frame helpers and the USB port's place (12); the top of the insert holes (14); case
+Takes:    the frame helpers and the USB port's place (04); the top of the insert holes (14); case
           and palm with their ears (17).
 Provides: case          with the ports
           switch_frame  the switch's frame on the wall
