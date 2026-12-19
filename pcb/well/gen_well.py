@@ -70,7 +70,7 @@ LED_CHAIN = (
 # key-local x, y (mm) and rotation (degrees) of the parts
 PLACES = {
     'SW': (0.0, 0.0, 180),
-    'D': (7.0, 2.7, 90),  # right above socket pad 2, for a short anode track
+    'D': (7.0, 2.7, 270),  # right above socket pad 2, anode next to it, for a short track
     'L': (0.0, 5.08, 0),  # under the switch's LED window
     'C': (-6.3, 4.8, 90),  # next to the LED's power pads
 }

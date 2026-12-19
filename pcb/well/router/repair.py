@@ -42,18 +42,6 @@ PRESSURE_GROWTH = 1.5  # per pass
 HISTORY = 1.0  # per pass in conflict
 SHUFFLE_SEED = 3
 
-NEIGHBOUR_STEPS = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
-
-
-def neighbours(grid, node):
-    """The 8 nodes around a node."""
-    layer, cell = divmod(node, grid.size)
-    row, col = divmod(cell, grid.width)
-    return [
-        layer * grid.size + (row + row_step) * grid.width + (col + col_step)
-        for row_step, col_step in NEIGHBOUR_STEPS
-    ]
-
 
 # ---------------------------------------------------------------- paths
 def paths_on_grid(router, routes):
@@ -126,7 +114,8 @@ class Zone:
 
 # ---------------------------------------------------------------- reconnecting a net
 def pieces_with_pads(router, net, paths):
-    """The connected pieces of a net's paths and pads, without those that have no pad."""
+    """The connected pieces of a net's paths and pads, without those that have no pad. Paths only
+    join where they share a node, as in KiCad (see prune)."""
     grid = router.grid
     # Each node points to another node of its piece, and following the pointers always ends at the
     # same node, the piece's root, which points to itself (a "union-find").
@@ -152,10 +141,6 @@ def pieces_with_pads(router, net, paths):
         for node in nodes:
             parent.setdefault(node, node)
             unite(nodes[0], node)
-    for node in parent:  # track ends that meet
-        for neighbour in neighbours(grid, node):
-            if neighbour in parent:
-                unite(node, neighbour)
 
     groups = {}
     for node in parent:
@@ -321,32 +306,33 @@ def negotiate(router, group, zone):
 
 # ---------------------------------------------------------------- dead ends
 def prune(router, net):
-    """Drop the dead ends that the cuts left: end nodes that are not on a pad, one after another."""
-    grid = router.grid
+    """Drop the dead ends that the cuts left: end nodes that are not on a pad, one after another.
+    Copper only joins where paths share a node: KiCad joins a track's end to another track only on
+    its centre line, not to copper that merely lies next to it."""
     paths = router.paths[net]
-    nodes = set(np.concatenate(paths).tolist())
     pad_nodes = set(np.concatenate([pad.nodes for pad in router.pads[net]]).tolist())
-    via_cells = set(np.concatenate([grid.via_cells(path) for path in paths]).tolist())
-
-    def connected(node):
-        candidates = neighbours(grid, node)
-        layer, cell = divmod(node, grid.size)
-        if cell in via_cells:
-            candidates.append((1 - layer) * grid.size + cell)
-        return [candidate for candidate in candidates if candidate in nodes]
+    linked = {}  # node -> the nodes next to it on a path
+    for path in paths:
+        nodes = path.tolist()
+        for node in nodes:
+            linked.setdefault(node, set())
+        for a, b in zip(nodes, nodes[1:]):
+            linked[a].add(b)
+            linked[b].add(a)
 
     def is_dead_end(node):
-        return node not in pad_nodes and len(connected(node)) <= 1
+        return node in linked and node not in pad_nodes and len(linked[node]) <= 1
 
-    pending = [node for node in nodes if is_dead_end(node)]
+    pending = [node for node in linked if is_dead_end(node)]
     while pending:
         node = pending.pop()
-        if node in nodes and is_dead_end(node):
-            nodes.discard(node)
-            pending.extend(connected(node))
-    alive = np.array(sorted(nodes), np.int64)
+        if is_dead_end(node):
+            for other in linked.pop(node):
+                linked[other].discard(node)
+                pending.append(other)
+    alive = np.array(sorted(linked), np.int64)
     router.paths[net] = [
-        part for path in paths for part in kept_parts(grid, path, np.isin(path, alive))
+        part for path in paths for part in kept_parts(router.grid, path, np.isin(path, alive))
     ]
 
 

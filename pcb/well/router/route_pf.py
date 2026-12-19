@@ -266,7 +266,8 @@ class Router:
         self.fixed = {kind: np.zeros(2 * grid.size, np.int32) for kind in COPPER_KINDS}
         self.block_edges_and_holes(board)
         self.pads = {}
-        for pad in board['pads']:
+        # KiCad lists the pads in no fixed order; sorted, the same board always routes the same
+        for pad in sorted(board['pads'], key=lambda pad: (pad['ref'], pad['num'])):
             self.add_pad(pad)
 
         # (kind of copper, kind of copper too close to it) -> the cells that the first one claims
