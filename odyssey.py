@@ -343,18 +343,20 @@ def openings_gap(keys, clearance, cap_top):
     return generator_module('case_keys').thumb_fin(keys, layout_used()[WELL_KEYCAP_PROFILE], cap_top, clearance)
 
 
-def columns_gap(keys, clearance, cap_top):
+def columns_gap(keys, clearance, cap_top, tolerance):
     """The largest plan distance between the openings of two neighbouring key-well columns, and the left one. A
-    column's opening is the hull of its keys' openings, as in case/generator/stages/01_openings.py; the well's opening
-    is one only if each meets the next.
+    column's opening is the one case/generator/stages/01_openings.py makes (case_keys.column_opening): the hull of its
+    keys' openings, its nearly straight runs made straight to within tolerance (its DPTOL), which only grows it; the
+    well's opening is one only if each meets the next.
     """
-    from shapely.ops import unary_union
-
-    hulls = [
-        unary_union([opening_outline(key, clearance, cap_top) for key in keys if key['id'][:2] == 'c%d' % c]).convex_hull
+    shared = generator_module('case_keys')
+    openings = [
+        shared.column_opening(
+            [opening_outline(key, clearance, cap_top) for key in keys if key['id'][:2] == 'c%d' % c], tolerance
+        )
         for c in range(7)
     ]
-    return max((hulls[c].distance(hulls[c + 1]), c) for c in range(6))
+    return max((openings[c].distance(openings[c + 1]), c) for c in range(6))
 
 
 def check_openings(v):
@@ -382,12 +384,12 @@ def check_openings(v):
                ' keys move out as far as the case between them and the key well needs; it says if the boards must be'
                ' made again)')
         )
-    apart, column = columns_gap(keys, v['CLR'], v['CAPZ'])
+    apart, column = columns_gap(keys, v['CLR'], v['CAPZ'], v['DPTOL'])
     if apart > 1e-9:
         least, most = v['CLR'], v['CLR'] + apart  # the least that is enough is between these
         for _ in range(20):
             middle = (least + most) / 2
-            if columns_gap(keys, middle, v['CAPZ'])[0] > 1e-9:
+            if columns_gap(keys, middle, v['CAPZ'], v['DPTOL'])[0] > 1e-9:
                 least = middle
             else:
                 most = middle

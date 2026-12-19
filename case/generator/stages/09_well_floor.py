@@ -637,24 +637,35 @@ def free_floor_points():
 
 
 # ---- each step's area gets the points of its sections, and no others
+# The shell's points along the opening's edge: its wall. Where it runs through a step's zone, the floor uses them
+# (wall_edge_chains), as near B (find_shared_ring).
+shell_wall_xy = sample_ring(joined_opening, EDGE_STEP)
+shell_wall = Polygon(shell_wall_xy).exterior
+
+
+def zone_of_step(S):
+    """The area of one step: between each two neighbouring stations, from its first points to the zone's end."""
+    index = np.nonzero(S['valid'])[0]
+    start = section_points(S, S['s0'] - 0.6 * STATION_SPACING)
+    end = section_points(S, zone_end(S))
+    quads = [
+        Polygon([start[i], start[j], end[j], end[i]]).buffer(0)
+        for i, j in zip(index[:-1], index[1:])
+        if j == i + 1
+    ]
+    return unary_union([q for q in quads if q.area > 1e-9])
+
+
 def step_zone_points():
     """The area of all steps, and the points in it, with heights."""
     zones, xy, z, keep_off = [], [], [], []
     for S in STEPS:
         points, heights, station = step_profile_points(S)
-        index = np.nonzero(S['valid'])[0]
-        start = section_points(S, S['s0'] - 0.6 * STATION_SPACING)
-        end = section_points(S, zone_end(S))
-        quads = [
-            Polygon([start[i], start[j], end[j], end[i]]).buffer(0)
-            for i, j in zip(index[:-1], index[1:])
-            if j == i + 1
-        ]
-        zones.append(unary_union([q for q in quads if q.area > 1e-9]))
+        zones.append(zone_of_step(S))
         xy.append(points)
         z.append(heights)
         # On a steep face the rows are very close together when seen from above. So must be the
-        # first row and the plate's edge.
+        # first row and the plate's edge, or the shell's wall, which has points of its own (wall_edge_chains).
         keep_off.append(face_keep_off(S['lam'][station]))
     zone = unary_union(zones).buffer(0.03)
     xy, z, keep_off = np.vstack(xy), np.concatenate(z), np.concatenate(keep_off)
@@ -663,6 +674,7 @@ def step_zone_points():
     points = xy_points(xy)
     keep = shapely.distance(floor_domain.boundary, points) > 0.03
     keep &= shapely.distance(all_plates.boundary, points) > keep_off
+    keep &= shapely.distance(shell_wall, points) > keep_off
     xy, z = xy[keep], z[keep]
     keep = thinned(xy, MERGE_DISTANCE)
     return zone, xy[keep], z[keep]
@@ -682,7 +694,7 @@ CORNER_GRID = setting('BSHG', 0.06)
 
 def find_shared_ring():
     """The shell's points along the opening's edge, and which of them the floor uses too."""
-    ring_xy = sample_ring(joined_opening, EDGE_STEP)
+    ring_xy = shell_wall_xy
     nearest_ring = rim_tree.query(ring_xy)[1]
     # where the round takes all of the wall below the lip: wall less than the floor reaches into the opening's wall
     shared = rim_at_b_slope[nearest_ring] & (rim_round_share[nearest_ring] < 0.98)
@@ -711,8 +723,39 @@ def refine_b_corner(xy):
     return np.r_[xy[(corner_weight(xy) == 0) & (cKDTree(fine).query(xy)[0] > 0.1)], fine]
 
 
+# ---- where the shell's wall runs through a step's zone, the floor uses the shell's own points along it, so that
+# the wall cuts no triangle of the step. A row of points that ran nearly along the wall would leave faces a micron wide.
+def wall_edge_chains():
+    """The shell's points along the wall in each step's zone, as chains, with the step's height at each: between two
+    stations, those of the two sections, weighed by how near each is."""
+    chains = []
+    taken = np.zeros(len(shell_wall_xy), bool)
+    for S in STEPS:
+        inside = in_region(zone_of_step(S), shell_wall_xy) & ~taken
+        taken |= inside
+        # the ring's points in order, starting outside the zone, so that no run is split at the ring's start
+        order = np.roll(np.arange(len(inside)), -int(np.argmin(inside)))
+        valid = np.nonzero(S['valid'])[0]
+        for run in runs_of(inside[order]):
+            if len(run) < 2:
+                continue
+            xy = shell_wall_xy[order[run]]
+            offset = xy[:, None] - S['P'][valid]
+            along = (offset * S['D'][valid]).sum(2)
+            s = (offset * S['N'][valid]).sum(2)
+            # the two neighbouring stations on either side of each point
+            between = (np.sign(along[:, :-1]) != np.sign(along[:, 1:])) & (np.diff(valid) == 1)
+            k = np.argmax(between, axis=1)
+            rows = np.arange(len(xy))
+            t = along[rows, k] / (along[rows, k] - along[rows, k + 1])
+            z = (1 - t) * step_profile(S, s[rows, k], valid[k]) + t * step_profile(S, s[rows, k + 1], valid[k + 1])
+            chains.append((xy, z))
+    return chains
+
+
 free_xy = free_floor_points()
 step_zone, step_xy, step_z = step_zone_points()
+wall_edges = wall_edge_chains()
 if rails:
     free_xy = drop_rail_points(free_xy)
 shell_ring, is_shared = find_shared_ring()
@@ -820,6 +863,10 @@ for i, points in rails:
 for run in runs_of(is_shared):
     if len(run) > 1:
         add_to_mesh(shell_ring[run], 'chain')
+wall_edge_start = sum(len(group) for group in mesh_input)
+for points, _ in wall_edges:
+    add_to_mesh(points, 'chain')
+wall_edge_z = np.concatenate([np.zeros(0)] + [z for _, z in wall_edges])
 loose_count = len(mesh_input[0])
 mesh_input = np.vstack(mesh_input)
 plate_of_input = np.concatenate(plate_of_input)
@@ -847,7 +894,9 @@ plate_of_vertex = plate_of_input[input_of]
 rail_of_vertex = rail_of_input[input_of]
 on_plate = plate_of_vertex >= 0
 on_rail = rail_of_vertex >= 0
-on_step = (input_of >= len(free_xy)) & (input_of < loose_count)
+in_step_zone = (input_of >= len(free_xy)) & (input_of < loose_count)
+on_wall_edge = (input_of >= wall_edge_start) & (input_of < wall_edge_start + len(wall_edge_z))
+on_step = in_step_zone | on_wall_edge
 fixed = on_plate | on_step | on_rail
 free = ~fixed
 plate_of_triangle = np.full(len(floor_triangles), -1)
@@ -863,7 +912,8 @@ if not ((plate_of_triangle < 0) | all_on_plate).all():
     sys.exit('plate triangle with a vertex off its plate')
 
 fixed_z = np.where(on_plate, plane_z(np.maximum(plate_of_vertex, 0), floor_xy), 0.0)
-fixed_z[on_step] = step_z[input_of[on_step] - len(free_xy)]
+fixed_z[in_step_zone] = step_z[input_of[in_step_zone] - len(free_xy)]
+fixed_z[on_wall_edge] = wall_edge_z[input_of[on_wall_edge] - wall_edge_start]
 fixed_z[on_rail] = plane_z(rail_of_vertex[on_rail], floor_xy[on_rail])
 
 
@@ -1289,7 +1339,7 @@ floor_solid = build_floor_solid()
 # The shell's wall follows the opening's edge only to within a few microns. Anything that ends
 # exactly at the edge would leave paper-thin films. So what is added reaches WALL_EPSILON into the
 # wall, and what is cut reaches WALL_EPSILON into the opening.
-wall_deviation = Polygon(sample_ring(joined_opening, EDGE_STEP)).hausdorff_distance(joined_opening)
+wall_deviation = Polygon(shell_wall_xy).hausdorff_distance(joined_opening)
 print(
     '  shell wall vs openM: max deviation %.4f mm, faces kept EPSW %.2f mm off it'
     % (wall_deviation, WALL_EPSILON)
