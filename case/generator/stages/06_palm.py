@@ -20,14 +20,18 @@ other, it dips to the level of the keys.
 The flank is the strip of the top beside the thumbs. It is one straight slope that runs out into the
 palm.
 
-Last, the left and right sides are raised by RIM_LIFT, and the shelf is tilted up to match.
+Last, the left and right sides are raised to RIM_SIDES as smooth curves, and the shelf is tilted up to match. The lip
+in front of the bottom row is raised to RIM_FRONT, and runs onto the thumbs' lip as one curve.
 
 The fill is the part of the palm in front of the thumbs. The rules above all meet there, and adding
 them up would make it bumpy. So it is instead the smoothest surface that joins what is around it.
 
 Takes:    the outline (04); the openings; the lip rings, the shelf and the palm's peak (05).
 Provides: rim_points, rim_z, rim_tree  the rim: points every rim_step, heights, search tree
+          front_rise_z                 how much of rim_z is the front's rise (FRONT_RISE)
           on_main_edge                 which of them are on the main well's own edge
+          thumb_share                  how much of each rim point's height is the thumbs' lip's: 0 on the main well's
+                                       lip, 1 on the thumbs', blended between
           main_segments                the segments of the main well's ring, with its front corners
                                        lifted onto the palm
           outline_points, outline_z    points along the outline, and the top's height there
@@ -77,7 +81,10 @@ EDGE_ROLL_DROP = setting('PROLLD', 3)
 # the extra height in front of the thumbs: how steeply it fades, and the round where it ends
 EXCESS_FALL = np.tan(np.radians(setting('PTSL', 4.5)))
 EXCESS_ROUND = setting('PTK', 2.0)
-MIN_THUMB_EDGE = setting('DECKMIN', 1.5)  # least height of the thumbs' edge above their plates
+# The thumbs' edge stands at least RIM_THUMBS above their plates (stage 05). The palm's own rules (its raise in front of
+# the thumbs, the apex, the flank) take the thumbs' edge as standing PALM_THUMB_EDGE above them, whatever rim_thumb is:
+# rim_thumb changes the lip, and the free top between the lip and the palm takes up the difference (stage 07).
+PALM_THUMB_EDGE = setting('DECKMIN', 1.5)
 
 # These heights are 3 mm inside the front and the pinky side.
 anchor_x, anchor_y = pinky_side_x + 3, palm_front_y + 3
@@ -197,13 +204,30 @@ def deck(x, y):
 
 
 # ---------------------------------------------------------------- the thumbs' edge
+PLATE_BLEND_POWER = setting('JPOW', 4.0)
+
+
+def blended_plate(points, keys):
+    """The plate of some keys at plan points: their plates averaged, each weighted by how near its cap is, as
+    (1 + distance) ** -PLATE_BLEND_POWER. Beside a key that is its own plate; between two keys it passes from one to
+    the other without a step. With the distance to the nearest of the caps.
+    """
+    xy = shapely.points(points[:, 0], points[:, 1])
+    distance = np.array([shapely.distance(CAP_OUTLINES[key['id']], xy) for key in keys])
+    # an edge may be this far off and still be next to the key
+    distance = np.maximum(distance - MERGE_TOLERANCE, 0)
+    plates = np.array([plate_z(key, points.T) for key in keys])
+    weight = (1 + distance) ** -PLATE_BLEND_POWER
+    return (weight * plates).sum(0) / weight.sum(0), distance.min(0)
+
+
 def thumb_plate(points):
-    """Height of the nearest thumb key's plate."""
-    return np.array([plate_z(nearest(THUMB_KEYS, p), p) for p in points])
+    """The thumb keys' plate at plan points (blended_plate)."""
+    return blended_plate(np.atleast_2d(np.asarray(points, float)), THUMB_KEYS)[0]
 
 
 def thumb_cap_limit(points):
-    """The highest the edge may be beside the thumbs' keycaps."""
+    """The highest that the deck (or the palm, the flank) carries the edge beside the thumbs' keycaps."""
     plates = []
     for p in points:
         beside = [
@@ -215,9 +239,13 @@ def thumb_cap_limit(points):
     return np.array(plates) + CAP_SKIRT - DECK_SKIRT_GAP
 
 
-def thumb_edge_height(points):
-    z = deck(points[:, 0], points[:, 1])
-    return np.minimum(np.maximum(z, thumb_plate(points) + MIN_THUMB_EDGE), thumb_cap_limit(points))
+def thumb_edge_height(points, least):
+    """The thumbs' edge: least above the nearest thumb plate, or the deck where that is higher, as far as the deck goes
+    below the keycaps (thumb_cap_limit). The edge is the opening's, outside each cap's outline by key_clearance
+    (case_keys.cap_outline), so a cap never comes down on it, at any height: least always holds.
+    """
+    z = np.minimum(deck(points[:, 0], points[:, 1]), thumb_cap_limit(points))
+    return np.maximum(z, thumb_plate(points) + least)
 
 
 # ---------------------------------------------------------------- the rim, and the shelf beside the thumbs
@@ -240,7 +268,7 @@ FLANK_ABOVE_SHELF = 4.0
 outer_edge = float(max(np.asarray(thumb_opening.exterior.coords) @ thumb_side_normal))
 edge_points = rim_points[(rim_points @ thumb_side_normal > outer_edge - 1.0) & ~on_main_edge]
 flank_front_y, flank_back_y = edge_points[:, 1].min(), edge_points[:, 1].max()
-edge_floor = thumb_plate(edge_points) + MIN_THUMB_EDGE
+edge_floor = thumb_plate(edge_points) + PALM_THUMB_EDGE  # the palm's, as the flank is part of it
 forward = flank_back_y - edge_points[:, 1]
 
 
@@ -403,13 +431,17 @@ def main_rim_heights(thumb_z):
     return z
 
 
+on_thumbs = thumb_share > 0
+thumb_plates = np.zeros(len(rim_points))
+thumb_plates[on_thumbs] = thumb_plate(rim_points[on_thumbs])
 thumb_z = np.zeros(len(rim_points))
-thumb_z[thumb_share > 0] = thumb_edge_height(rim_points[thumb_share > 0])
+thumb_z[on_thumbs] = thumb_edge_height(rim_points[on_thumbs], RIM_THUMBS)
 main_z = main_rim_heights(thumb_z)
 rim_z_by_rule = main_z + thumb_share * (thumb_z - main_z)
 # the least height of the thumbs' edge, blended the same way
-floor_z = thumb_plate(rim_points[blended]) + MIN_THUMB_EDGE
+floor_z = thumb_plates[blended] + RIM_THUMBS
 rim_z_by_rule[blended] += thumb_share[blended] * np.maximum(floor_z - rim_z_by_rule[blended], 0)
+
 
 # ---------------------------------------------------------------- the rim between the openings
 # Where the two openings are less than DIP_HOLD apart, the rim dips to the level of the keys. At
@@ -432,31 +464,19 @@ def ramp_down(t):
 
 
 def key_plane(points):
-    """The level of the keys around a point, plus MIN_THUMB_EDGE.
+    """The level of the keys around a point.
 
     That is the average plate of the near main keys, or of the near thumb keys: the lower one close
     to the keys, the higher one farther away.
     """
-    xy = shapely.points(points[:, 0], points[:, 1])
-    distance = np.array([shapely.distance(CAP_OUTLINES[key['id']], xy) for key in KEYS])
-    # an edge may be this far off and still be next to the key
-    distance = np.maximum(distance - MERGE_TOLERANCE, 0)
-    plates = np.array([plate_z(key, points.T) for key in KEYS])
-    weight = (1 + distance) ** -setting('JPOW', 4.0)
-
-    def group(mask):
-        mean = (weight[mask] * plates[mask]).sum(0) / weight[mask].sum(0)
-        return mean, distance[mask].min(0)
-
-    is_thumb = np.array([key['id'] in THUMB_IDS for key in KEYS])
-    main_plane, to_main = group(~is_thumb)
-    thumb_plane, to_thumbs = group(is_thumb)
+    main_plane, to_main = blended_plate(points, [KEY[i] for i in MAIN_IDS])
+    thumb_plane, to_thumbs = blended_plate(points, THUMB_KEYS)
     main_lower = main_plane < thumb_plane
     lower = np.where(main_lower, main_plane, thumb_plane)
     higher = np.where(main_lower, thumb_plane, main_plane)
     to_lower = np.where(main_lower, to_main, to_thumbs)
     u = np.clip((to_lower - setting('JNEAR', 4.5)) / setting('JBL', 6.0), 0, 1)
-    return lower + smoothstep(u) * (higher - lower) + MIN_THUMB_EDGE
+    return lower + smoothstep(u) * (higher - lower)
 
 
 def carry_dip_onto_ramps(dip, dip_share):
@@ -474,13 +494,14 @@ def carry_dip_onto_ramps(dip, dip_share):
 dip_share = ramp_down((np.maximum(to_well, to_hull) - DIP_HOLD) / DIP_RAMP)
 dipped = dip_share > 0
 dip = np.zeros(len(rim_points))
-dip[dipped] = rim_z_by_rule[dipped] - key_plane(rim_points[dipped])
+dip[dipped] = rim_z_by_rule[dipped] - (key_plane(rim_points[dipped]) + RIM_THUMBS)
 carry_dip_onto_ramps(dip, dip_share)
 rim_z_by_rule[dipped] -= dip_share[dipped] * dip[dipped]
 
-# the thumbs' edge that faces the palm, for thumb_rim_excess
+# the thumbs' edge that faces the palm, as the palm takes it (PALM_THUMB_EDGE), for thumb_rim_excess
 faces_palm = (on_thumb_edge | on_new_edge) & (rim_points[:, 1] < -28)
-front_rim, front_rim_z = rim_points[faces_palm][::10], rim_z_by_rule[faces_palm][::10]
+front_rim = rim_points[faces_palm][::10]
+front_rim_z = thumb_edge_height(front_rim, PALM_THUMB_EDGE)
 
 # ---------------------------------------------------------------- the palm's heights
 # The settings are the heights of the finished palm. The hill above doesn't have those heights: the thumbs' edge raises
@@ -555,7 +576,7 @@ def apex_height():
     Higher than the thumbs' keycaps begin, the apex would be in the thumb's way: it stops there, and says so.
     """
     edge = rim_points[rim_tree.query([APEX_X, CREST_Y])[1]][None]
-    low = np.ceil(round((thumb_edge_height(edge)[0] - KEY_LIFT) * 10, 6)) / 10  # to 0.1 mm, without the lift
+    low = np.ceil(round((thumb_edge_height(edge, PALM_THUMB_EDGE)[0] - KEY_LIFT) * 10, 6)) / 10  # to 0.1 mm, without the lift
     high = max(np.floor(round((thumb_cap_limit(edge)[0] - KEY_LIFT) * 10, 6)) / 10, low)
     wanted = round(low + APEX_ABOVE_EDGE, 6)
     if wanted > high:
@@ -875,16 +896,16 @@ outline_z = outline_heights(outline_points)
 
 
 # ---------------------------------------------------------------- the raised sides
-# RIM_LIFT raises the case at the left and right of the keys, to hide more of the switches. The back, the palm and
-# the edges in front of the keys stay as they are.
+# The case at the left and right of the keys stands RIM_SIDES above the plates. The lip rules (stage 05) set it up to
+# SIDE_RULE; SIDE_RISE is the rest. The back, the palm and the edges in front of the keys stay as they are.
 #
 # On the left, the lip beside the little finger becomes one arch, which starts and ends as the lip did. It is as
 # close as it can be to the lip raised by PINKY_LIFT. The outline rises with it. On the right, the edge becomes one
 # smooth slope: the shelf tilts up about its back, and from its front a single curve runs past the thumbs down to
-# the palm's edge. The tilt is such that the edge rises by RIM_LIFT where it rises most, or 0 if the curve alone rises
-# more. RIM_LIFT = 0 turns all of this off.
-RIM_LIFT = setting('RIM_LIFT', 2.0)
-PINKY_LIFT = setting('PINKY_LIFT', RIM_LIFT)  # the same for the arch: the less, the deeper it dips
+# the palm's edge. The tilt is such that the edge rises by SIDE_RISE where it rises most, or 0 if the curve alone
+# rises more.
+SIDE_RISE = RIM_SIDES - SIDE_RULE
+PINKY_LIFT = setting('PINKY_LIFT', SIDE_RISE)  # the same for the arch: the less, the deeper it dips
 LIFT_FADE_FRONT = setting('LIFTFF', 30.0)  # lengths of the fades: behind the palm's crest,
 LIFT_FADE_BACK = setting('LIFTFB', 24.0)  # at the back corners of the main well,
 LIFT_FADE_SLOPE = setting('LIFTFS', 24.0)  # from the slope beside B (stage 07), which can't rise,
@@ -928,18 +949,20 @@ def find_side_slope():
         return lift
 
     # An edge far below the shelf needs no tilt to clear it. The edge rises with the tilt without end, so a larger
-    # RIM_LIFT only needs the shelf tilted up more.
+    # SIDE_RISE only needs the shelf tilted up more.
     most_tilt = max(4 * tilts[touch], LIFT_MOST_TILT)
-    while above(most_tilt).max() <= RIM_LIFT and most_tilt < 1:
+    while above(most_tilt).max() <= SIDE_RISE and most_tilt < 1:
         most_tilt *= 2
     least, most = above(0).max(), above(most_tilt).max()
-    if not 0 <= RIM_LIFT < most:
-        sys.exit('side_lift is %g, but with these thumb options in [layout] it can be at most %.1f' % (RIM_LIFT, most))
-    tilt = 0.0  # enough for a small RIM_LIFT: filling the edge's dip raises it by `least` already
-    if RIM_LIFT > least:
-        tilt = brentq(lambda t: above(t).max() - RIM_LIFT, 0, most_tilt)
-    lift = above(tilt) if RIM_LIFT else np.zeros(len(y))
-    return y, old_z, lift, tilt
+    if not SIDE_RISE < most:
+        sys.exit(
+            'rim_side is %g, but with these thumb options in [layout] it can be at most %.1f'
+            % (RIM_SIDES, SIDE_RULE + most)
+        )
+    tilt = 0.0  # enough for a small SIDE_RISE: filling the edge's dip raises it by `least` already
+    if SIDE_RISE > least:
+        tilt = brentq(lambda t: above(t).max() - SIDE_RISE, 0, most_tilt)
+    return y, old_z, above(tilt), tilt
 
 
 side_y, side_old_z, side_above, SHELF_TILT = find_side_slope()
@@ -964,7 +987,7 @@ def find_pinky_arch():
     bulges = (t * (1 - t))[:, None] ** 2 * np.c_[np.ones(len(t)), t]
     raised = old_z + PINKY_LIFT * front_lift_share(y) * ramp_up((y[-1] - y) / LIFT_FADE_BACK)
     arch = ends + bulges @ np.linalg.lstsq(bulges, raised - ends, rcond=None)[0]
-    return y, (arch - old_z if RIM_LIFT else np.zeros(len(y)))
+    return y, arch - old_z
 
 
 pinky_y, pinky_above = find_pinky_arch()
@@ -994,13 +1017,13 @@ def rim_lift(points, old_z):
     outer = thumb_side_share(points) * (y < thumb_opening.bounds[3])
     lift = np.where(
         y > side_y[side_peak],
-        RIM_LIFT * ramp_up((shelf_level_y - y) / LIFT_FADE_BACK),
+        SIDE_RISE * ramp_up((shelf_level_y - y) / LIFT_FADE_BACK),
         side_lift(y),
     )
     lift = beside * lift * np.maximum(outer, front_lift_share(y))
     # the thumbs' outer edge follows the slope exactly, behind the palm's crest
     to_slope = np.interp(y, side_y, side_old_z + side_above) - old_z
-    on_slope = outer * ramp_up((y - CREST_Y) / LIFT_FADE_THUMBS) * bool(RIM_LIFT)
+    on_slope = outer * ramp_up((y - CREST_Y) / LIFT_FADE_THUMBS)
     on_slope = on_slope * ramp_up((side_y[side_peak] + 6 - y) / 6)
     lift += on_slope * (to_slope - lift)
     return lift + pinky_side_lift(x, y)
@@ -1022,8 +1045,60 @@ def palm_height(x, y, plain=False):
     return level_palm_height(x, y, plain) + side_lift(points[..., 1]) * thumb_side_share(points)
 
 
+# ---------------------------------------------------------------- the raised front
+# The lip in front of the bottom row stands RIM_FRONT above the plates. The lip rules (stage 05) set it up to
+# FRONT_RULE; FRONT_RISE is the rest. It is added along the main well's front from the pinky corner; up the pinky side
+# it fades out as the arch fades in. Toward the thumbs the lip rules climb until the front meets the thumbs' lip, and
+# from there on it is the thumbs' lip. The raised front runs onto it as one cubic curve along the rim: from the last
+# point where the raised front's height and slope can still be carried onto the thumbs' lip, height and slope, by a
+# cubic that only rises (Fritsch and Carlson: neither end's slope, as a share of the mean slope between them, may lie
+# farther than MONOTONE_CUBIC from 0 together with the other's), to where the front meets it.
+FRONT_RISE = RIM_FRONT - FRONT_RULE
+MONOTONE_CUBIC = 3.0
+
+
+def raised_front(z):
+    """For each rim point, how much the raised front adds to these heights."""
+    n = len(rim_points)
+    on_pinky_lip = rim_points[:, 0] < on_pinky_lip_x
+    pinky_lip = np.nonzero(on_pinky_lip)[0]
+    corner = int(pinky_lip[np.argmin(rim_points[pinky_lip, 1])])
+    step = 1 if not on_pinky_lip[(corner + 1) % n] else -1
+    front = []
+    i = (corner + step) % n
+    while thumb_share[i] < 1 and not on_pinky_lip[i] and len(front) < n:
+        front.append(i)
+        i = (i + step) % n
+    if thumb_share[i] < 1:
+        sys.exit(
+            'rim_front is %g, but in this [layout] the main well\'s front does not reach the thumbs: it can be at'
+            ' most %g' % (RIM_FRONT, FRONT_RULE)
+        )
+    rise = np.zeros(n)
+    rise[on_pinky_lip] = FRONT_RISE * (1 - front_lift_share(rim_points[on_pinky_lip, 1]))
+    front = np.array(front + [i])
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(rim_points[front], axis=0), axis=1))]
+    rule = z[front]
+    meets = int(np.argmax(rule >= z[i]))  # where the front meets the thumbs' lip
+    slopes = np.gradient(rule, along)
+    raised, raised_slope = rule + FRONT_RISE, slopes
+    end_z, end_slope = rule[meets], slopes[meets]
+    start = 0
+    for k in range(meets - 1, -1, -1):
+        mean = (end_z - raised[k]) / (along[meets] - along[k])
+        if mean > 0 and np.hypot(raised_slope[k], end_slope) <= MONOTONE_CUBIC * mean:
+            start = k
+            break
+    curve = CubicHermiteSpline(along[[start, meets]], [raised[start], end_z], [raised_slope[start], end_slope])
+    lip = np.where(along < along[start], raised, np.where(along < along[meets], curve(along), rule))
+    rise[front] = lip - rule
+    return rise
+
+
 SHELF_PLANE = SHELF_PLANE + np.array([SHELF_TILT * shelf_level_y, 0, -SHELF_TILT])
 rim_z = rim_z + rim_lift(rim_points, rim_z)
+front_rise_z = raised_front(rim_z) if FRONT_RISE else np.zeros(len(rim_points))
+rim_z = rim_z + front_rise_z
 outline_z = outline_z + outline_lift(outline_points)
 
 

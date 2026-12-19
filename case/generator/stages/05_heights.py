@@ -37,14 +37,13 @@ Provides: nearest                            the key nearest to a point
           hinge                              a ramp with a rounded start
 """
 
-RIM_SIDES = setting('RIM_S', 4.5)  # rim above the plate: at the sides,
-RIM_FRONT = setting('RIM_F', 3)  # in front of the front keys,
+# rim above the plate (at the sides and in front of the front keys: SIDE_RULE and FRONT_RULE, stage 00):
 RIM_BACK = setting('RIM_B', 5)  # behind the number row,
-RIM_THUMBS = setting('RIM_T', 2.5)  # and at the thumbs
+RIM_THUMBS = setting('RIM_T', 4.5)  # and at the thumbs
 # The same, where a higher key is next to the lip: a lower lip would show the side of its switch
 MIN_RIM_HIGHER = setting('MINRIM_HI', 3.5)
 # For the next key of the same column, and behind the number row, the rim may be set even lower than that.
-MIN_RIM_COLUMN = min(MIN_RIM_HIGHER, RIM_SIDES)
+MIN_RIM_COLUMN = min(MIN_RIM_HIGHER, SIDE_RULE)
 MIN_RIM_BACK = min(MIN_RIM_HIGHER, RIM_BACK)
 MIN_SEGMENT = setting('SEGMIN', 1.0)  # shortest edge that counts as a straight segment
 KNOT_ROUND = setting('KINKW', 3.0)  # half the length of the rounding at a knot
@@ -207,11 +206,11 @@ def rim_of(key, p):
     if i in THUMB_IDS:
         rim = RIM_THUMBS
     elif i in FRONT_IDS and local_y(key, p) < 0:
-        rim = RIM_FRONT
+        rim = FRONT_RULE
     elif i in NUMBER_ROW_IDS:
         rim = RIM_BACK
     else:
-        rim = RIM_SIDES
+        rim = SIDE_RULE
     return rim
 
 

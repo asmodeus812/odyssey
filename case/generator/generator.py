@@ -6,7 +6,8 @@ It runs the files in stages/ in order, as if they were one long script: a stage 
 that the ones before it made. Each stage starts with a list of the names it takes and provides.
 
     00           settings and keys
-    01 to 04     the case seen from above: the openings for the keys, and the outline
+    01 to 04     the case seen from above: the openings for the keys, and the outline; the boards'
+                 rooms (03) and the controller's place (04), checked against each other at once
     05 to 07     the heights of the top surface
     08, 09       the first solid: the shell under that surface, and the floor that the keys sit on
     10 to 13     the inside, hollowed out to fit the boards

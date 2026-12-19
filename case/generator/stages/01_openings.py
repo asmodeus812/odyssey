@@ -21,72 +21,24 @@ MERGE_TOLERANCE = setting('DPTOL', 0.5)
 
 
 # ---------------------------------------------------------------- straight edges
-def cross2(u, v):
-    return u[0] * v[1] - u[1] * v[0]
-
-
-def strong_corners(points, min_turn):
-    """Indices of the corners that turn by at least min_turn degrees (at least three corners)."""
-    before = points - np.roll(points, 1, 0)
-    after = np.roll(points, -1, 0) - points
-    turn = np.arctan2(
-        before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0], (before * after).sum(1)
-    )
-    turn = np.degrees(np.abs(turn))
-    if (turn >= min_turn).sum() >= 3:
-        corners = list(np.nonzero(turn >= min_turn)[0])
-    else:
-        corners = sorted(np.argsort(-turn)[:3])
-    return corners
-
-
-def supporting_lines(run, tolerance):
-    """Straight lines, each a point and a direction, that run along these points without cutting any
-    off. The points go counter-clockwise. A line is split in two until no point is farther than
-    `tolerance` from it.
-    """
-    start, end = run[0], run[-1]
-    direction = (end - start) / np.linalg.norm(end - start)
-    outward = np.array([direction[1], -direction[0]])
-    bulge = (run - start) @ outward
-    farthest = int(np.argmax(bulge))
-    if bulge[farthest] <= tolerance or len(run) <= 2:
-        lines = [(start + max(bulge.max(), 0.0) * outward, direction)]
-    else:
-        lines = supporting_lines(run[: farthest + 1], tolerance)
-        lines += supporting_lines(run[farthest:], tolerance)
-    return lines
-
-
-def merge_straight_runs(poly, tol=MERGE_TOLERANCE, strong=20.0):
-    """A polygon whose nearly straight runs are exactly straight. It only ever grows."""
-    points = np.asarray(orient(poly, 1.0).exterior.coords[:-1])
-    n = len(points)
-    corners = strong_corners(points, strong)
-    lines = []
-    for start, end in zip(corners, corners[1:] + corners[:1]):
-        run = [(start + m) % n for m in range((end - start) % n + 1)]
-        lines += supporting_lines(points[run], tol)
-    # the new corners: where each line crosses the one before it
-    vertices = []
-    for i in range(len(lines)):
-        (p1, d1), (p2, d2) = lines[i - 1], lines[i]
-        cross = cross2(d1, d2)
-        if abs(cross) < 1e-9:
-            vertices.append(p2)
-        else:
-            vertices.append(p1 + d1 * (cross2(p2 - p1, d2) / cross))
-    return orient(Polygon(vertices), 1.0)
+cross2, merge_straight_runs = case_keys.cross2, case_keys.merge_straight_runs  # shared with the layout's steps
 
 
 # ---------------------------------------------------------------- round corners
-def round_poly(poly, convex_r, concave_r):
-    """Round a polygon's corners; straight edges stay where they are."""
+def round_poly(poly, convex_r, concave_r, case=(), case_r=0.0):
+    """Round a polygon's corners, its convex ones by convex_r and its concave ones by concave_r; straight edges stay
+    where they are. case: regions outside the polygon that stay outside it, whose corners with it are rounded by
+    case_r (<= concave_r) instead. That closing changes nothing else: what concave_r has rounded, a smaller radius
+    leaves as it is.
+    """
 
     def grown(region, distance):
         return region.buffer(distance, join_style=1, quad_segs=32)
 
-    return largest_polygon(grown(grown(grown(poly, -convex_r), convex_r + concave_r), -concave_r))
+    rounded = grown(grown(grown(poly, -convex_r), convex_r + concave_r), -concave_r)
+    if case:
+        rounded = grown(grown(rounded.difference(unary_union(case)), case_r), -case_r)
+    return largest_polygon(rounded)
 
 
 # Where an edge bends only slightly, the normal small corner radius would show as a streak in the
@@ -132,8 +84,7 @@ def round_shallow_bends(poly):
 # ---------------------------------------------------------------- columns
 COLUMN_IDS = {c: [i for i in CAP_OUTLINES if i.startswith('c%d' % c)] for c in range(7)}
 column_openings = {
-    c: merge_straight_runs(unary_union([CAP_OUTLINES[i] for i in ids]).convex_hull)
-    for c, ids in COLUMN_IDS.items()
+    c: case_keys.column_opening([CAP_OUTLINES[i] for i in ids], MERGE_TOLERANCE) for c, ids in COLUMN_IDS.items()
 }
 
 # If the fronts of two neighbouring columns are nearly level, they are made one straight line, as a

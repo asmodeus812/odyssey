@@ -43,17 +43,25 @@ Provides: setting(name, default)       a setting as a number
                                        ids of the thumb keys, the number row, the front key of each
                                        column
           CAP_OUTLINES                 by key id: plan outline of the key's cap with clearance
-          CAP_TOP                      height of a cap's top above the plate
+          CAP_TOP                      height of a thumb key's cap above its plate (keycap_height)
+          WELL_PROFILE                 the keycaps of the key well (layout.well_keycap_profile)
+          cap_corners, cap_planes, cap_side_view, cap_surface
+                                       the space of a key's cap: its corners, its sides as planes, seen from
+                                       its side, points on it
           KEY_LIFT                     how much the keys are lifted so that the parts under them clear
                                        the bottom cover (case/source/holders)
+          COVER_T                      the bottom cover's thickness, that the keys were placed for
           key_to_world, cap_half_size  a key: its points in the world; half sizes of its cap with
-                                       clearance
+                                       clearance, where it is widest
           plate_z                      a plate's height at a plan point
           largest_polygon              the largest polygon of a region
           add_touching                 some regions plus one that touches them
           controller_box               plan of the controller's reserved box
           controller_box_z0, controller_box_z1
                                        its bottom and top
+          RIM_SIDES, RIM_FRONT, SIDE_RULE, FRONT_RULE
+                                       the heights of the case's sides and front above the plates, and how much
+                                       of them the lip rule beside each key sets (stage 05; stage 03's pinky bridge)
           solid_from_mesh, mesh_from_solid
                                        from triangles to a solid, and back
 """
@@ -71,12 +79,15 @@ from scipy import sparse
 from scipy.interpolate import RectBivariateSpline
 from scipy.ndimage import gaussian_filter1d
 from scipy.sparse.linalg import spsolve
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, cKDTree
 from shapely.geometry import LineString, MultiPoint, Point, Polygon
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
+import case_keys  # the keys and the space of their caps, shared with odyssey.py's checks
+
 HERE = os.path.dirname(os.path.abspath(__file__))
+
 start_time = time.time()
 
 
@@ -89,9 +100,7 @@ def data_path(*path):
 
 
 # ---------------------------------------------------------------- geometry helpers
-def key_to_world(key, points):
-    """World positions of points given in a key's own axes (z = 0 is the top of its plate)."""
-    return (np.c_[points, np.ones(len(points))] @ key['M'].T)[:, :3]
+key_to_world = case_keys.key_to_world  # world positions of points given in a key's own axes
 
 
 def plate_z(key, p):
@@ -123,19 +132,53 @@ def add_touching(regions, added):
     return union
 
 
+# ---------------------------------------------------------------- the space of a keycap
+# As case_keys.cap_corners: a key-well cap is one of WELL_PROFILE's, a thumb key's cap a block up to CAP_TOP on the
+# footprint of the profile's bottom-row cap.
+def cap_corners(key, margin=0.0, low=1.0):
+    """The corners of the space of a key's cap. margin: added to each side, across and along the key; low: how far
+    above the plate the space starts.
+    """
+    return case_keys.cap_corners(key, WELL_PROFILE, CAP_TOP, margin, low)
+
+
+def cap_planes(key, margin=0.0):
+    """The sides of the space of a key's cap, as planes in its own axes: normals n and offsets d, inside where
+    n . p + d <= 0. Each side once. margin (a number, or one for each point the planes are used for) moves each side
+    out by that much times its share that faces sideways, as the margin of cap_corners does.
+    """
+    equations = np.unique(ConvexHull(cap_corners(key)).equations.round(9), axis=0)
+    normals = equations[:, :3]
+    sideways = np.hypot(normals[:, 0], normals[:, 1])
+    return normals, [offset - np.asarray(margin) * share for offset, share in zip(equations[:, 3], sideways)]
+
+
+def cap_side_view(key):
+    """The space of a key's cap seen from its side: a polygon in its y (along the key) and z."""
+    return MultiPoint(cap_corners(key)[:, 1:]).convex_hull
+
+
+def cap_surface(key, spacing):
+    """Points on the sides of the space of a key's cap, about `spacing` apart, in the world."""
+    corners = cap_corners(key)
+    points = []
+    for a, b, c in corners[ConvexHull(corners).simplices]:
+        n = max(int(np.ceil(max(np.linalg.norm(b - a), np.linalg.norm(c - a)) / spacing)), 1)
+        i, j = np.meshgrid(np.arange(n + 1), np.arange(n + 1))
+        inside = i + j <= n
+        points.append(a + np.c_[i[inside], j[inside]] / n @ np.array([b - a, c - a]))
+    return key_to_world(key, np.vstack(points))
+
+
 def cap_half_size(key):
-    """Half the width and depth of a cap with its clearance, in the key's own axes."""
-    return 9.0 + CAP_CLEARANCE, (19 * key['u'] - 1) / 2 + CAP_CLEARANCE
+    """Half the width and depth of a cap with its clearance, where it is widest, in the key's own axes."""
+    corners = cap_corners(key, CAP_CLEARANCE)
+    return np.abs(corners[:, 0]).max(), np.abs(corners[:, 1]).max()
 
 
 def cap_outline(key):
-    """Plan outline of a cap with its clearance.
-
-    The whole height of the cap counts: the cap of a tilted key leans out over its neighbours.
-    """
-    x, y = cap_half_size(key)
-    corners = [[cx, cy, z] for z in (0.0, CAP_TOP) for cx, cy in ((-x, -y), (x, -y), (x, y), (-x, y))]
-    return Polygon(key_to_world(key, corners)[:, :2]).convex_hull
+    """Plan outline of a cap with its clearance (case_keys.cap_outline)."""
+    return case_keys.cap_outline(key, WELL_PROFILE, CAP_TOP, CAP_CLEARANCE)
 
 
 def solid_from_mesh(vertices, triangles):
@@ -155,34 +198,40 @@ def mesh_from_solid(solid, merge=False):
     return trimesh.Trimesh(vertices, np.asarray(mesh.tri_verts), process=merge)
 
 
+# ---------------------------------------------------------------- the lips' heights
+# The case at the sides of the keys stands RIM_SIDES above the plates, in front of the bottom row RIM_FRONT. Up to
+# SIDE_KEY_LIP and FRONT_KEY_LIP, the lip beside each key is that key's own: it follows the key's plate, its height and
+# tilt (stage 05; and stage 03's pinky bridge). The rest of the way the case rises as one smooth curve per side (stage
+# 06), so that each key's height and tilt don't show as steps along the top. SIDE_RULE and FRONT_RULE are the part the
+# lip beside each key sets.
+SIDE_KEY_LIP = 4.5
+FRONT_KEY_LIP = 3.0
+RIM_SIDES = setting('RIM_S', 6.5)
+RIM_FRONT = setting('RIM_F', 5)
+SIDE_RULE = min(RIM_SIDES, SIDE_KEY_LIP)
+FRONT_RULE = min(RIM_FRONT, FRONT_KEY_LIP)
+
 # ---------------------------------------------------------------- keys
 CAP_CLEARANCE = setting('CLR', 1.0)
 CAP_TOP = setting('CAPZ', 16)
 if CAP_TOP < 2:
     sys.exit('keycap_height must be at least 2 (it is %.2f)' % CAP_TOP)
-THUMB_IDS = {'T3', 'T2', 'N', 'U2', 'U3'}
+THUMB_IDS = case_keys.THUMB_IDS
+with open(data_path('layout.json')) as f:
+    WELL_PROFILE = json.load(f)['WELL_KEYCAP_PROFILE']
 NUMBER_ROW_IDS = [f'c{i}r0' for i in range(7)]
 FRONT_IDS = {'c0r4', 'c1r4', 'c2r4', 'c3r4', 'c4r4', 'c5r3', 'c6r2'}
 
 with open(data_path('holders_L.meta.json')) as f:
     holders_meta = json.load(f)
 floor_z, KEY_LIFT = holders_meta['floorZ'], holders_meta['lift']
-if holders_meta['cover_thickness'] != setting('COV_T', 3.0):
+COVER_T = setting('COV_T', 3.0)  # thickness of the bottom cover
+if holders_meta['cover_thickness'] != COVER_T:
     sys.exit(
         'cover_thickness is %g, but the keys were placed for %g: run python tools/assets.py inputs'
-        % (setting('COV_T', 3.0), holders_meta['cover_thickness'])
+        % (COVER_T, holders_meta['cover_thickness'])
     )
-with open(data_path('keyframes.json')) as f:
-    KEYS = [
-        {
-            'id': key['id'],
-            'M': np.array(key['matrix'], float).reshape(4, 4),
-            'u': float(key.get('size', '1u').rstrip('u')),
-        }
-        for key in json.load(f)['keys']
-    ]
-for k in KEYS:
-    k['M'][2, 3] -= floor_z - KEY_LIFT
+KEYS = case_keys.load_keys(data_path('keyframes.json'), holders_meta)
 KEY = {k['id']: k for k in KEYS}
 CAP_OUTLINES = {k['id']: cap_outline(k) for k in KEYS}
 

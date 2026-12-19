@@ -2,9 +2,10 @@
 
 Think of a thin flexible sheet laid over the case: some parts of it are held at a given height (the
 edges of the openings, the outline, the shelf, the palm rest), and the rest takes the smoothest
-shape in between. Finding that shape is called the "solve" here. A few small areas that need an
-exact shape are then set into the sheet, and the edges are rounded. Last, where a board below would
-come closer than SKIN_MIN to it, the top is raised.
+shape in between. Finding that shape is called the "solve" here. Where a part below would come
+closer than its cover to it (BOARD_COVER, BEND_COVER), the sheet rests on that limit in the same
+solve. A few small areas that need an exact shape are then set into the sheet, and the edges are
+rounded.
 
 Takes:    the outline, the heights along it and the radii of the rounds (04); the openings; the rim
           (06); the height rules shelf, palm_height and plate_z; the lip segments; the boards' parts
@@ -16,8 +17,6 @@ Provides: top_spline                         the top before its edges are rounde
           top_z, in_outline_fine, outline_dist
                                              on that grid: finished top height; inside the outline?;
                                              distance to it
-          top_lift                           how far the top is raised over the boards, at any plan point
-                                             (None: nowhere)
           rim_z                              the rim heights, with the c6 rim evened out
           outline_x0, _y0, _x1, _y1          the outline's bounds
           HAS_DISPLAY                        whether there is a display
@@ -26,10 +25,13 @@ Provides: top_spline                         the top before its edges are rounde
           WINDOW_HALF_L, WINDOW_HALF_W       half the window's length and width
           WINDOW_CHAMFER, WINDOW_TO_EDGE     its chamfer; its distance from where the wall's top edge starts to round
           rim_lip_share                      how much of the round fits on the lip at each rim point
+          rim_lip_radius                     the radius of the lip's round at each rim point
+          rest_on_limits                     the smoothest surface that rests on its limits (also stage 09's floor)
           The slope beside the B key, shared with stages 08 and 09:
           b_slope_deck, b_slope_top          the slope's surface; the top with the slope in it
           in_b_slope, beside_b_slope         is a point on the slope / beside it?
           rim_at_b_slope, rim_round_share    rim points beside it; how much of its round a lip keeps
+          rim_wall_left                      the wall that the round leaves below the lip there
           slope_edge_offset                  distance from the slope's edge
           b_plate_z, u2_plate_z, plate_corners, u2_back_corner, LANDING_ROUND
                                              the plates it joins
@@ -40,9 +42,10 @@ Provides: top_spline                         the top before its edges are rounde
                                              helpers
 """
 
+import thumb_slope  # the slope between the upper thumb keys and B, shared with odyssey.py
 from edgeband import roll
 from scipy.interpolate import CubicHermiteSpline, make_lsq_spline
-from scipy.ndimage import distance_transform_edt, maximum_filter, minimum_filter1d
+from scipy.ndimage import maximum_filter, minimum_filter1d
 from shapely.ops import substring
 
 # ---------------------------------------------------------------- small helpers
@@ -433,16 +436,17 @@ OUTLINE_BAND = setting('PEDGE', 4)
 PALM_CORNER_ROUND = setting('PZR', 6.0)
 # In the band beside the main well, the top climbs from the lip and turns over onto the palm. A
 # higher climb would turn more sharply, so the band is wider there. That keeps the turn equally
-# round everywhere.
+# round everywhere. The climb is the palm's above the lip as the keys set it: the front's rise (stage 06) raises the
+# lip within the band, as rim_thumb does beside the thumbs, and leaves the palm as it is.
 CREST_RADIUS = setting('PCREST', 1.8)
 MAX_WELL_BAND = setting('PCRMAX', 12.0)
 # Climb and width are smoothed along the lip, so that the turn doesn't wobble from column to column.
 CREST_SMOOTHING = setting('PCSIG', 9.0)
 
 
-def palm_lip_runs():
-    """Runs of consecutive ring points of the main well that face the palm."""
-    facing = on_main_edge & (rim_points[:, 1] < FACING_Y)
+def palm_lip_runs(own_edge):
+    """Runs of consecutive rim points of an edge (the main well's, or the thumbs') that face the palm."""
+    facing = own_edge & (rim_points[:, 1] < FACING_Y)
     runs = runs_of(facing)
     # the rim is a closed loop: a run over its last point goes on at the first one
     wraps = len(runs) > 1 and runs[0][0] == 0 and runs[-1][-1] == len(rim_points) - 1
@@ -469,7 +473,7 @@ def crest_band_width(run):
     """The free band's width at each point of a lip run."""
     points = rim_points[run]
     smooth = smooth_along(points)
-    smooth_xy, smooth_z = smooth(points), smooth(rim_z[run])
+    smooth_xy, smooth_z = smooth(points), smooth((rim_z - front_rise_z)[run])
     tangents = np.gradient(smooth_xy, axis=0)
     outward = right_of(tangents) / np.linalg.norm(tangents, axis=1)[:, None]
     outward[shapely.contains_xy(joined_opening, *(points + 0.3 * outward).T)] *= -1
@@ -480,7 +484,7 @@ def crest_band_width(run):
 def palm_free_band():
     """The free band beside the main well."""
     discs = [main_opening.buffer(WELL_BAND)]
-    for run in palm_lip_runs():
+    for run in palm_lip_runs(on_main_edge):
         width = crest_band_width(run)
         every_other = np.r_[np.arange(0, len(run), 2), len(run) - 1]
         discs += [
@@ -608,7 +612,131 @@ soften_shelf_edge()
 soften_bevel_ends()
 
 
+# ---------------------------------------------------------------- how much of the lip's round fits
+# A round deeper than the lip is high would end below the keys' plates, as a groove along the lip. So a lip keeps as
+# much of its round as its height above the level of the keys around it (stage 06's key_plane, the level the rim
+# between the openings dips to) allows.
+def find_lip_share():
+    """How much of the round fits on the lip at each rim point: 0 to 1."""
+    lip = rim_z - key_plane(rim_points)
+    return np.clip(lip / max(OPENING_ROUND, 1e-6), 0, 1)
+
+
+rim_lip_share = find_lip_share()
+
+# ---------------------------------------------------------------- the lip's round
+# Each lip's round is OPENING_ROUND deep. Along the main well's lips it is a quarter circle of that radius. The thumbs'
+# lip is the one the thumb crosses, onto the palm in front of it and the flank outside it: its round is the wider
+# THUMB_LIP_ROUND, as deep, so that the edge under the thumb is soft. It meets the opening's wall a little steeper than
+# upright. Between the main well's lips and the thumbs' lip, the round passes from one to the other along the rim as the
+# rim's heights do (stage 06's thumb_share). What passes is the round's bend (1 / radius): the depth it takes off beside
+# the edge follows the bend about evenly. A round reaches no farther than the free top beside the rim, to the nearest
+# held surface or the outline, so that the palm and the shelf don't move.
+THUMB_LIP_ROUND = setting('RLT', 4.0)
+
+
+def find_free_reach():
+    """How far the free top beside each rim point reaches: no farther than the nearest held surface or the outline,
+    smoothed along the rim without ever reaching farther."""
+    points = shapely.points(rim_points)
+    reach = np.minimum.reduce(
+        [
+            shapely.distance(palm_region, points),
+            shapely.distance(shelf_region, points),
+            shapely.distance(case_outline.exterior, points),
+            np.full(len(rim_points), MAX_WELL_BAND),
+        ]
+    )
+    window = int(CREST_SMOOTHING / rim_step)
+    return gaussian_filter1d(minimum_filter1d(reach, 2 * window + 1, mode='wrap'), window / 4, mode='wrap', truncate=4.0)
+
+
+def find_lip_radius():
+    """The radius of the lip's round at each rim point."""
+    depth = max(OPENING_ROUND, 1e-6)
+    bend = 1 / depth + thumb_share * (1 / THUMB_LIP_ROUND - 1 / depth)
+    reach = find_free_reach()
+    widest = (reach**2 + depth**2) / (2 * depth)  # the round of this depth that reaches that far
+    return np.maximum(np.minimum(1 / bend, widest), depth)
+
+
+rim_lip_radius = find_lip_radius()
+
+
+# ---------------------------------------------------------------- over the boards
+# Outside the openings, the top keeps its cover above every board, socket, connector and bend's room (BOARD_COVER,
+# BEND_COVER: all_part_samples), as stage 20's check measures them; inside, the floor does (stage 09). That is a lower
+# limit in the solve itself: a node stays above every ball of the cover + PART_COVER around their points, grown by one
+# square of the grid so that the top between the nodes does too, plus the depth that the rounds of the edges take off
+# there. Where the smoothest top would come lower, it
+# rests on that limit and bends as little as it can around it (the active set: nodes come to rest on the limit where
+# they would pass below it, and are let go where the limit holds them down).
+CLEARANCE_REACH = PART_COVER + COARSE_STEP
+board_points, board_covers = all_part_samples()
+
+
+def part_clearance(xy, extra):
+    """The height that keeps each part's cover + extra from it, at plan points (-inf: no part near)."""
+    least = np.full(len(xy), -np.inf)
+    for k, found in enumerate(cKDTree(board_points[:, :2]).query_ball_point(xy, board_covers.max() + extra)):
+        if found:
+            p, reach = board_points[found], board_covers[found] + extra
+            room = reach**2 - ((p[:, :2] - xy[k]) ** 2).sum(1)
+            if (room >= 0).any():
+                least[k] = np.max((p[:, 2] + np.sqrt(np.maximum(room, 0.0)))[room >= 0])
+    return least
+
+
+def node_rounds(xy):
+    """How deep the rounds of the outline's edge and of the lips are at plan points: what the top loses there."""
+    points = shapely.points(xy[:, 0], xy[:, 1])
+    nearest = rim_tree.query(xy)[1]
+    lip = roll(shapely.distance(joined_opening, points), rim_lip_radius[nearest], OPENING_ROUND)
+    return roll(shapely.distance(case_outline.exterior, points), OUTER_ROUND) + lip * rim_lip_share[nearest]
+
+
+def node_clearance(extra):
+    """The least height of each node that keeps each part's cover + extra from it after the rounds (-inf where no part
+    limits it)."""
+    least = np.full(len(nodes), -np.inf)
+    bounded = np.nonzero(on_top & ~held)[0]
+    need = part_clearance(nodes[bounded], extra)
+    near = np.isfinite(need)
+    least[bounded[near]] = need[near] + node_rounds(nodes[bounded[near]])
+    return least
+
+
+least_z = node_clearance(CLEARANCE_REACH)
+skin_z = node_clearance(PART_COVER)  # as stage 20 measures the cover, at the nodes
+
+
 # ---------------------------------------------------------------- the solve
+REST_ROUNDS = 60  # rest_on_limits: the most rounds its resting set may take to settle
+ROUND_OFF = 1e-9  # mm: a height solved this close to its limit is on it, not below it
+
+
+def rest_on_limits(matrix, given, least, what):
+    """The heights z of the smoothest surface, matrix z = given (matrix: symmetric, positive definite), that is
+    nowhere below least (-inf: no limit): it rests on least where it would pass below. The nodes it rests on are found
+    by turns (the active set): a node rests where it came below its limit, and is let go where its limit holds it down
+    instead of up. If the set has not settled after REST_ROUNDS rounds, the build stops: what names the surface.
+    """
+    matrix = sparse.csr_matrix(matrix)
+    z = spsolve(matrix.tocsc(), given)
+    resting = np.zeros(len(z), bool)
+    for _ in range(REST_ROUNDS):
+        held_up = resting & (matrix @ z - given > 0)  # > 0: the limit holds the node up
+        now = held_up | (~resting & (z < least - ROUND_OFF))
+        if (now == resting).all():
+            break
+        resting, loose = now, ~now
+        z = np.where(resting, least, 0.0)
+        z[loose] = spsolve(matrix[loose][:, loose].tocsc(), given[loose] - matrix[loose][:, resting] @ least[resting])
+    else:
+        sys.exit('%s: the nodes that rest on their limits did not settle in %d rounds' % (what, REST_ROUNDS))
+    return z
+
+
 def bending_matrix():
     """The equations for the least bending."""
     ny, nx = len(grid_y), len(grid_x)
@@ -630,15 +758,27 @@ def bending_matrix():
 
 
 def make_top_solver():
-    """Returns a function that takes the held heights and gives the solved top."""
+    """Returns a function that takes the held heights and gives the solved top, resting on least_z where it would
+    come lower."""
     free = ~held
     bending = bending_matrix()
-    matrix = (bending[free][:, free] + sparse.diags(pull[free])).tocsc()
+    factor = (bending[free][:, free] + sparse.diags(pull[free])).tocsc()
     coupling = -bending[free][:, held]
+    skin = skin_z[free]
 
     def solve(heights):
         z = heights.copy()
-        z[free] = spsolve(matrix, coupling @ heights[held] + pull[free] * pull_z[free])
+        given = coupling @ heights[held] + pull[free] * pull_z[free]
+        top = spsolve(factor, given)
+        through = skin - top
+        if through.max() > setting('SKIN', 3.0):  # more than the top's thickness short: the board stands up through it
+            worst_xy = nodes[free][np.argmax(through)]
+            worst_key = min(KEYS, key=lambda key: np.linalg.norm(key['M'][:2, 3] - worst_xy))['id']
+            sys.exit(
+                'the board under %s comes up through the case\'s top beside it, %.1f mm more than case.skin_min allows'
+                ' (settings that move it: %s)' % (worst_key, through.max(), part_movers([worst_key]))
+            )
+        z[free] = rest_on_limits(factor, given, least_z[free], 'the top over the boards (stage 07)')
         return z.reshape(len(grid_y), len(grid_x))
 
     return solve
@@ -647,9 +787,13 @@ def make_top_solver():
 # Outside the outline the held heights are level, but the top inside it may slope down steeply, and
 # the change from one to the other would make the edge ripple. So the top is solved again, with the
 # heights outside continuing the slope inside. This is done for the palm rest only.
+# In the openings the held heights are the rim's, level across it, and the top beside the rim may bend up or down
+# toward the palm or the shelf: the same ripple. There the heights continue the top's bend, measured across the
+# lip's round (OPENING_ROUND out of the openings, where the main well's quarter-circle round meets the top), for
+# CONTINUE_REACH into the openings, as at the outline.
 SLOPE_BASE = setting('OCD', 2.0)  # the slope is measured over this distance in from the outline
 SLOPE_SMOOTHING = setting('OCSIG', 3.0)
-CONTINUE_REACH = setting('OCEXT', 3.0)  # and continued for this distance outside it
+CONTINUE_REACH = setting('OCEXT', 3.0)  # and continued for this distance past the held edge
 CONTINUE_FADE = setting('OCF', 8.0)
 CONTINUE_PASSES = int(setting('OCIT', 4))
 
@@ -669,6 +813,8 @@ def solve_top():
         shapely.distance(case_outline.exterior, node_points[outside]), CONTINUE_REACH
     )
     sigma = SLOPE_SMOOTHING * len(outline_points) / outline_length
+    depth, nearest_rim = rim_tree.query(nodes[in_opening])
+    depth = np.minimum(depth, CONTINUE_REACH)
     for _ in range(CONTINUE_PASSES):
         top = RectBivariateSpline(grid_y, grid_x, z, kx=3, ky=3)
         rise = top.ev(inner[:, 1], inner[:, 0]) - top.ev(outline_points[:, 1], outline_points[:, 0])
@@ -676,8 +822,25 @@ def solve_top():
         node_slope = np.interp(node_outline_pos[outside], outline_pos, np.r_[slope, slope[0]])
         heights = held_z.copy()
         heights[outside] = held_z[outside] - node_slope * how_far
+        bend = rim_rise(top) / OPENING_ROUND**2
+        heights[in_opening] = held_z[in_opening] + bend[nearest_rim] * depth**2
         z = solve(heights)
     return z
+
+
+def rim_outward():
+    """The direction out of the openings, across the rim, at each rim point."""
+    normal = right_of(unit_rows(np.roll(rim_points, -1, 0) - np.roll(rim_points, 1, 0)))
+    probe = rim_points + 0.05 * normal
+    return np.where(shapely.contains_xy(joined_opening, probe[:, 0], probe[:, 1])[:, None], -normal, normal)
+
+
+def rim_rise(top):
+    """How much a top rises across the lip's round, from each rim point to OPENING_ROUND out of the openings, smoothed
+    along the rim over SLOPE_SMOOTHING (as the slope at the outline is)."""
+    probe = rim_points + OPENING_ROUND * rim_outward()
+    rise = top.ev(probe[:, 1], probe[:, 0]) - top.ev(rim_points[:, 1], rim_points[:, 0])
+    return gaussian_filter1d(rise, SLOPE_SMOOTHING / rim_step, mode='wrap')
 
 
 top_spline = RectBivariateSpline(grid_y, grid_x, solve_top(), kx=3, ky=3)
@@ -696,27 +859,6 @@ fine_points = shapely.points(fine_xy[:, 0], fine_xy[:, 1])
 outline_dist = shapely.distance(case_outline.exterior, fine_points).reshape(fine_grid_x.shape)
 opening_dist = shapely.distance(joined_opening, fine_points).reshape(fine_grid_x.shape)
 
-
-# ---------------------------------------------------------------- how much of the lip's round fits
-# A round deeper than the lip is high would end below the key's plate, as a groove along the lip.
-# There, the round is made flatter.
-LIP_SHARE_BLEND = 2.0
-
-
-def find_lip_share():
-    """How much of the round fits on the lip at each rim point: 0 to 1."""
-    points = shapely.points(rim_points)
-    nearest_key = np.argmin([shapely.distance(CAP_OUTLINES[key['id']], points) for key in KEYS], 0)
-    plates = np.array([plate_z(key, rim_points.T) for key in KEYS])
-    lip = rim_z - plates[nearest_key, np.arange(len(rim_points))]
-    blend = LIP_SHARE_BLEND / rim_step
-    lip = minimum_filter1d(lip, 2 * int(2 * blend) + 1, mode='wrap')
-    # no lip is lower than MIN_THUMB_EDGE
-    lip = np.maximum(gaussian_filter1d(lip, blend, mode='wrap'), MIN_THUMB_EDGE)
-    return np.clip(lip / max(OPENING_ROUND, 1e-6), 0, 1)
-
-
-rim_lip_share = find_lip_share()
 
 # ---------------------------------------------------------------- the slope beside B
 # The area between the B key (c5r3), c6r2 and the thumb key U2 has a shape of its own. The case's
@@ -748,17 +890,13 @@ def u2_plate_z(Q):
     return plate_z(SLOPE_U2, Q.T)
 
 
-u2_front_corner, u2_back_corner = key_to_world(
-    SLOPE_U2, np.array([[-9.0, -9.0, 0.0], [-9.0, 9.0, 0.0]])
-)
+u2_back_corner = key_to_world(SLOPE_U2, np.array([[-9.0, -9.0, 0.0], [-9.0, 9.0, 0.0]]))[1]
 u2_back_inner = key_to_world(SLOPE_U2, np.array([[9.0, 9.0, 0.0]]))[0]
 c6r2_front_y = float(key_point('c6r2', -9.0, -9.0)[1])
 
-# the edge: x and z as functions of y
-SLOPE_EDGE_DX = (u2_back_corner[0] - u2_front_corner[0]) / (u2_back_corner[1] - u2_front_corner[1])
-SLOPE_EDGE_X0 = u2_back_corner[0] - SLOPE_EDGE_DX * u2_back_corner[1] - setting('BSKO', 1.0)
-SLOPE_EDGE_DZ = setting('BSZY', 0.036)
-SLOPE_EDGE_Z0 = u2_back_corner[2] + setting('BSZO', 0.0885) - SLOPE_EDGE_DZ * u2_back_corner[1]
+# the edge: x and z as functions of y (thumb_slope.slope_edge)
+SLOPE_EDGE = thumb_slope.slope_edge(SLOPE_U2['M'], setting('BSKO', 1.0), setting('BSZO', 0.0885), setting('BSZY', 0.036))
+SLOPE_EDGE_DX, SLOPE_EDGE_X0, SLOPE_EDGE_DZ, SLOPE_EDGE_Z0 = SLOPE_EDGE
 EDGE_ROUND = setting('BSR', 1.2)
 LANDING_ROUND = setting('BSL', 0.3)  # round where the slope meets B's plate
 
@@ -771,42 +909,19 @@ def slope_edge_offset(Q):
     return Q[:, 0] - slope_edge_x(Q[:, 1])
 
 
-def fit_landing_line():
-    """x, as a function of y, of the line where the slope meets B's plate."""
-    # the rim points beside the back part of B's outer plate edge, where the rim runs straight along
-    # it: the ones nearest that edge (further forward the rim may bend away toward the thumb keys)
-    edge_start, edge_end = plate_corners('c5r3')[1:3]
-    length = np.linalg.norm(edge_end - edge_start)
-    along = (edge_end - edge_start) / length
-    outward = np.array([along[1], -along[0]])
-    offset = (rim_points[:, :2] - edge_start) @ outward
-    share = (rim_points[:, :2] - edge_start) @ along / length
-    near = (offset > 0) & (offset < 3) & (share > 0.611) & (share < 0.945)
-    beside_b = near & (offset < np.min(offset[near], initial=np.inf) + 0.15)
-    if np.count_nonzero(beside_b) < 2:
-        sys.exit(
-            'the rim beside the B key (c5r3) is not where the slope beside the upper thumb keys can'
-            ' meet it: set case.key_clearance or the thumb options in [layout] closer to the defaults'
-        )
-    return np.polyfit(rim_points[beside_b, 1], rim_points[beside_b, 0], 1) + [
-        0,
-        setting('BSF', 0.3),
-    ]
-
-
-landing_line = fit_landing_line()
+# x, as a function of y, of the line where the slope meets B's plate: along the side of B's opening (thumb_slope)
+landing_line = thumb_slope.landing_line(KEY['c5r3']['M'], CAP_OUTLINES['c5r3'], setting('BSF', 0.3))
 
 
 def slope_plane(Q):
     """The slope's height, and how steep it is along x."""
     y = Q[:, 1]
-    edge_x, landing_x = slope_edge_x(y), np.polyval(landing_line, y)
-    edge_z = SLOPE_EDGE_DZ * y + SLOPE_EDGE_Z0
-    gradient = (edge_z - b_plate_z(np.c_[landing_x, y])) / (edge_x - landing_x)
-    return edge_z + gradient * (Q[:, 0] - edge_x), gradient
+    gradient = thumb_slope.gradient(y, SLOPE_EDGE, landing_line, KEY['c5r3']['M'])
+    edge_x = slope_edge_x(y)
+    return SLOPE_EDGE_DZ * y + SLOPE_EDGE_Z0 + gradient * (Q[:, 0] - edge_x), gradient
 
 
-if slope_plane(u2_back_corner[None, :2])[1][0] < 0:
+if thumb_slope.rise_at_u2(SLOPE_EDGE, landing_line, KEY['c5r3']['M'], SLOPE_U2['M'])[1] < 0:  # odyssey.py: check_slope
     sys.exit(
         'the upper thumb keys are too low beside the key well: raise layout.upper_thumb_height or'
         ' upper_thumb_tilt, or lower roll_c5'
@@ -975,11 +1090,16 @@ def corner_low_side(Q):
     return np.where(y <= b_back_y, b_plate_z(Q), np.where(y >= c5r2_front_y, c5r2_z, gap_z))
 
 
+def slope_landing(Q, slope):
+    """The slope landing on the low side (B's plate, changing into c5r2's), rounded by LANDING_ROUND."""
+    return soft_max(slope, np.minimum(corner_low_side(Q), slope + 1.0), LANDING_ROUND)
+
+
 def slope_with_nose(Q, slope):
     """The slope, the low side and the end of column c6, as one surface."""
     low, column = corner_low_side(Q), column_end(Q)
     melt = np.maximum(COLUMN_MELT * smootherstep((column - low + 1.2) / 1.6), 0.02)
-    return soft_max(soft_max(slope, np.minimum(low, slope + 1.0), LANDING_ROUND), column, melt)
+    return soft_max(slope_landing(Q, slope), column, melt)
 
 
 # The corner itself is a sheet, pulled toward a rough shape. In that shape the step between c5 and
@@ -1077,21 +1197,16 @@ def slope_and_flat(Q, z):
     return np.where(offset < 11.0, edge, flat)
 
 
-def slope_meeting_u2(Q, z):
-    """The slope and the flat, with the front end of the edge blended into U2's corner."""
-    top = slope_and_flat(Q, z)
-    offset = slope_edge_offset(Q)
-    meld = (
-        smootherstep((8.4 - Q[:, 1]) / 1.8)
-        * (1 - smootherstep((offset + 0.2) / 1.4))
-        * smootherstep((offset + 2.5) / 1.0)
-    )
-    return top + meld * (b_slope_deck(Q) - top)
+def b_slope_floor(Q):
+    """The floor under the slope's lips: on B's side of the edge the slope landing on B's plate, as the top does there;
+    beside U2 the slope turning over onto U2's plate (b_slope_deck)."""
+    deck = b_slope_deck(Q)
+    return np.where(slope_edge_offset(Q) < 0, slope_landing(Q, deck), deck)
 
 
 def b_slope_top(Q, z):
     """The top near B, at the points Q, before its edges are rounded. z is the solved top there."""
-    top = np.array(slope_meeting_u2(Q, z), float)
+    top = np.array(slope_and_flat(Q, z), float)
     weight = corner_weight(Q) * (slope_edge_offset(Q) < 0)
     near = weight > 0
     if near.any():
@@ -1183,7 +1298,10 @@ def c6_lip_ease(Q):
 
 # ---------------------------------------------------------------- rounded edges
 # Near B, the lip is rounded only as far as the wall below it is high enough, and not at all where
-# it is level with the floor.
+# it is level with the floor. Beside U2 the wall grows as the slope climbs from the floor, where it lands at U2's back
+# corner, to the flat: there the lip keeps the share of its round that the slope has climbed of that whole height (or
+# of the round's depth, where the flat is lower than that). So the round grows evenly along the rim with the slope,
+# from nothing at the corner to the whole round where the flat begins, and leaves the same share of the wall below it.
 SLOPE_RING_REACH = setting('BSE', 9.0)  # rim points up to this edge offset belong to the area near B
 
 
@@ -1203,19 +1321,29 @@ rim_at_b_slope = beside_b_slope(rim_points)
 def find_ring_roll_share():
     """How much of its round the lip keeps at each rim point: 0 to 1."""
     offset = slope_edge_offset(rim_points)
-    top = b_slope_top(rim_points, top_spline.ev(rim_points[:, 1], rim_points[:, 0]))
-    wall_by_u2 = np.maximum(top - b_slope_deck(rim_points), 0) * smootherstep((offset + 0.6) / 1.2)
+    solved = top_spline.ev(rim_points[:, 1], rim_points[:, 0])
+    top = b_slope_top(rim_points, solved)
+    floor = b_slope_floor(rim_points)
+    wall_by_u2 = np.maximum(top - floor, 0)
+    full_by_u2 = np.maximum(slope_flat(rim_points, solved) - floor, max(OPENING_ROUND, 1e-6))
     floor_by_b = np.maximum(column_end(rim_points), b_plate_z(rim_points))
     wall_by_c6 = smootherstep((rim_points[:, 1] - 16.5) / 2.0) * (top - floor_by_b - 0.2)
     full_wall = 9.0  # high enough for any round
-    wall = np.where(rim_points[:, 1] < 12, wall_by_u2, np.where(offset > 0, full_wall, wall_by_c6))
-    share = np.where(rim_at_b_slope, np.clip(wall / max(OPENING_ROUND, 1e-6), 0, 1), 1.0)
+    by_u2 = rim_points[:, 1] < 12
+    wall = np.where(by_u2, wall_by_u2, np.where(offset > 0, full_wall, wall_by_c6))
+    full = np.where(by_u2, full_by_u2, max(OPENING_ROUND, 1e-6))
+    share = np.where(rim_at_b_slope, np.clip(wall / full, 0, 1), 1.0)
     fade = smootherstep((SLOPE_RING_REACH + 1 - offset) / 2.0)
     share = 1 - (1 - share) * np.where(rim_at_b_slope, fade, 0)
-    return share * (1 - corner_weight(rim_points))
+    share = share * (1 - corner_weight(rim_points))
+    # the wall that the round leaves below it beside U2, where it doesn't take all of it (stage 09: the floor meets the
+    # shell's rounded edge only where it takes all of it)
+    wall_left = np.where(rim_at_b_slope & by_u2, np.maximum(wall_by_u2 - share * OPENING_ROUND, 0), 0)
+    return share, wall_left
 
 
-rim_round_share = find_ring_roll_share()
+rim_round_share, rim_wall_left = find_ring_roll_share()
+
 slope_cells = in_b_slope(fine_xy).reshape(fine_grid_x.shape)
 slope_cell_xy = fine_xy[slope_cells.ravel()]
 top_z[slope_cells] = b_slope_top(slope_cell_xy, top_z[slope_cells])
@@ -1224,115 +1352,45 @@ cell_roll_share = rim_lip_share[rim_tree.query(fine_xy)[1]].reshape(fine_grid_x.
 cell_roll_share[slope_cells] = np.minimum(
     cell_roll_share[slope_cells], rim_round_share[rim_tree.query(slope_cell_xy)[1]]
 )
+cell_lip_radius = rim_lip_radius[rim_tree.query(fine_xy)[1]].reshape(fine_grid_x.shape)
 top_z = np.maximum(
-    top_z - roll(outline_dist, OUTER_ROUND) - roll(opening_dist, OPENING_ROUND) * cell_roll_share,
+    top_z - roll(outline_dist, OUTER_ROUND) - roll(opening_dist, cell_lip_radius, OPENING_ROUND) * cell_roll_share,
     1.0,
 )
 in_outline_fine = shapely.contains_xy(case_outline, fine_xy[:, 0], fine_xy[:, 1]).reshape(
     fine_grid_x.shape
 )
 
-# ---------------------------------------------------------------- over the boards
-# Outside the openings, the top keeps SKIN_MIN above every board, socket, bend and connector, as stage 13's fit
-# check measures them; inside, the floor does (stage 09). A ball of SKIN_MIN + PART_COVER around each of their
-# points stays under the top's grid points, and one grown by a grid square does, for the top in between. Where
-# it does not, the top is raised by the lift with the least bending that does it (a thin plate resting on the
-# shortfall, as stage 09's floor rests on its own), fading out with no kink TOP_LIFT_REACH away and at the outline.
-TOP_LIFT_REACH = setting('TOPLIFT', 10.0)
-board_points = all_part_samples()
 
-
-def part_top(reach):
-    """The height that the top keeps above to stay reach from the parts, on the fine grid (-1000: no part near
-    or not on the top)."""
+# The top's cells are measured as stage 13 measures them. Any shortfall left is where the top's height is held by its
+# own rule (a lip, the palm, the shelf, the bridge), which the solve does not raise.
+def part_top(extra):
+    """The height that the top keeps above to stay each part's cover + extra from it, on the fine grid (-1000: no
+    part near or not on the top)."""
     row = np.clip(np.rint((board_points[:, 1] - fine_y[0]) / FINE_STEP), 0, len(fine_y) - 1).astype(int)
     column = np.clip(np.rint((board_points[:, 0] - fine_x[0]) / FINE_STEP), 0, len(fine_x) - 1).astype(int)
     highest = np.full(top_z.shape, -1e3)
-    np.maximum.at(highest, (row, column), board_points[:, 2])
+    np.maximum.at(highest, (row, column), board_points[:, 2] + board_covers)
     # only the squares that a part may come near enough are measured exactly
-    spread = 2 * int(np.ceil(reach / FINE_STEP)) + 3
-    near = (maximum_filter(highest, size=spread) + reach > top_z) & in_outline_fine & (opening_dist > 0)
-    xy = np.c_[fine_grid_x[near], fine_grid_y[near]]
-    heights = np.full(len(xy), -1e3)
-    for k, found in enumerate(cKDTree(board_points[:, :2]).query_ball_point(xy, reach)):
-        if found:
-            p = board_points[found]
-            heights[k] = np.max(p[:, 2] + np.sqrt(np.maximum(reach**2 - ((p[:, :2] - xy[k]) ** 2).sum(1), 0.0)))
+    spread = 2 * int(np.ceil((board_covers.max() + extra) / FINE_STEP)) + 3
+    near = (maximum_filter(highest, size=spread) + extra > top_z) & in_outline_fine & (opening_dist > 0)
     least = np.full(top_z.shape, -1e3)
-    least[near] = heights
+    least[near] = np.maximum(part_clearance(np.c_[fine_grid_x[near], fine_grid_y[near]], extra), -1e3)
     return least
 
 
-def smoothest_top_lift(shortfall):
-    """The lift of the top with the least bending (the thin plate's, as the top's own solve) that is at least
-    shortfall at each grid square and never below 0, and is 0 with no slope from TOP_LIFT_REACH away from where
-    it is short and at the outline. The squares it rests on are found as stage 09's: the active set."""
-    window = (distance_transform_edt(shortfall <= 0) * FINE_STEP < TOP_LIFT_REACH) & in_outline_fine
-    rows, columns = np.nonzero(window)
-    # the bends are summed over a box two squares wider than the window; the lift is 0 outside the window,
-    # so the bends across its edge keep both the lift and its slope at 0 there
-    first_row, first_column = rows.min() - 2, columns.min() - 2
-    box = np.arange((rows.max() + 3 - first_row) * (columns.max() + 3 - first_column)).reshape(
-        rows.max() + 3 - first_row, columns.max() + 3 - first_column
-    )
-    unknown = box[rows - first_row, columns - first_column]
-    bending = sparse.vstack([second_difference_x(box), second_difference_y(box), twist_difference(box)])
-    bending = bending.tocsc()[:, unknown]
-    matrix = (bending.T @ bending).tocsr()
-    need = np.maximum(shortfall[window], 0.0)
-    lift = np.zeros(len(need))
-    held = shortfall[window] > 0
-    pull = np.zeros(len(need))
-    weight = matrix.diagonal()
-    for _ in range(60):
-        loose = ~held
-        lift[held] = need[held]
-        lift[loose] = spsolve(matrix[loose][:, loose].tocsc(), -matrix[loose][:, held] @ need[held])
-        pull[:] = 0.0
-        pull[held] = (matrix @ lift)[held]  # > 0: the square holds the lift up
-        now_held = pull + weight * (need - lift) > 1e-9
-        if (now_held == held).all():
-            break
-        held = now_held
-    # the set may stop changing only near the end: no square may be left short
-    for _ in range(20):
-        short = ~held & (lift < need - 1e-9)
-        if not short.any():
-            break
-        held |= short
-        loose = ~held
-        lift[held] = need[held]
-        lift[loose] = spsolve(matrix[loose][:, loose].tocsc(), -matrix[loose][:, held] @ need[held])
-    grid_lift = np.zeros(top_z.shape)
-    grid_lift[window] = lift
-    return grid_lift
-
-
-top_lift = None  # the lift at any plan point, for stage 08
-top_short_by = part_top(SKIN_MIN + PART_COVER) - top_z
-# More than the top's thickness short, and the board stands up through the top there: no thin spot to mend.
-if top_short_by.max() > setting('SKIN', 3.0):
+top_short_by = part_top(PART_COVER) - top_z
+if top_short_by.max() > 0:
     worst = np.unravel_index(np.argmax(top_short_by), top_short_by.shape)
     worst_xy = np.array([fine_grid_x[worst], fine_grid_y[worst]])
     worst_key = min(KEYS, key=lambda key: np.linalg.norm(key['M'][:2, 3] - worst_xy))['id']
     sys.exit(
-        'the board under %s comes up through the case\'s top beside it, %.1f mm more than case.skin_min allows'
-        ' (settings that move it: %s)' % (worst_key, top_short_by.max(), part_movers([worst_key]))
+        'the board under %s comes %.2f mm closer to the case\'s top than case.skin_min and its clearance allow, at'
+        ' (%.1f, %.1f), where the top\'s height is set by a lip, the palm, the shelf or the bridge (settings that move'
+        ' it: %s)'
+        % (worst_key, top_short_by.max(), *worst_xy, part_movers([worst_key]))
     )
-if top_short_by.max() > 0:
-    top_shortfall = part_top(SKIN_MIN + PART_COVER + FINE_STEP) - top_z
-    lift_grid = smoothest_top_lift(top_shortfall)
-    top_z = top_z + lift_grid
-    lift_spline = RectBivariateSpline(fine_y, fine_x, lift_grid, kx=3, ky=3)
 
-    def top_lift(yx):
-        """The lift at plan points given as (y, x), smooth between the grid points."""
-        return lift_spline.ev(yx[:, 0], yx[:, 1])
-
-    print(
-        'the top is raised over the boards at %d points (%d short), by up to %.2f mm'
-        % ((lift_grid > 1e-6).sum(), (top_shortfall > 0).sum(), lift_grid.max())
-    )
 
 # ---------------------------------------------------------------- is there room for the display window?
 def off_shelf(column_x):
@@ -1366,7 +1424,7 @@ def window_fits(margin):
     columns = np.linspace(x - half - 2, x + half, int((2 * half + 2) / FINE_STEP) + 2)
     is_flat = all((off_shelf(column)[beside] < 0.1).all() for column in columns)
     board_edge = OUTER_ROUND + margin + WINDOW_HALF_W - 12.0 / 2 - setting('OLED_PC', 0.3)
-    return is_flat and board_edge >= setting('WALLT', 3.0)
+    return is_flat and board_edge >= OUTER_WALL_T
 
 
 if HAS_DISPLAY and not window_fits(WINDOW_TO_EDGE):

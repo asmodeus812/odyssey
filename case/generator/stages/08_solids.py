@@ -51,7 +51,7 @@ def top_height(xy):
 
     Near a lip, the solved top is corrected to the lip's exact height. Also, edgeband.py rounds
     every lip fully. Where a lip should keep only part of its round (stage 07), the rest is added
-    here in advance. Over the boards, the top is raised as stage 07 raised it on the grid.
+    here in advance.
     """
     z = top_spline.ev(xy[:, 1], xy[:, 0])
     lip_dist = shapely.distance(joined_opening.exterior, shapely.points(xy[:, 0], xy[:, 1]))
@@ -66,10 +66,12 @@ def top_height(xy):
         slope_share = rim_round_share[rim_tree.query(xy[on_slope])[1]]
         kept_share[on_slope] = np.minimum(kept_share[on_slope], slope_share)
         z[on_slope] = b_slope_top(xy[on_slope], z[on_slope])
-    z = z + roll(lip_dist, OPENING_ROUND) * (1 - kept_share) + c6_lip_ease(xy)
-    if top_lift is not None:
-        z = z + top_lift(xy[:, ::-1])
-    return z
+    return z + roll(lip_dist, lip_radius(xy), OPENING_ROUND) * (1 - kept_share) + c6_lip_ease(xy)
+
+
+def lip_radius(xy):
+    """The radius of the lip's round near some points (stage 07)."""
+    return rim_lip_radius[rim_tree.query(xy)[1]]
 
 
 # ---------------------------------------------------------------- mesh points
@@ -160,5 +162,6 @@ shell_verts, shell_faces = build_top(
     shell_grid(),
     FINE_STEP,
     EDGE_STEP,
+    lip_radius,
 )
 shell = solid_from_mesh(shell_verts, shell_faces)

@@ -7,7 +7,7 @@ settings that move them.
 
 Two kinds of pairs:
     pair      two solid parts, or a part and a level: their gap must be at least `need`
-    overlap   a part and a room that already has its clearance in it (the rooms of stage 11): they
+    overlap   a part and a room that already has its clearance in it (the rooms of stage 03): they
               may not overlap, apart from rounding errors
 
 Each pair prints one line,  fit: A / B: gap 1.23 mm (need 0.50) OK, and the last stage prints
@@ -132,8 +132,9 @@ def material_above(solid, positions, diameter, z, cylinder):
     return float(least)
 
 
-def skirt_space(key, low, high):
-    """The space of a pressed keycap's skirt: its footprint, from low to high above its plate."""
-    depth = 19 * key['u'] - 1
-    block = m3.Manifold.cube([18.0, depth, high - low]).translate([-9.0, -depth / 2, low])
+def skirt_space(key, cap, height):
+    """The space of a pressed keycap's skirt: the bottom of its cap (corners in the key's axes), this high."""
+    low = cap[:, 2].min()
+    bottom = cap[cap[:, 2] < low + 1e-9]
+    block = m3.Manifold.hull_points(np.r_[bottom, bottom + [0.0, 0.0, height]])
     return block.transform(key['M'][:3, :4])

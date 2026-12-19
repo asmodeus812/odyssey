@@ -41,8 +41,11 @@ import matplotlib.tri as mtri
 PCB_DIR = SETTINGS.get('PCBDIR', os.path.join(HERE, '..', '..', 'pcb'))
 BOARD_UNION = setting('BOARD_UNION', 1.0) > 0
 SKIN_MIN = setting('SKIN_MIN', 1.2)
-SKIN_BOARD_GAP = setting('SKIN_CLR', 0.5)
+SKIN_BOARD_GAP = setting('SKIN_CLR', 0.2)
 PIECE_GRID = 0.4  # the boards are divided among the keys in squares of this size
+# A key's pieces of the left and the right board are joined snapped to this grid (mm): edges they share to within
+# rounding become one, so no needle is left between them to cross itself when the piece is moved to its key's axes
+PIECE_PRECISION = 1e-6
 
 
 # ---------------------------------------------------------------- layouts
@@ -301,7 +304,7 @@ right_flat_pieces = without_s_necks(right_pieces_in_left_layout()) if BOARD_UNIO
 flat_pieces = {}
 for kid, piece in left_flat_pieces.items():
     right_piece = [right_flat_pieces[kid]] if kid in right_flat_pieces else []
-    flat_pieces[kid] = shapely.make_valid(unary_union([piece] + right_piece).buffer(0))
+    flat_pieces[kid] = shapely.make_valid(shapely.union_all([piece] + right_piece, grid_size=PIECE_PRECISION))
 
 
 # ---------------------------------------------------------------- solids in local coordinates
