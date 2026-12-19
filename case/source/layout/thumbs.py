@@ -19,6 +19,7 @@ thumb_spacing) apart where they come closest, in 3D, at any travel, as the keys 
    the cluster farther from c4r4, the least that leaves room. Then N moves too.
 """
 
+import functools
 import json
 import math
 import os
@@ -76,6 +77,12 @@ NO_PLACE = (
 U_TOO_CLOSE = (
     'The upper thumb key %s is too close to the key well: raise layout.upper_thumb_height or upper_thumb_tilt, or set a'
     ' larger thumb_distance or a smaller roll_c5.'
+)
+
+U_TOO_LOW = (
+    'layout.upper_thumb_height is %g, but there U2 and U3 come too close side by side (their caps less than'
+    ' thumb_spacing apart, or the parts below them less than %g mm): with this thumb_spacing and thumb_curve it must'
+    ' be at least %.1f.'
 )
 
 ROW = ('T3', 'T2', 'N')
@@ -237,20 +244,20 @@ def row_frames(t3, pitch):
     return {'T3': drop(t3), 'T2': drop(t2), 'N': drop(t2 @ step)}
 
 
-def u_frame(lower, behind):
-    """A U key behind its lower key, U_LIFT higher than the lower key's middle will be once levelled.
+def u_frame(lower, behind, lift):
+    """A U key behind its lower key, lift higher than the lower key's middle will be once levelled.
 
     Levelling turns the lower key about the back edge of its holder, HALF_ROW behind its middle, until it is level:
-    its middle ends at the height of that edge. So the U key is U_LIFT above that edge.
+    its middle ends at the height of that edge. So the U key is lift above that edge.
     """
-    up = (U_LIFT - (behind - HALF_ROW) * lower[2, 1]) / lower[2, 2]
+    up = (lift - (behind - HALF_ROW) * lower[2, 1]) / lower[2, 2]
     return lower @ shift(0, behind, up) @ turn_x(U_LEAN)
 
 
-def u_frames(row, u2_behind, u3_behind):
+def u_frames(row, u2_behind, u3_behind, lift):
     return {
-        'U2': u_frame(row['T2'], u2_behind),
-        'U3': u_frame(row['N'], u3_behind),
+        'U2': u_frame(row['T2'], u2_behind, lift),
+        'U3': u_frame(row['N'], u3_behind, lift),
     }
 
 
@@ -302,26 +309,47 @@ def solve_u_keys(row):
     (level): levelling puts U3 straight behind N again, which moves it, so a limit checked before it would not hold.
     """
 
-    def u_slack(key, others, *places):
-        """How much room a U key has to these keys, levelled; also all the solids."""
-        solids = thumb_solids(level({**row, **u_frames(row, *places)}))
-        u = solids[key]
-        values = [thumb_slack(u, solids[other]) for other in others]
+    def u_solids(u2_behind, u3_behind, lift):
+        """The thumb keys' solids, levelled, with the U keys this far behind and this high."""
+        return thumb_solids(level({**row, **u_frames(row, u2_behind, u3_behind, lift)}))
+
+    def row_slack(u, solids):
+        """How much room a U key has to the lower row: its keys, and the walls between them."""
+        values = [thumb_slack(u, solids[t]) for t in ROW]
         values += [wall_between(u, solids[t]) - MIN_WALL for t in ROW]
-        return min(values), solids
+        return min(values)
 
-    def u2_slack(behind):
-        return u_slack('U2', ROW, behind, 60.0)[0]
+    def u2_slack(behind, lift):
+        solids = u_solids(behind, 60.0, lift)
+        return row_slack(solids['U2'], solids)
 
-    def u3_slack(behind):
-        return u_slack('U3', [*ROW, 'U2'], u2_behind, behind)[0]
+    @functools.cache
+    def u3_slacks(u2_behind, behind, lift):
+        """How much room U3 has to the lower row, and to U2."""
+        solids = u_solids(u2_behind, behind, lift)
+        return row_slack(solids['U3'], solids), thumb_slack(solids['U3'], solids['U2'])
+
+    def u_places(lift):
+        """How far U2 and U3 are behind the lower keys at this height, as near as the lower row lets them."""
+        u2_behind = first_feasible(lambda behind: u2_slack(behind, lift), MIN_BEHIND, 40.0)
+        return u2_behind, first_feasible(lambda behind: u3_slacks(u2_behind, behind, lift)[0], MIN_BEHIND, 40.0)
+
+    def least_lift(places):
+        """The least height at which U2 and U3 are far enough apart, at these places."""
+        return math.ceil(bisect(lambda lift: u3_slacks(*places, lift)[1], U_LIFT, U_LIFT + 20.0) * 10) / 10
 
     # The keys of the well are beside a U key, not in front of it: moving it back does not take it
     # away from them, it only slides it along them. So it stays where its own row puts it, and stops
     # the build if a well key is too close there.
-    u2_behind = first_feasible(u2_slack, MIN_BEHIND, 40.0)
-    u3_behind = first_feasible(u3_slack, MIN_BEHIND, 40.0)
-    solids = u_slack('U3', [], u2_behind, u3_behind)[1]
+    # U2 and U3 are side by side, on keys of the row that roll apart: the lower they are, the nearer. Farther back
+    # U3 only comes nearer to U2, until it is wholly behind it, which is no place for it. The places move a little
+    # with the height: the least height is found again at the places of the first one found.
+    u2_behind, u3_free = u_places(U_LIFT)
+    if u3_slacks(u2_behind, u3_free, U_LIFT)[1] < 0:
+        least = least_lift(u_places(least_lift((u2_behind, u3_free))))
+        sys.exit(U_TOO_LOW % (U_LIFT, MIN_SOCKET_GAP, least))
+    u3_behind = first_feasible(lambda behind: min(u3_slacks(u2_behind, behind, U_LIFT)), MIN_BEHIND, 40.0)
+    solids = u_solids(u2_behind, u3_behind, U_LIFT)
     for key in ('U2', 'U3'):
         if well_slack(solids[key]) < 0:
             sys.exit(U_TOO_CLOSE % key)
@@ -331,7 +359,7 @@ def solve_u_keys(row):
 def solve(distance):
     """The thumb keys, not levelled yet, with T3 this far from c4r4."""
     row = anchored_row(staggered_t3(distance))
-    frames = {**row, **u_frames(row, *solve_u_keys(row))}
+    frames = {**row, **u_frames(row, *solve_u_keys(row), U_LIFT)}
     return {key: frame.round(9) for key, frame in frames.items()}
 
 

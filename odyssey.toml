@@ -159,5 +159,6 @@ thumb_spacing = 0.3       # mm   least gap between the caps of neighbouring thum
                           #      away from the key well only where T3 would come too close)
 thumb_curve = 5.0         # deg  how much more each of them slopes down to the inner side than the one before
 upper_thumb_tilt = 4.0    # deg  how much the two upper thumb keys tilt towards you
-upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front of them
+upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front of them: 0 to 4. The least that
+                          #      builds depends on thumb_spacing and thumb_curve: 2.7 at the defaults, the layout says it
 thumb_distance = 0.0      # mm   how much further the thumb keys sit from the key well. 0 is as close as they fit
