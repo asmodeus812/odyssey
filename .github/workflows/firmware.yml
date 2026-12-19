@@ -52,6 +52,13 @@ jobs:
           west init -l config || true
           west update --fetch-opt=--filter=tree:0
           west zephyr-export
+      - name: ZMK patches
+        shell: bash
+        run: |
+          # config/patches/zmk/*.patch: ZMK fixes that the pinned commit lacks (once: the cache keeps them)
+          for patch in config/patches/zmk/*.patch; do
+            git -C zmk apply --reverse --check "$PWD/$patch" 2>/dev/null || git -C zmk apply "$PWD/$patch"
+          done
       - name: West build (${{ matrix.artifact-name }})
         shell: bash
         run: |

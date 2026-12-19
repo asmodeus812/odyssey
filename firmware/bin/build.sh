@@ -46,6 +46,13 @@ build() {
     cp "${dir}/zephyr/zmk.uf2" "${BIN}/${PREFIX}-${name}.uf2"
 }
 
+# ZMK fixes that the pinned commit lacks: config/patches/zmk/*.patch, applied to this container's copy of ZMK
+shopt -s nullglob
+for patch in config/patches/zmk/*.patch; do
+    git -C zmk apply "${PWD}/${patch}"
+done
+shopt -u nullglob
+
 for target in ${TARGETS}; do
     case "${target}" in
         left) build left "odyssey_left" "${LEFT[@]}" ;;
