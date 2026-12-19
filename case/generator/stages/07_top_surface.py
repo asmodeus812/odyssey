@@ -553,18 +553,74 @@ def release(which, weight):
     held[which] = False
 
 
+# The case has THUMB_FALL in front of the thumbs: the closest distance from their opening to where the palm rest may be
+# cut off (stage 04's nearest_seam_y; the cut is straight across, and stage 15 moves it only further forward). Never
+# less than the band the palm leaves them (THUMB_BAND + PALM_RAMP): a nearer cut then crosses the fall's end.
+THUMB_FALL = max(thumb_opening.bounds[1] - nearest_seam_y, THUMB_BAND + PALM_RAMP)
+
+
+def palm_hold_share(points, on):
+    """How firmly the palm is held at plan points (those of them on the held palm; the rest 0): fully, a PALM_RAMP
+    in from its edges toward the well, the thumbs and the outline, and less and less toward those edges."""
+    from_well = shapely.distance(palm_well_band, points)
+    from_thumbs = shapely.distance(thumb_opening, points) - THUMB_BAND
+    from_outline = np.full(len(points), 9e9)
+    from_outline[on] = shapely.distance(case_outline.exterior, points[on]) - OUTLINE_BAND
+    u = np.clip(np.minimum(np.minimum(from_well, from_thumbs), from_outline) / PALM_RAMP, 0, 1)
+    return np.where(on, u * u * (3 - 2 * u), 0)
+
+
 def soften_palm_edge():
     """The palm's edges toward the well, the thumbs and the outline."""
-    from_well = shapely.distance(palm_well_band, node_points)
-    from_thumbs = shapely.distance(thumb_opening, node_points) - THUMB_BAND
-    from_outline = np.full(len(nodes), 9e9)
-    from_outline[on_palm] = (
-        shapely.distance(case_outline.exterior, node_points[on_palm]) - OUTLINE_BAND
-    )
-    ramp = np.minimum(np.minimum(from_well, from_thumbs) / PALM_RAMP, from_outline / PALM_RAMP)
-    released = on_palm & (nodes[:, 1] < CREST_Y) & (ramp < 1)
-    u = np.where(released, np.clip(ramp, 0, 1), 0)
-    release(released, (FULL_PULL * u * u * (3 - 2 * u))[released])
+    share = palm_hold_share(node_points, on_palm)
+    released = on_palm & (nodes[:, 1] < CREST_Y) & (share < 1)
+    release(released, FULL_PULL * share[released])
+
+
+# In front of the thumbs the top falls from their lip to the palm within THUMB_FALL, all the room the case has there:
+# the same width all along the lip, so the fall has ended, on the palm, wherever the cut is. It is one curve along the
+# way out from the lip, on top of the palm: the palm plus a lift that starts at the lip's height above the palm and dies
+# away as (1 - q)^3 (1 + a q), q the share of THUMB_FALL. So the fall meets the palm with the palm's own height, slope and bend (no crease where
+# they meet), never comes below it, and the palm beyond stays as it is. a sets how level the top leaves the lip: 3 level
+# (the crest then stands a little out, and the fall is steeper), 0 falling at once (the crest is the lip's edge, and the
+# edge is sharp). THUMB_LIP_LEVEL is a / 3. The lip's round (below) then rounds the edge. The top is pulled to this
+# fall as firmly as the palm is held where the fall ends, so that at the ends of the lip it passes into the free top.
+THUMB_LIP_LEVEL = setting('PFALLA', 2 / 3)
+
+
+def thumb_fall():
+    """The top in front of the thumbs: pulled to the fall from their lip to the palm."""
+    a = 3 * THUMB_LIP_LEVEL
+    out = shapely.distance(thumb_opening, node_points)
+    near = on_top & ~in_opening & ~on_shelf & ~on_bevel & (out < THUMB_FALL)
+    facing = np.zeros(len(rim_points), bool)
+    for run in palm_lip_runs(on_thumb_edge):
+        facing[run] = True
+    lip_index = rim_tree.query(nodes[near])[1]
+    which = np.flatnonzero(near)[facing[lip_index]]
+    lip_index = lip_index[facing[lip_index]]
+    # the way out from the lip: from the nearest point of the opening's edge
+    foot = shapely.get_coordinates(shapely.shortest_line(thumb_opening.exterior, node_points[which]))[0::2]
+    way = (nodes[which] - foot) / np.maximum(out[which], 1e-9)[:, None]
+    end = foot + THUMB_FALL * way
+    end_points = shapely.points(end[:, 0], end[:, 1])
+    share = palm_hold_share(end_points, shapely.contains_xy(palm_region, end[:, 0], end[:, 1]))
+    # Beside the thumbs' outer end the fall runs toward the outline and ends in its band, where the palm is not held.
+    # There it is held as the palm is beside the outline: fully OUTLINE_BAND + PALM_RAMP in, fading out toward it. Left
+    # free, the top there stayed up at the lip's height while the palm's corner in front of it was held down: a hole
+    # that grew with the lip.
+    toward_outline = shapely.distance(case_outline.exterior, end_points) < OUTLINE_BAND
+    u = np.clip((shapely.distance(case_outline.exterior, node_points[which]) - OUTLINE_BAND) / PALM_RAMP, 0, 1)
+    share = np.where(toward_outline, np.maximum(share, smoothstep(u)), share)
+    lip = rim_z[lip_index] - palm_height(rim_points[lip_index, 0], rim_points[lip_index, 1])
+    q = out[which] / THUMB_FALL
+    fall_z = palm_height(nodes[which, 0], nodes[which, 1]) + lip * (1 - q) ** 3 * (1 + a * q)
+    # Where the palm there is held less, the palm's softened edge (or the free top) keeps the rest of its say. Within
+    # the fall the palm is the fall, so its softened edge pulls to the fall too, not to the bare palm below it.
+    edge_pull = np.where(held[which], 0.0, pull[which])
+    pull[which] = (1 - share) * edge_pull + share * FULL_PULL
+    pull_z[which] = fall_z
+    held[which] = False
 
 
 # At the shelf's front edge the pull must grow even more slowly. The surface follows even a weak
@@ -608,6 +664,7 @@ def soften_bevel_ends():
 
 
 soften_palm_edge()
+thumb_fall()
 soften_shelf_edge()
 soften_bevel_ends()
 

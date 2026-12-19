@@ -9,7 +9,7 @@ the keys. Stage 17 makes it, along with what is around it:
 
 Coordinates on the seam: u along the cut, to the inner side; s across it, toward the case; z up.
 
-Takes:    the outline and the opening.
+Takes:    the outline and the opening; the cut's nearest place (nearest_seam_y, stage 04).
 Provides: SPL_*                         dimensions of the joint
           seam_origin, seam_along, seam_across
                                         a point on the cut line; the directions of u and s
@@ -21,7 +21,6 @@ Provides: SPL_*                         dimensions of the joint
 """
 
 split_start_time = time.time()
-SEAM_OFFSET = setting('SPL_OFF', 7.0)  # the cut lies this far in front of the openings
 SEAM_CHAMFER = setting('SPL_CH', 0.8)  # chamfer along the seam's top edge
 SEAM_CASE_T = setting('SPL_TC', 5.0)  # thickness of the solid material in the case,
 SEAM_PALM_T = setting('SPL_TP', 5.0)  # and in the palm rest
@@ -71,8 +70,9 @@ def has_ears(y, clear):
 
 
 def seam_y():
-    """y of the cut: SEAM_OFFSET in front of the openings, or further if an ear beside the seam needs it."""
-    y = joined_opening.bounds[1] - SEAM_OFFSET
+    """y of the cut: nearest_seam_y (SPLIT_OFFSET in front of the openings), or further if an ear beside the seam
+    needs it."""
+    y = nearest_seam_y
     ring = [ear_ring.interpolate(t) for t in np.arange(0, ear_ring.length, 0.5)]
     clear = [p for p in ring if not any(post_plan(p).intersects(q) for q in OBSTACLES.values())]
     # the cut as near to y as leaves an ear its distance from a clear place at each end
@@ -84,10 +84,10 @@ def seam_y():
 
 seam_origin = np.array([0.0, seam_y()])
 SEAM_OFFSET = round(joined_opening.bounds[1] - seam_origin[1], 6)
-if SEAM_OFFSET > setting('SPL_OFF', 7.0) + 1e-6:
+if SEAM_OFFSET > SPLIT_OFFSET + 1e-6:
     print(
         'case.split_offset %g leaves no room for the cover screws beside the seam: the seam moved to %.2f'
-        % (setting('SPL_OFF', 7.0), SEAM_OFFSET)
+        % (SPLIT_OFFSET, SEAM_OFFSET)
     )
 
 

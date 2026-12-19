@@ -25,8 +25,9 @@ rim_back = 5.0            # mm   height of the back lip (number row) above the p
 rim_thumb = 4.5           # mm   how high the lip around the thumb keys stands above their plates, all around them: 0 to
                           #      6.0 (more makes a groove behind it, toward the shelf). It stands beside their keycaps,
                           #      key_clearance outside each cap's outline, so a pressed cap never comes down on it. Where
-                          #      the case around them is higher, that sets it. The palm rest stays as it is: the top
-                          #      between it and the lip takes up the change
+                          #      the case around them is higher, that sets it. In front of the thumbs the top rolls
+                          #      over from the lip and falls to the palm rest in one smooth curve, all within the case
+                          #      (split_offset), meeting it without a crease. The palm rest stays as it is
 
 # -- outline
 back_margin = 9.0         # mm   case strip behind the middle of the number-row keycaps, where it is thinnest: 7 to 30.
@@ -54,7 +55,8 @@ palm_inner_slope = 8.0    # deg  how steeply the front half of the palm falls fr
 palm_front_height = 28.7  # mm   palm height at the front edge, under the apex: 20 to 40
 palm_front_pinky_height = 20.4  # mm   palm height at the front-pinky corner: 12 to 40
 split_offset = 7.0        # mm   distance from the key openings forward to the seam between case and palm rest, at least:
-                          #      0 to 20
+                          #      0 to 20. The top in front of the thumb keys falls from their lip to the palm rest
+                          #      within this distance (at least 6 mm)
 split_chamfer = 0.8       # mm   45 deg chamfer on both visible edges of the seam: 0 to 2
 nut_width = 5.7           # mm   width of the pockets for the palm rest's M3 nuts (nut 5.5 + gap 0.2): 5.5 to 5.95
 
