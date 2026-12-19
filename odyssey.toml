@@ -37,7 +37,8 @@ pinky_margin = 11.0       # mm   case strip beside the pinky column: 3 to 30
 thumb_margin = 10.0       # mm   case strip outside the thumb cluster: 8 to 13
 corner_radius = 20.0      # mm   radius of the back corners of the outline. Above about 25, the back moves out to make room for
                           #      the controller. 1 to 38. The back pinky corner is made smaller where it would leave less
-                          #      than 2.5 mm of case beside the pinky keys
+                          #      than 2.5 mm of case beside the pinky keys, or less than wall_thickness + 0.5 mm beside
+                          #      their boards
 palm_corner_radius = 25.0 # mm   radius of the front-pinky palm corner (the front-inner corner is 1.25 x this): 1 to 40
 top_edge_round = 2.5      # mm   round on the outer top edge: 0 to 6
 opening_edge_round = 1.5  # mm   round on the edges of the key openings: 0.5 to 2.5. Along the thumb keys its radius

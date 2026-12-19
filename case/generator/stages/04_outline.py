@@ -467,17 +467,50 @@ def keeps_well_wall(outline):
     )
 
 
-# Keys turned on their columns reach behind the middles of their caps, which back_margin is measured from, and the
-# back pinky corner is rounded across the corner of the pinky column's opening: either can leave less than least_wall
-# of case beside the keys. Then the pinky line is raised (which shortens it) or the back pinky corner made smaller,
-# whichever is needed: the least lift that any corner allows, and the largest corner, up to corner_radius, at that lift.
+# The boards, seen from above: the outer wall and their clearance are kept off them, as on the inner side
+# (board_side_x). Keys turned on their columns reach past their openings, so the openings alone don't keep it.
+BOARD_WALL = FLEX_CLEARANCE + OUTER_WALL_T
+board_plan = unary_union(
+    [
+        Polygon(ring)
+        for ring in m3.Manifold.batch_boolean(
+            [board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF) for kid in flat_pieces]
+            + [s_neck_solid(joint) for joint in S_NECKS],
+            m3.OpType.Add,
+        )
+        .project()
+        .to_polygons()
+    ]
+)
+
+
+def keeps_boards(outline):
+    return (
+        outline is not None
+        and outline.contains(board_plan)
+        and outline.exterior.distance(board_plan) >= BOARD_WALL
+    )
+
+
+def keeps_sides(outline):
+    """Does the outline keep least_wall of case beside the openings, and the outer wall and its clearance off the
+    boards?
+    """
+    return keeps_well_wall(outline) and keeps_boards(outline)
+
+
+# Keys turned on their columns reach behind the middles of their caps, which back_margin is measured from, and the back
+# pinky corner is rounded across the corner of the pinky column's opening and its board: either can leave less than
+# least_wall of case beside the keys, or the outer wall and its clearance on the boards. Then the pinky line is raised
+# (which shortens it) or the back pinky corner made smaller, whichever is needed: the least lift that any corner allows,
+# and the largest corner, up to corner_radius, at that lift.
 def least_lift(radius):
-    """The least lift of the pinky line that keeps the strip behind the keys and the wall beside them with this back
-    pinky corner, or None.
+    """The least lift of the pinky line that keeps the strip behind the keys, the wall beside them and the room for
+    the boards with this back pinky corner, or None.
     """
     start = back_lift(radius)
     return smallest_passing(
-        lambda raised: keeps_well_wall(hexagon_outline(raised, radius, strict=False)),
+        lambda raised: keeps_sides(hexagon_outline(raised, radius, strict=False)),
         start=start,
         step=0.25,
         limit=start + 20,
@@ -487,16 +520,19 @@ def least_lift(radius):
 
 
 def keeps_both(lift, radius):
-    """Do the strip behind the keys and the wall beside them hold with this lift and back pinky corner?"""
+    """Do the strip behind the keys, the wall beside them and the room for the boards hold with this lift and back
+    pinky corner?
+    """
     outline = hexagon_outline(lift, radius, strict=False)
-    return outline is not None and keeps_strips(outline) and keeps_well_wall(outline)
+    return outline is not None and keeps_strips(outline) and keeps_sides(outline)
 
 
 lift = least_lift(1.0)  # a larger corner needs at least as much
 if lift is None:
     sys.exit(
-        'back_margin = %g, pinky_margin = %g and corner_radius = %g leave less than %.1f mm of case beside the keys'
-        % (MIN_BACK_STRIP, PINKY_MARGIN, BACK_CORNER_R, least_wall)
+        'back_margin = %g, pinky_margin = %g and corner_radius = %g leave less than %.1f mm of case beside the keys,'
+        ' or less than wall_thickness + %g mm beside their boards'
+        % (MIN_BACK_STRIP, PINKY_MARGIN, BACK_CORNER_R, least_wall, FLEX_CLEARANCE)
     )
 pinky_corner_r = BACK_CORNER_R
 if not keeps_both(lift, pinky_corner_r):
@@ -508,16 +544,24 @@ if not keeps_both(lift, pinky_corner_r):
         else:
             high = middle
     pinky_corner_r = low
-    print(
-        'corner_radius = %g leaves less than %.1f mm of case beside the keys with back_margin = %g and pinky_margin'
-        ' = %g: the back pinky corner is made %.1f instead'
-        % (BACK_CORNER_R, least_wall, MIN_BACK_STRIP, PINKY_MARGIN, pinky_corner_r)
-    )
+    if keeps_well_wall(hexagon_outline(lift, BACK_CORNER_R, strict=False)):
+        print(
+            'corner_radius = %g leaves less than wall_thickness + %g mm beside the pinky keys\' boards with back_margin'
+            ' = %g and pinky_margin = %g: the back pinky corner is made %.1f instead'
+            % (BACK_CORNER_R, FLEX_CLEARANCE, MIN_BACK_STRIP, PINKY_MARGIN, pinky_corner_r)
+        )
+    else:
+        print(
+            'corner_radius = %g leaves less than %.1f mm of case beside the keys with back_margin = %g and'
+            ' pinky_margin = %g: the back pinky corner is made %.1f instead'
+            % (BACK_CORNER_R, least_wall, MIN_BACK_STRIP, PINKY_MARGIN, pinky_corner_r)
+        )
 strip_lift = back_lift(pinky_corner_r)
-if not keeps_well_wall(hexagon_outline(strip_lift, pinky_corner_r, strict=False)):
+if not keeps_sides(hexagon_outline(strip_lift, pinky_corner_r, strict=False)):
     print(
-        'back_margin = %g leaves less than %.1f mm of case behind the keys: the back on the pinky side is moved'
-        ' out %.1f mm more' % (MIN_BACK_STRIP, least_wall, lift - strip_lift)
+        'back_margin = %g leaves less than %.1f mm of case behind the keys, or less than wall_thickness + %g mm'
+        ' behind their boards: the back on the pinky side is moved out %.2f mm more'
+        % (MIN_BACK_STRIP, least_wall, FLEX_CLEARANCE, lift - strip_lift)
     )
 
 # ---------------------------------------------------------------- the outline
@@ -534,6 +578,12 @@ back_pinky_y = outline_corners[0][1]
 controller_margin = case_outline.exterior.distance(controller_box)
 if not (case_outline.contains(controller_box) and controller_margin >= CONTROLLER_MARGIN - 1e-6):
     sys.exit('back_margin = %g leaves no room for the controller' % MIN_BACK_STRIP)
+if not keeps_boards(case_outline):
+    sys.exit(
+        'only %.1f mm is left between the outline and the boards, and the outer wall and its clearance need %.1f: a'
+        ' larger pinky_margin, thumb_margin or back_margin, or a smaller corner_radius, palm_corner_radius or'
+        ' wall_thickness, makes room' % (case_outline.exterior.distance(board_plan), BOARD_WALL)
+    )
 opening_margin = case_outline.exterior.distance(joined_opening)
 if not (case_outline.contains(joined_opening) and opening_margin >= least_wall - 1e-6):
     y = shapely.ops.nearest_points(case_outline.exterior, joined_opening)[0].y
