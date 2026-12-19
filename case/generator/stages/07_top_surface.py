@@ -1260,6 +1260,15 @@ def find_c6r2_lip_y():
     beside = (np.abs(rim_points[:, 0] - c6r2_front_left[0] - 2.5) < 0.8) & (
         np.abs(from_corner[:, 1]) < 2.5
     )
+    if not beside.any():
+        nearest = np.min(np.linalg.norm(from_corner[:, :2], axis=1))
+        # Between this edge and the thumb keys' opening the top is a strip that ends in a round beside B. When the
+        # strip is narrow, its round end reaches past the place where this edge is looked for.
+        sys.exit(
+            "the opening's edge in front of c6r2 is not found beside its corner: the top between it and the thumb "
+            "keys' opening is narrow there and ends in a round %.1f mm from the corner. Set a larger "
+            'layout.well_column_gap or a smaller layout.thumb_key_size' % nearest
+        )
     return np.median(rim_points[beside, 1])
 
 
