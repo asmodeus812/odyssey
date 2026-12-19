@@ -49,11 +49,12 @@ def prism(region, z0, z1):
 def top_height(xy):
     """The top's height at some points, before its edges are rounded.
 
-    Near a lip, the solved top is corrected to the lip's exact height. Also, edgeband.py rounds
+    In front of the cut it is the palm rest's own (stage 07's palm_owned). Near a lip, the solved
+    top is corrected to the lip's exact height. Also, edgeband.py rounds
     every lip fully. Where a lip should keep only part of its round (stage 07), the rest is added
     here in advance.
     """
-    z = top_spline.ev(xy[:, 1], xy[:, 0])
+    z = palm_owned(xy, top_spline.ev(xy[:, 1], xy[:, 0]))
     lip_dist = shapely.distance(joined_opening.exterior, shapely.points(xy[:, 0], xy[:, 1]))
     near_lip = lip_dist < OPENING_ROUND
     if near_lip.any():

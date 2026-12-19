@@ -11,6 +11,7 @@ Takes:    the outline, the heights along it and the radii of the rounds (04); th
           (06); the height rules shelf, palm_height and plate_z; the lip segments; the boards' parts
           (all_part_samples, 03).
 Provides: top_spline                         the top before its edges are rounded: top_spline.ev(y, x)
+          palm_owned(xy, z)                  the top with the palm rest's own height in front of the cut
           fine_x, fine_y, FINE_STEP          the fine grid: its axes and spacing
           EDGE_STEP                          spacing of the mesh points along the case's edges
           fine_grid_x, fine_grid_y, fine_xy  its x and y as meshes; its points
@@ -559,13 +560,15 @@ def release(which, weight):
 THUMB_FALL = max(thumb_opening.bounds[1] - nearest_seam_y, THUMB_BAND + PALM_RAMP)
 
 
-def palm_hold_share(points, on):
+def palm_hold_share(points, on, outline_from=None):
     """How firmly the palm is held at plan points (those of them on the held palm; the rest 0): fully, a PALM_RAMP
-    in from its edges toward the well, the thumbs and the outline, and less and less toward those edges."""
+    in from its edges toward the well, the thumbs and the outline, and less and less toward those edges. The fade
+    toward the outline goes by the distance of outline_from (default: the points) from it."""
+    outline_from = points if outline_from is None else outline_from
     from_well = shapely.distance(palm_well_band, points)
     from_thumbs = shapely.distance(thumb_opening, points) - THUMB_BAND
     from_outline = np.full(len(points), 9e9)
-    from_outline[on] = shapely.distance(case_outline.exterior, points[on]) - OUTLINE_BAND
+    from_outline[on] = shapely.distance(case_outline.exterior, outline_from[on]) - OUTLINE_BAND
     u = np.clip(np.minimum(np.minimum(from_well, from_thumbs), from_outline) / PALM_RAMP, 0, 1)
     return np.where(on, u * u * (3 - 2 * u), 0)
 
@@ -579,13 +582,16 @@ def soften_palm_edge():
 
 # In front of the thumbs the top falls from their lip to the palm within THUMB_FALL, all the room the case has there:
 # the same width all along the lip, so the fall has ended, on the palm, wherever the cut is. It is one curve along the
-# way out from the lip, on top of the palm: the palm plus a lift that starts at the lip's height above the palm and dies
-# away as (1 - q)^3 (1 + a q), q the share of THUMB_FALL. So the fall meets the palm with the palm's own height, slope and bend (no crease where
-# they meet), never comes below it, and the palm beyond stays as it is. a sets how level the top leaves the lip: 3 level
-# (the crest then stands a little out, and the fall is steeper), 0 falling at once (the crest is the lip's edge, and the
-# edge is sharp). THUMB_LIP_LEVEL is a / 3. The lip's round (below) then rounds the edge. The top is pulled to this
-# fall as firmly as the palm is held where the fall ends, so that at the ends of the lip it passes into the free top.
+# way out from the lip, on top of the palm: the palm plus a lift that starts at the lip's height above the palm and
+# dies away as (1 - q)^3 (1 + a q + (3 a - 3) q^2), q the share of THUMB_FALL. So the fall meets the palm with the
+# palm's own height, slope and bend (no crease where they meet), never comes below it, and the palm beyond stays as it
+# is. a sets how level the top leaves the lip: 3 level (the fall then spreads evenly over THUMB_FALL, steepest
+# halfway), 1 the steepest start (below 1 the fall would dip under the palm). The q^2 term takes the bend out where
+# the fall leaves the lip, so that the crest is no sharper than the lip's round makes it. THUMB_LIP_LEVEL is a / 3.
+# The lip's round (below) then rounds the edge. The top is pulled to this fall as firmly as the palm is held where the
+# fall ends, so that at the ends of the lip it passes into the free top.
 THUMB_LIP_LEVEL = setting('PFALLA', 2 / 3)
+PALM_LINE_STEP = 0.25  # the palm's slope at the palm line, over this step
 
 
 def thumb_fall():
@@ -596,25 +602,46 @@ def thumb_fall():
     facing = np.zeros(len(rim_points), bool)
     for run in palm_lip_runs(on_thumb_edge):
         facing[run] = True
-    lip_index = rim_tree.query(nodes[near])[1]
-    which = np.flatnonzero(near)[facing[lip_index]]
-    lip_index = lip_index[facing[lip_index]]
+    which = np.flatnonzero(near)
+    lip_index = rim_tree.query(nodes[which])[1]
+    on_lip = on_thumb_edge[lip_index]
+    which, lip_index = which[on_lip], lip_index[on_lip]
     # the way out from the lip: from the nearest point of the opening's edge
     foot = shapely.get_coordinates(shapely.shortest_line(thumb_opening.exterior, node_points[which]))[0::2]
     way = (nodes[which] - foot) / np.maximum(out[which], 1e-9)[:, None]
     end = foot + THUMB_FALL * way
+    # The fall is the top wherever its way out from the lip faces the palm, or ends on the held palm: around the
+    # thumbs' outer corner too, where the lip turns away from the palm but the way out still lands on it. Left to the
+    # palm there, the palm's hold came up to THUMB_BAND, inside the fall's room: a hole beside the corner, the lip
+    # going down into it and up again along the flank.
+    lands = facing[lip_index] | shapely.contains_xy(palm_region, end[:, 0], end[:, 1])
+    which, lip_index, foot, way, end = which[lands], lip_index[lands], foot[lands], way[lands], end[lands]
     end_points = shapely.points(end[:, 0], end[:, 1])
-    share = palm_hold_share(end_points, shapely.contains_xy(palm_region, end[:, 0], end[:, 1]))
-    # Beside the thumbs' outer end the fall runs toward the outline and ends in its band, where the palm is not held.
+    # Beside the thumbs' outer ends the fall runs toward the outline and ends in its band, where the palm is not held.
     # There it is held as the palm is beside the outline: fully OUTLINE_BAND + PALM_RAMP in, fading out toward it. Left
     # free, the top there stayed up at the lip's height while the palm's corner in front of it was held down: a hole
-    # that grew with the lip.
+    # that grew with the lip. That fade goes by the point's own distance from the outline, wherever the fall ends: by
+    # the end's, the pull faded out where the ends near the outline's band and came back in full past it, a crease
+    # fanning out from the opening's corner beside N.
     toward_outline = shapely.distance(case_outline.exterior, end_points) < OUTLINE_BAND
-    u = np.clip((shapely.distance(case_outline.exterior, node_points[which]) - OUTLINE_BAND) / PALM_RAMP, 0, 1)
-    share = np.where(toward_outline, np.maximum(share, smoothstep(u)), share)
-    lip = rim_z[lip_index] - palm_height(rim_points[lip_index, 0], rim_points[lip_index, 1])
+    ends_held = shapely.contains_xy(palm_region, end[:, 0], end[:, 1]) | toward_outline
+    share = palm_hold_share(end_points, ends_held, node_points[which])
+    # The fall is swept from the rim to the palm line (THUMB_FALL out), on its own base: the palm's height and slope at
+    # the palm line, carried back to the lip along the way out. So it meets the palm as the palm is there (the palm's
+    # bend there is slight, under 0.005 / mm), and doesn't take on the palm's own edge in front of the thumbs (its
+    # raise to the rim, thumb_rim_excess), which bends where the palm's thumb plate passes from key to key.
+    step = PALM_LINE_STEP
+    ahead, behind = (palm_height(*(end + k * step * way).T) for k in (1, -1))
+    slope = (ahead - behind) / (2 * step)
+    base = palm_height(*end.T) + slope * (out[which] - THUMB_FALL)
+    # The lip's height at the foot, along the rim between its points: the nearest point's height steps along a rim
+    # that slopes, steps the pull holds the top to, a ripple along the crest with the grid's period.
+    at = shapely.line_locate_point(joined_opening.exterior, shapely.points(foot[:, 0], foot[:, 1]))
+    rim_length = joined_opening.exterior.length
+    lip_z = np.interp(at, np.r_[np.arange(len(rim_points)) * rim_step, rim_length], np.r_[rim_z, rim_z[0]])
+    lip = lip_z - (palm_height(*end.T) - slope * THUMB_FALL)
     q = out[which] / THUMB_FALL
-    fall_z = palm_height(nodes[which, 0], nodes[which, 1]) + lip * (1 - q) ** 3 * (1 + a * q)
+    fall_z = base + lip * (1 - q) ** 3 * (1 + a * q + (3 * a - 3) * q**2)
     # Where the palm there is held less, the palm's softened edge (or the free top) keeps the rest of its say. Within
     # the fall the palm is the fall, so its softened edge pulls to the fall too, not to the bare palm below it.
     edge_pull = np.where(held[which], 0.0, pull[which])
@@ -682,30 +709,63 @@ def find_lip_share():
 rim_lip_share = find_lip_share()
 
 # ---------------------------------------------------------------- the lip's round
-# Each lip's round is OPENING_ROUND deep. Along the main well's lips it is a quarter circle of that radius. The thumbs'
-# lip is the one the thumb crosses, onto the palm in front of it and the flank outside it: its round is the wider
-# THUMB_LIP_ROUND, as deep, so that the edge under the thumb is soft. It meets the opening's wall a little steeper than
-# upright. Between the main well's lips and the thumbs' lip, the round passes from one to the other along the rim as the
-# rim's heights do (stage 06's thumb_share). What passes is the round's bend (1 / radius): the depth it takes off beside
-# the edge follows the bend about evenly. A round reaches no farther than the free top beside the rim, to the nearest
-# held surface or the outline, so that the palm and the shelf don't move.
-THUMB_LIP_ROUND = setting('RLT', 4.0)
+# Each lip's round is OPENING_ROUND deep. Along the main well's lips it is a quarter circle of that radius. The
+# thumbs' lip is the one the thumb crosses, onto the palm in front of it and the flank outside it: its round is the
+# wider THUMB_LIP_ROUND (by default as wide as the free top lets it: in front of the thumbs it reaches across the fall
+# to the palm line), as deep, so that the edge under the thumb is soft and the fall gentle. It meets the opening's
+# wall a little steeper than upright. Between the main well's lips and the thumbs' lip, the round passes from one to
+# the other along the rim as the rim's heights do (stage 06's thumb_share). What passes is the round's bend (1 /
+# radius): the depth it takes off beside the edge follows the bend about evenly. A round reaches no farther than the
+# free top beside the rim, to the nearest held surface or the outline, so that the palm and the shelf don't move. In
+# front of the thumbs the top is the fall's out to THUMB_FALL (thumb_fall: the palm there is pulled to the fall, not
+# held), so there the round reaches across it.
+THUMB_LIP_ROUND = setting('RLT', 100.0)
+FALL_REACH_RAMP = setting('FRRAMP', 24.0)
+FALL_REACH_RAMP_T3 = setting('FRRAMPT3', 36.0)
 
 
 def find_free_reach():
     """How far the free top beside each rim point reaches: no farther than the nearest held surface or the outline,
     smoothed along the rim without ever reaching farther."""
     points = shapely.points(rim_points)
-    reach = np.minimum.reduce(
-        [
-            shapely.distance(palm_region, points),
-            shapely.distance(shelf_region, points),
-            shapely.distance(case_outline.exterior, points),
-            np.full(len(rim_points), MAX_WELL_BAND),
-        ]
-    )
     window = int(CREST_SMOOTHING / rim_step)
-    return gaussian_filter1d(minimum_filter1d(reach, 2 * window + 1, mode='wrap'), window / 4, mode='wrap', truncate=4.0)
+
+    def smooth_down(reach):
+        lowest = minimum_filter1d(np.minimum.reduce([reach] + limits), 2 * window + 1, mode='wrap')
+        return gaussian_filter1d(lowest, window / 4, mode='wrap', truncate=4.0)
+
+    limits = [
+        shapely.distance(shelf_region, points),
+        shapely.distance(case_outline.exterior, points),
+        np.full(len(rim_points), MAX_WELL_BAND),
+    ]
+    palm_reach = shapely.distance(palm_region, points)
+    # In front of the thumbs the round may reach across the fall. It grows into that from each end of the facing run
+    # over FALL_REACH_RAMP (smootherstep), so that the round widens along the rim as slowly as the run allows: from
+    # T3's corner over FALL_REACH_RAMP_T3, where the round's end would otherwise cut across the fall at a slant. It
+    # grows from the reach the rim has just past that end (up to THUMB_FALL), not from the palm's distance beside
+    # each point: where the palm comes close inside the run (N's corner) the round would narrow there and widen
+    # again past the end.
+    free = np.minimum.reduce([palm_reach] + limits)
+    runs = palm_lip_runs(on_thumb_edge)
+    grows = []
+    for run in runs:
+        along = np.arange(len(run)) * rim_step
+        t3_first = rim_points[run[0], 0] < rim_points[run[-1], 0]
+        to_t3, to_n = (along, along[::-1]) if t3_first else (along[::-1], along)
+        grow = smootherstep(np.minimum(to_t3 / FALL_REACH_RAMP_T3, to_n / FALL_REACH_RAMP))
+        past_ends = np.minimum(free[[run[0] - 1, (run[-1] + 1) % len(free)]], THUMB_FALL)
+        at_t3, at_n = past_ends if t3_first else past_ends[::-1]
+        start = np.maximum(palm_reach[run], np.where(to_t3 / FALL_REACH_RAMP_T3 < to_n / FALL_REACH_RAMP, at_t3, at_n))
+        palm_reach[run] = start + grow * np.maximum(THUMB_FALL - start, 0)
+        grows.append(grow)
+    reach = smooth_down(palm_reach)
+    # The smoothing never reaches farther, so it shifts that growth CREST_SMOOTHING in from the run's ends: the growth
+    # it took off is given back (it is smooth already), as far as the other limits let it.
+    across = smooth_down(np.full(len(rim_points), THUMB_FALL))
+    for run, grow in zip(runs, grows):
+        reach[run] += grow * np.maximum(across[run] - reach[run], 0)
+    return reach
 
 
 def find_lip_radius():
@@ -714,7 +774,10 @@ def find_lip_radius():
     bend = 1 / depth + thumb_share * (1 / THUMB_LIP_ROUND - 1 / depth)
     reach = find_free_reach()
     widest = (reach**2 + depth**2) / (2 * depth)  # the round of this depth that reaches that far
-    return np.maximum(np.minimum(1 / bend, widest), depth)
+    # the tighter of the two, as one smooth bend (a 4-norm of the two bends: never wider than either allows, and no
+    # crease along the rim where the free reach takes over from the thumbs' round)
+    bend = (bend**4 + widest**-4.0) ** 0.25
+    return np.maximum(1 / bend, depth)
 
 
 rim_lip_radius = find_lip_radius()
@@ -844,10 +907,12 @@ def make_top_solver():
 # Outside the outline the held heights are level, but the top inside it may slope down steeply, and
 # the change from one to the other would make the edge ripple. So the top is solved again, with the
 # heights outside continuing the slope inside. This is done for the palm rest only.
-# In the openings the held heights are the rim's, level across it, and the top beside the rim may bend up or down
-# toward the palm or the shelf: the same ripple. There the heights continue the top's bend, measured across the
-# lip's round (OPENING_ROUND out of the openings, where the main well's quarter-circle round meets the top), for
-# CONTINUE_REACH into the openings, as at the outline.
+# In the openings the held heights are the rim's, level across it, and the top beside the rim may slope and bend up
+# or down toward the palm or the shelf: the same ripple. There the heights continue the top's slope and bend, measured
+# across the lip's round (half and all of OPENING_ROUND out of the openings, where the main well's quarter-circle round
+# meets the top), for CONTINUE_REACH into the openings, as at the outline. Continuing the bend alone (level at the rim)
+# left a kink at the rim wherever the top leaves it sloping, as the fall in front of the thumbs does; the coarse grid
+# rounded that kink by where the slanted rim crossed it, a ripple along the crest.
 SLOPE_BASE = setting('OCD', 2.0)  # the slope is measured over this distance in from the outline
 SLOPE_SMOOTHING = setting('OCSIG', 3.0)
 CONTINUE_REACH = setting('OCEXT', 3.0)  # and continued for this distance past the held edge
@@ -879,8 +944,8 @@ def solve_top():
         node_slope = np.interp(node_outline_pos[outside], outline_pos, np.r_[slope, slope[0]])
         heights = held_z.copy()
         heights[outside] = held_z[outside] - node_slope * how_far
-        bend = rim_rise(top) / OPENING_ROUND**2
-        heights[in_opening] = held_z[in_opening] + bend[nearest_rim] * depth**2
+        slope, bend = rim_slope_bend(top)
+        heights[in_opening] = held_z[in_opening] + (bend[nearest_rim] * depth - slope[nearest_rim]) * depth
         z = solve(heights)
     return z
 
@@ -892,15 +957,35 @@ def rim_outward():
     return np.where(shapely.contains_xy(joined_opening, probe[:, 0], probe[:, 1])[:, None], -normal, normal)
 
 
-def rim_rise(top):
-    """How much a top rises across the lip's round, from each rim point to OPENING_ROUND out of the openings, smoothed
-    along the rim over SLOPE_SMOOTHING (as the slope at the outline is)."""
-    probe = rim_points + OPENING_ROUND * rim_outward()
-    rise = top.ev(probe[:, 1], probe[:, 0]) - top.ev(rim_points[:, 1], rim_points[:, 0])
-    return gaussian_filter1d(rise, SLOPE_SMOOTHING / rim_step, mode='wrap')
+def rim_slope_bend(top):
+    """The slope and bend with which a top leaves each rim point out of the openings: the parabola through its heights
+    at the rim and half and all of OPENING_ROUND out, smoothed along the rim over SLOPE_SMOOTHING (as the slope at the
+    outline is)."""
+    half = OPENING_ROUND / 2
+    outward = rim_outward()
+    at_rim = top.ev(rim_points[:, 1], rim_points[:, 0])
+    rises = [top.ev(p[:, 1], p[:, 0]) - at_rim for p in (rim_points + half * outward, rim_points + 2 * half * outward)]
+    slope = (4 * rises[0] - rises[1]) / (2 * half)
+    bend = (rises[1] - 2 * rises[0]) / (2 * half**2)
+    sigma = SLOPE_SMOOTHING / rim_step
+    return gaussian_filter1d(slope, sigma, mode='wrap'), gaussian_filter1d(bend, sigma, mode='wrap')
 
 
 top_spline = RectBivariateSpline(grid_y, grid_x, solve_top(), kx=3, ky=3)
+
+
+# In front of the cut (nearest_seam_y: the palm rest's piece) the top is the palm's own height. The solve holds the
+# palm's nodes there at palm_height, but the spline between them would carry the fall's tail across the cut onto the
+# palm. So the palm owns its top there outright, as firmly as it is held (palm_hold_share: fading toward its free
+# edges, where the free top blends in).
+def palm_owned(xy, z):
+    """The top's heights z at plan points, with the palm rest's own height in front of the cut."""
+    ahead = np.flatnonzero((xy[:, 1] < nearest_seam_y) & shapely.contains_xy(palm_region, xy[:, 0], xy[:, 1]))
+    share = palm_hold_share(shapely.points(xy[ahead]), np.ones(len(ahead), bool))
+    z = np.array(z, float)
+    z[ahead] += share * (palm_height(*xy[ahead].T) - z[ahead])
+    return z
+
 
 # ---------------------------------------------------------------- the fine grid
 FINE_STEP = setting('RES', 0.3)
@@ -911,7 +996,7 @@ fine_x = np.arange(outline_x0 - 1, outline_x1 + 1, FINE_STEP)
 fine_y = np.arange(outline_y0 - 1, outline_y1 + 1, FINE_STEP)
 fine_grid_x, fine_grid_y = np.meshgrid(fine_x, fine_y)
 fine_xy = np.c_[fine_grid_x.ravel(), fine_grid_y.ravel()]
-top_z = top_spline(fine_y, fine_x)
+top_z = palm_owned(fine_xy, top_spline(fine_y, fine_x).ravel()).reshape(fine_grid_x.shape)
 fine_points = shapely.points(fine_xy[:, 0], fine_xy[:, 1])
 outline_dist = shapely.distance(case_outline.exterior, fine_points).reshape(fine_grid_x.shape)
 opening_dist = shapely.distance(joined_opening, fine_points).reshape(fine_grid_x.shape)

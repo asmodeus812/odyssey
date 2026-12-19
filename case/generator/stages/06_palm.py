@@ -222,8 +222,30 @@ def blended_plate(points, keys):
 
 
 def thumb_plate(points):
-    """The thumb keys' plate at plan points (blended_plate)."""
+    """The thumb keys' plate at plan points (blended_plate), as the palm and the deck take it."""
     return blended_plate(np.atleast_2d(np.asarray(points, float)), THUMB_KEYS)[0]
+
+
+RIM_PLATE_BLEND = setting('JBLEND', 2.8)  # how far a thumb key's plate reaches along the rim past its cap
+RIM_PLATE_TAIL = 1e-3  # the far reach, for rim points away from all thumb keys: this much of blended_plate's weight
+RIM_PLATE_SMOOTH = setting('RPSM', 4.0)  # a key's share of the rim passes to the next over this (gaussian sigma, mm)
+
+
+def rim_thumb_plate(points, step):
+    """The thumb keys' plate under the thumbs' rim, only the rim's (points: the whole rim, in order, step apart). Each
+    key's own plate, as a plane, weighted by the key's share of the rim. Its share is exp(-(distance / RIM_PLATE_BLEND)
+    ** 2) to its cap, plus RIM_PLATE_TAIL * (1 + distance) ** -PLATE_BLEND_POWER, as a share of all keys', smoothed
+    along the rim over RIM_PLATE_SMOOTH. So beside a key the rim is on that key's plate, exactly, also where the rim
+    curves; between two keys it passes from one plate to the next as one smooth curve, over about a key's width
+    instead of the gap between the caps. The palm keeps thumb_plate.
+    """
+    points = np.atleast_2d(np.asarray(points, float))
+    xy = shapely.points(points[:, 0], points[:, 1])
+    distance = np.array([shapely.distance(CAP_OUTLINES[key['id']], xy) for key in THUMB_KEYS])
+    plates = np.array([plate_z(key, points.T) for key in THUMB_KEYS])
+    weight = np.exp(-((distance / RIM_PLATE_BLEND) ** 2)) + RIM_PLATE_TAIL * (1 + distance) ** -PLATE_BLEND_POWER
+    share = gaussian_filter1d(weight / weight.sum(0), RIM_PLATE_SMOOTH / step, axis=1, mode='wrap')
+    return (share * plates).sum(0) / share.sum(0)
 
 
 def thumb_cap_limit(points):
@@ -239,13 +261,14 @@ def thumb_cap_limit(points):
     return np.array(plates) + CAP_SKIRT - DECK_SKIRT_GAP
 
 
-def thumb_edge_height(points, least):
+def thumb_edge_height(points, least, plate=thumb_plate):
     """The thumbs' edge: least above the nearest thumb plate, or the deck where that is higher, as far as the deck goes
     below the keycaps (thumb_cap_limit). The edge is the opening's, outside each cap's outline by key_clearance
-    (case_keys.cap_outline), so a cap never comes down on it, at any height: least always holds.
+    (case_keys.cap_outline), so a cap never comes down on it, at any height: least always holds. plate: the thumb
+    plates under the edge, the palm's (thumb_plate) or the rim's (rim_thumb_plate).
     """
     z = np.minimum(deck(points[:, 0], points[:, 1]), thumb_cap_limit(points))
-    return np.maximum(z, thumb_plate(points) + least)
+    return np.maximum(z, plate(points) + least)
 
 
 # ---------------------------------------------------------------- the rim, and the shelf beside the thumbs
@@ -433,9 +456,13 @@ def main_rim_heights(thumb_z):
 
 on_thumbs = thumb_share > 0
 thumb_plates = np.zeros(len(rim_points))
-thumb_plates[on_thumbs] = thumb_plate(rim_points[on_thumbs])
+# The rim's plate passes from key to key along the rim as one smooth curve (rim_thumb_plate): the keys' plates are
+# planes with their own slopes along the rim, so where the rim passed from one to the next within the gap between two
+# caps its slope changed there (about 5 deg between the thumb keys), and the lip bent at each junction.
+rim_plate_along = rim_thumb_plate(rim_points, rim_step)
+thumb_plates[on_thumbs] = rim_plate_along[on_thumbs]
 thumb_z = np.zeros(len(rim_points))
-thumb_z[on_thumbs] = thumb_edge_height(rim_points[on_thumbs], RIM_THUMBS)
+thumb_z[on_thumbs] = thumb_edge_height(rim_points[on_thumbs], RIM_THUMBS, lambda points: rim_plate_along[on_thumbs])
 main_z = main_rim_heights(thumb_z)
 rim_z_by_rule = main_z + thumb_share * (thumb_z - main_z)
 # the least height of the thumbs' edge, blended the same way
@@ -1010,7 +1037,11 @@ def side_lift(y):
     return np.interp(y, side_y, side_above)
 
 
+LIFT_SMOOTH = setting('LSM', 2.0)  # the rim's lift is smoothed along the rim over this (gaussian sigma, mm)
+
+
 def rim_lift(points, old_z):
+    """The rim's lift at the rim points (all of them, in order: the lift is smoothed along the rim)."""
     x, y = points.T
     from_slope = np.hypot(x - lift_slope_corner[0], y - lift_slope_corner[1])
     beside = ramp_up(from_slope / LIFT_FADE_SLOPE) * ramp_up((x - lift_slope_corner[0]) / 8)
@@ -1021,12 +1052,42 @@ def rim_lift(points, old_z):
         side_lift(y),
     )
     lift = beside * lift * np.maximum(outer, front_lift_share(y))
+    # along the rim, smoothed: the side's lift goes with y, and where the rim turns from the thumbs' front onto their
+    # outer side (N's corner) y turns too, so its slope along the rim would change within the corner's short arc
+    lift = gaussian_filter1d(lift, LIFT_SMOOTH / rim_step, mode='wrap')
     # the thumbs' outer edge follows the slope exactly, behind the palm's crest
     to_slope = np.interp(y, side_y, side_old_z + side_above) - old_z
     on_slope = outer * ramp_up((y - CREST_Y) / LIFT_FADE_THUMBS)
     on_slope = on_slope * ramp_up((side_y[side_peak] + 6 - y) / 6)
-    lift += on_slope * (to_slope - lift)
+    lift += blend_along_rim(on_slope, to_slope - lift)
     return lift + pinky_side_lift(x, y)
+
+
+def blend_along_rim(share, step_to):
+    """How far the rim moves toward another height along a ramp of share (0..1; the whole rim, in order): share *
+    step_to where share is 0 or 1, and along each ramp the rim takes the other height's slope by its share, not its
+    height. Where the other height runs below the rim and steeper, a blend of the heights first pulls the rim down,
+    and its slope along the rim dips before it rises (beside N about 0.05 -> 0.02 -> 0.19 mm/mm). Blending the
+    slopes, the rim's slope runs from its own to the other's as the share grows; so it lands on share * step_to at the
+    ramp's end, the rest goes in as share * (1 - share), which is 0 at both ends.
+    """
+    moved = share * step_to
+    ramp = (share > 0) & (share < 1)
+    if ramp.any() and not ramp.all():
+        # from a rim point off every ramp, once around and back to it, so a ramp across the rim's first point is whole
+        first = int(np.argmin(ramp))
+        share, step_to, ramp, moved = (np.roll(v, -first) for v in (share, step_to, ramp, moved))
+        share, step_to, ramp, moved = (np.r_[v, v[:1]] for v in (share, step_to, ramp, moved))
+        edges = np.flatnonzero(np.diff(ramp.astype(int)))
+        along = lambda f: np.r_[0, np.cumsum(f[1:] + f[:-1]) * rim_step / 2]
+        for a, b in zip(edges[::2], edges[1::2] + 1):
+            part = slice(a, b + 1)
+            slope = along(share[part] * np.gradient(step_to[part], rim_step))
+            rest = along(share[part] * (1 - share[part]))
+            missing = moved[b] - moved[a] - slope[-1]
+            moved[part] = moved[a] + slope + missing * rest / max(rest[-1], 1e-9)
+        moved = np.roll(moved[:-1], first)
+    return moved
 
 
 def outline_lift(points):
