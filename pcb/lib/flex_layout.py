@@ -301,7 +301,8 @@ def least_bend(end, turn):
             low, high = straight + (lengths[best] - straight) / 16, lengths[min(best + 1, last)]
         elif further_lost:  # reach further
             low, high = lengths[max(best - 1, 0)], straight + 4 * (lengths[best] - straight)
-        elif tightest[best - 1 : best + 2].max() - tightest[best] < LEAST_BEND_CLOSE:
+        # its neighbours bend within LEAST_BEND_CLOSE of it: one neighbour where it is the straight line
+        elif tightest[max(best - 1, 0) : best + 2].max() - tightest[best] < LEAST_BEND_CLOSE:
             break
         else:
             low, high = lengths[best - 1], lengths[best + 1]
