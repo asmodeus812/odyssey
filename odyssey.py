@@ -172,8 +172,9 @@ LAYOUT = {
     # 0: as measured; else the least gap between two keycaps of a column, at least the profile's least_gap (layout_env).
     # A layout that cannot move its rows that far apart is refused by shape.py, which names the most it allows
     'well_row_gap': ('WELL_ROW_GAP', 0.6, (0, 1.2)),
-    # 0: as measured; else the least gap between two keycaps of neighbouring columns, as well_row_gap
-    'well_column_gap': ('WELL_COLUMN_GAP', 0.6, (0, 2.2)),
+    # 0: as measured; else the least gap between two keycaps of neighbouring columns. Its default and the least it can be
+    # are the keycap profile's column_gap (layout_env)
+    'well_column_gap': ('WELL_COLUMN_GAP', None, (0, 2.2)),
     'thumb_key_size': ('THUMB_SIZE', 1.25, (1, 1.5)),
     # the least gap between the caps of two neighbouring thumb keys, in 3D as they end up (curve, tilt); N stays where
     # the measured layout puts it (thumbs.py ANCHOR_HOLDER_GAP)
@@ -672,9 +673,6 @@ def layout_env(cfg):
     """From the [layout] section: the environment variables for the layout scripts."""
     section = cfg.get('layout', {})
     env = {}
-    for name, (variable, default, limits) in LAYOUT.items():
-        value = number_in_range('layout.' + name, section.get(name, default), limits)
-        env[variable] = repr(value)
     profiles = keycaps().PROFILES
     profile = section.get('well_keycap_profile', keycaps().DEFAULT)
     if not isinstance(profile, str) or profile not in profiles:
@@ -682,9 +680,14 @@ def layout_env(cfg):
             'layout.well_keycap_profile is %s, but must be one of: %s' % (profile, ', '.join('"%s"' % p for p in profiles))
         )
     env[WELL_KEYCAP_PROFILE] = profile
-    for name in ('well_row_gap', 'well_column_gap'):
+    least_column_gap, column_gap = profiles[profile]['column_gap']
+    defaults = {name: default for name, (_, default, _) in LAYOUT.items()} | {'well_column_gap': column_gap}
+    for name, (variable, _, limits) in LAYOUT.items():
+        value = number_in_range('layout.' + name, section.get(name, defaults[name]), limits)
+        env[variable] = repr(value)
+    for name, least in (('well_row_gap', profiles[profile]['least_gap']), ('well_column_gap', least_column_gap)):
         variable, _, (_, most) = LAYOUT[name]
-        gap, least = float(env[variable]), profiles[profile]['least_gap']
+        gap = float(env[variable])
         if 0 < gap < least - 1e-9:
             raise BuildError(
                 'layout.%s is %g, but with layout.well_keycap_profile "%s" it must be 0 (the measured spacing) or from'

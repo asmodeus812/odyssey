@@ -144,8 +144,7 @@ pinky_number_row_back = 0.0  # mm   how far c0r0 and c1r0 move straight back, at
 # With a well_row_gap or well_column_gap above 0 the profile also sets where the keys go, so changing it then needs new
 # key-well boards too.
 well_keycap_profile = "oem"  #   "oem" (rows: number row R4, QWERTY R3, ASDF R2, ZXCV and bottom row R1), "cherry" or
-                          #      "dsa" (one cap for every row), which needs a well_column_gap of at least 0.9 at the
-                          #      default well_row_gap
+                          #      "dsa" (one cap for every row). It also sets the default and the least well_column_gap
 well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of each column move together (or apart)
                           #      until the nearest two keycaps of the column are this far apart: from the profile's
                           #      least gap (0.3 for all) to 1.2, or less where a layout cannot move its rows that
@@ -153,9 +152,10 @@ well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of 
                           #      every [layout] change it needs new key-well boards: inputs, then build pcb (about
                           #      2 h, the boards are routed again), then order the new boards from bin/pcb/. Boards
                           #      made or ordered for another spacing do not fit
-well_column_gap = 0.6     # mm   0 keeps the measured spacing. Else, after the rows, the columns move sideways together
+# well_column_gap = 0.6   # mm   default: 0.6 for oem and cherry, 0.9 for dsa, whose caps are wider at the top.
+                          #      0 keeps the measured spacing. Else, after the rows, the columns move sideways together
                           #      (or apart) until the nearest two keycaps of neighbouring columns are this far apart,
-                          #      or something holds them first (inputs says what): from the profile's least gap to
+                          #      or something holds them first (inputs says what): from 0.3 (dsa: 0.9) to
                           #      2.2. c3 stays. A gap needs a key_clearance of about half of it (the openings of c0
                           #      and c1 must meet), and new key-well boards, as well_row_gap
 thumb_key_size = 1.25     # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size
