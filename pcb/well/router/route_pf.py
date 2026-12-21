@@ -29,7 +29,8 @@ the only way of a later one, so the nets negotiate (the PathFinder method, McMur
 The price of a cell is (1 + history) * (1 + pressure * occupancy):
   occupancy  how many other nets are too close to the cell now
   pressure   how much that matters; rises every pass
-  history    how often the cell was fought over before
+  history    how often the cell was fought over before; on a flex joint, the whole side of the joint
+             shares it, see tolled()
 
 If time or passes run out first, legalize() fixes what is left by treating the other nets as
 walls. --resume goes straight to that step, with the routes of the last run
@@ -265,6 +266,12 @@ class Router:
 
         self.fixed = {kind: np.zeros(2 * grid.size, np.int32) for kind in COPPER_KINDS}
         self.block_edges_and_holes(board)
+        # the nodes of each flex joint, per side
+        self.flex_sides = [
+            np.flatnonzero(grid.mask(Polygon(points))) + layer * grid.size
+            for points in board.get('novia', [])
+            for layer in range(2)
+        ]
         self.pads = {}
         # KiCad lists the pads in no fixed order; sorted, the same board always routes the same
         for pad in sorted(board['pads'], key=lambda pad: (pad['ref'], pad['num'])):
@@ -461,6 +468,14 @@ class Router:
     def in_conflict(self, nets):
         return any(len(self.conflicts(net)) for net in nets)
 
+    def tolled(self, shared):
+        """The nodes that a pass makes more expensive: those in conflict and, if any of them lies on a
+        flex joint, that whole side of the joint. Two nets that cross on a joint can't be parted there,
+        as it takes no vias. With a toll on the crossing alone they would cross a little further along,
+        pass after pass, and never move the crossing to where a via fits."""
+        sides = [side for side in self.flex_sides if np.isin(shared, side).any()]
+        return unique_nodes([shared, *sides])
+
     # ---------------------------------------------------------------- negotiation
     def negotiate(self, iterations):
         """Route all nets, over and over, until no two overlap. False if that is not reached."""
@@ -480,7 +495,7 @@ class Router:
             unroutable = self.reroute(order, pressure)
             conflicts = self.all_conflicts()
             shared = unique_nodes(list(conflicts.values()))
-            self.history[shared] += TRACK_HISTORY
+            self.history[self.tolled(shared)] += TRACK_HISTORY
             self.via_history[np.unique(shared % self.grid.size)] += VIA_HISTORY
             print(
                 f'iter {iteration}: pf {pressure:.2f}, routed {len(order)}, '
