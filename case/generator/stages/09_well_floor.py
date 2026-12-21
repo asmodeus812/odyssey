@@ -730,6 +730,44 @@ def refine_b_corner(xy):
 
 # ---- where the shell's wall runs through a step's zone, the floor uses the shell's own points along it, so that
 # the wall cuts no triangle of the step. A row of points that ran nearly along the wall would leave faces a micron wide.
+# Between two of the ring's points the wall also gets a point wherever it crosses one of the sections' rows of points
+# (step_samples), as a plate's edge does where a section crosses it (plate_ring): else, where the wall runs across a
+# face, the floor's edge on it would cut straight from the face's foot to its top, while the rows just beside the wall
+# follow the face.
+def stations_around(S, valid, xy):
+    """For each point: the index in valid of the station just before it, and its share of the next one."""
+    offset = xy[:, None] - S['P'][valid]
+    along = (offset * S['D'][valid]).sum(2)
+    between = (np.sign(along[:, :-1]) != np.sign(along[:, 1:])) & (np.diff(valid) == 1)
+    k = np.argmax(between, axis=1)
+    rows = np.arange(len(xy))
+    t = along[rows, k] / (along[rows, k] - along[rows, k + 1])
+    return k, t, between.any(1)
+
+
+def wall_row_crossings(S, valid, xy):
+    """The wall's points with, between each two, those where it crosses the rows of the two stations around them."""
+    k, _, found = stations_around(S, valid, (xy[:-1] + xy[1:]) / 2)
+    points = [xy[:1]]
+    for p, q, i, ok in zip(xy[:-1], xy[1:], k, found):
+        at = []
+        for station in valid[i : i + 2] if ok else []:
+            s_p, s_q = (np.array([p, q]) - S['P'][station]) @ S['N'][station]
+            if abs(s_q - s_p) > 1e-9:
+                u = (step_samples(S, station) - s_p) / (s_q - s_p)
+                at.append(u[(u > 0) & (u < 1)])
+        u = np.sort(np.concatenate([np.zeros(0)] + at))
+        crossings = p + u[:, None] * (q - p)
+        # none nearer than MERGE_DISTANCE to the ring's points or to each other, as the sections' own points
+        keep = (np.linalg.norm(crossings - p, axis=1) > MERGE_DISTANCE) & (
+            np.linalg.norm(crossings - q, axis=1) > MERGE_DISTANCE
+        )
+        crossings = crossings[keep]
+        crossings = crossings[thinned(crossings, MERGE_DISTANCE)] if len(crossings) else crossings
+        points += [crossings, q[None]]
+    return np.vstack(points)
+
+
 def wall_edge_chains():
     """The shell's points along the wall in each step's zone, as chains, with the step's height at each: between two
     stations, those of the two sections, weighed by how near each is."""
@@ -744,15 +782,11 @@ def wall_edge_chains():
         for run in runs_of(inside[order]):
             if len(run) < 2:
                 continue
-            xy = shell_wall_xy[order[run]]
-            offset = xy[:, None] - S['P'][valid]
-            along = (offset * S['D'][valid]).sum(2)
-            s = (offset * S['N'][valid]).sum(2)
+            xy = wall_row_crossings(S, valid, shell_wall_xy[order[run]])
+            s = ((xy[:, None] - S['P'][valid]) * S['N'][valid]).sum(2)
             # the two neighbouring stations on either side of each point
-            between = (np.sign(along[:, :-1]) != np.sign(along[:, 1:])) & (np.diff(valid) == 1)
-            k = np.argmax(between, axis=1)
+            k, t, _ = stations_around(S, valid, xy)
             rows = np.arange(len(xy))
-            t = along[rows, k] / (along[rows, k] - along[rows, k + 1])
             z = (1 - t) * step_profile(S, s[rows, k], valid[k]) + t * step_profile(S, s[rows, k + 1], valid[k + 1])
             chains.append((xy, z))
     return chains
