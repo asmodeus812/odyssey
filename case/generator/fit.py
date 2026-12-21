@@ -22,7 +22,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.append(os.path.join(HERE, '..', 'source', 'holders'))
-from holders import FLOOR_Z, PART_ROOM, QUARTER_TURN, TURNED, lowest_part_z  # noqa: E402
+from holders import FLOOR_Z, PART_ROOM, lowest_part_z, switch_frame  # noqa: E402
 
 MOST_OVERLAP = 1e-3  # mm3: what a room and a part may overlap, from rounding
 BATTERY_T = 6.0  # the thickest battery that the README allows, mm
@@ -112,7 +112,7 @@ def lowest_part(keys):
     """The lowest real part under any key (socket body, switch pins, 5-pin pegs), in case z: as the
     holders measure it, from the holders' frames, but with the keys where the case has them.
     """
-    frames = [key['M'] @ QUARTER_TURN if key['id'] in TURNED else key['M'] for key in keys]
+    frames = [switch_frame(key['M'], key['u']) for key in keys]
     return lowest_part_z(frames) + FLOOR_Z
 
 

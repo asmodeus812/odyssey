@@ -16,6 +16,11 @@ between U2 and U3, where the gap is too narrow.
 
 Flat coordinates, in mm: x and y of the key U2, seen from the keycaps. KiCad's y is the other way
 round. The right half's keys are mirrored in x, but its parts can't be: they are turned instead.
+
+A lower key's island is laid out in axes along the key (x) and along the row (y). A lower key longer than 1u has its
+switch turned a quarter in its holder (case/source/holders/holders.py switch_frame), so the switch's axes are those.
+A 1u key's switch sits as the key, as on the upper keys and the key-well board: the island's axes are the switch's
+turned a quarter (ROW_TURN), and the parts lie in them turned back.
 """
 
 import itertools
@@ -69,9 +74,8 @@ U_KEYS = ('U2', 'U3')
 T_KEYS = ('N', 'T2', 'T3')
 T_NECKS = (('N', 'T2'), ('T2', 'T3'))
 
-# Keys whose switch footprint and parts are turned 180 degrees about the key's centre (socket south,
-# LED north, as on the key-well board). The key frame, the holder's pose, stays.
-TURN180 = {'U2', 'U3'}
+# A lower key's island axes from its switch's, when the switch sits as the key (1u): x along the key, y along the row
+ROW_TURN = np.array([[0.0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
 
 # ---- parts, in the switch's own axes
 SOCKET_PADS = ((-7.36, 2.54), (6.09, 5.08))  # Hotswap_MX_CPG151101S11-16
@@ -123,6 +127,9 @@ HEADER_BOX = (12.7, 5.1, 12.0)  # a 2x5 header with a plug
 
 
 def key_frames(side):
+    """The keys' board frames, from their switches' (the holders'), and how far each key's switch is turned in its
+    frame, degrees: a quarter on the lower keys when their switches sit as the keys, their x along the row.
+    """
     meta = read_holders()
     frames = {}
     for key, matrix in zip(meta['ids'], meta['trsfs']):
@@ -130,7 +137,13 @@ def key_frames(side):
             frame = np.array(matrix, float).reshape(4, 4)
             frame[2, 3] -= meta['floorZ']
             frames[key] = pcb_frame(frame, side)
-    return frames
+    turns = dict.fromkeys(KEYS, 0.0)
+    x, y, _ = position_in(frames['N'], frames['T2'])
+    if abs(x) > abs(y):
+        for key in T_KEYS:
+            frames[key] = frames[key] @ ROW_TURN
+            turns[key] = 90.0
+    return frames, turns
 
 
 def key_signs(frames):
@@ -153,33 +166,48 @@ def centred_box(x, y, half_x, half_y):
 
 
 # ---------------------------------------------------------------- per-key parts and islands
-def key_parts(key, sign):
-    """Where a key's switch, LED, diode and capacitor are, in the switch's axes: x, y, angle."""
+def sits_as_key(key, turn):
+    """Does the key's switch sit as the key, with its LED to the back, as on the key-well board? The upper keys' do,
+    and the lower keys' when they are 1u (turned in their frames)."""
+    return key in U_KEYS or bool(turn)
+
+
+def on_board(at, key, turn):
+    """A place x, y, angle in the switch footprint's axes, in the key's board axes: turned 180 degrees about the key's
+    centre where the switch sits as the key (socket south, LED north), then by the switch's turn in the frame."""
+    x, y, rotation = at
+    if sits_as_key(key, turn):
+        x, y, rotation = -x, -y, (rotation + 180.0) % 360
+    if turn:
+        c, s = round(math.cos(math.radians(turn))), round(math.sin(math.radians(turn)))
+        x, y, rotation = c * x - s * y, s * x + c * y, (rotation + turn) % 360
+    return x, y, rotation
+
+
+def key_parts(key, sign, turn):
+    """Where a key's switch, LED, diode and capacitor are, in its board axes: x, y, angle."""
     parts = {'SW': (0.0, 0.0, 0.0), 'L': (*LED, 0.0)}
     # the cap: upright beside the LED, on the side away from the diode, on every key
     cap_x = LED_HALF[0] + CAP_LED_GAP + CAP_HALF[1]
-    if key in U_KEYS:
+    if sits_as_key(key, turn):
         # upright beside the LED, as the holder's wall is in the way at the front
         parts['D'] = (sign * 4.9, -4.0, 90.0)
     else:
         # at the front, along the key; the lip there leaves no room for the cap
         parts['D'] = (sign * 9.3, -3.7, 90.0)
     parts['C'] = (-sign * cap_x, -4.0, 90.0)
-    if key in TURN180:
-        parts = {name: (-x, -y, (r + 180.0) % 360) for name, (x, y, r) in parts.items()}
-    return parts
+    return {name: on_board(at, key, turn) for name, at in parts.items()}
 
 
-def socket_pad_boxes(key):
-    turn = -1.0 if key in TURN180 else 1.0
-    return [centred_box(turn * x, turn * y, *SOCKET_PAD_HALF) for x, y in SOCKET_PADS]
+def socket_pad_boxes(key, turn):
+    return [centred_box(*on_board((x, y, 0.0), key, turn)[:2], *SOCKET_PAD_HALF) for x, y in SOCKET_PADS]
 
 
-def pad_boxes(key, sign):
-    """The area that the pads of a key's parts cover, in the switch's axes."""
-    parts = key_parts(key, sign)
-    boxes = socket_pad_boxes(key) + [centred_box(*parts['L'][:2], *LED_HALF)]
-    for name, (along, across) in (('D', DIODE_HALF), ('C', CAP_HALF)):
+def pad_boxes(key, sign, turn):
+    """The area that the pads of a key's parts cover, in its board axes."""
+    parts = key_parts(key, sign, turn)
+    boxes = socket_pad_boxes(key, turn)
+    for name, (along, across) in (('L', LED_HALF), ('D', DIODE_HALF), ('C', CAP_HALF)):
         x, y, rotation = parts[name]
         if rotation % 180:
             along, across = across, along
@@ -197,7 +225,7 @@ def u_island(key, sign):
     else:
         beyond_gap_side = box(-20, y0 - 1, -U_GAP_SIDE, y1 + 1)
     island = box(-U_OUTER, y0, U_OUTER, y1).difference(beyond_gap_side)
-    for pad in socket_pad_boxes(key):
+    for pad in socket_pad_boxes(key, 0.0):
         needed = pad.buffer(PAD_EDGE, join_style=2)
         if not needed.within(island):
             x0, pad_y0, x1, pad_y1 = needed.bounds
@@ -209,18 +237,31 @@ def u_island(key, sign):
     return island
 
 
-def t_island(key, sign, back_strip):
-    """The island of a lower key (T3, T2, N): a rectangle around all its pads."""
-    pads = pad_boxes(key, sign)
+def t_body(key, sign, back_strip, turn):
+    """The body of a lower key's island (T3, T2, N): a rectangle along the key around all its pads, at least
+    U_HALF_LENGTH to either end as on the upper keys (so that the lips' keep-outs stay off the socket), T_Y0 to T_Y1
+    along the row."""
+    pads = pad_boxes(key, sign, turn)
     xs = [pad.bounds[0] for pad in pads] + [pad.bounds[2] for pad in pads]
-    front = max(sign * x for x in xs) + T_FRONT_MARGIN
-    back = max(-sign * x for x in xs) + T_BACK_MARGIN + back_strip
+    front = max(max(sign * x for x in xs) + T_FRONT_MARGIN, U_HALF_LENGTH)
+    back = max(max(-sign * x for x in xs) + T_BACK_MARGIN + back_strip, U_HALF_LENGTH)
     x0, x1 = sorted((sign * front, -sign * back))
     return box(x0, T_Y0, x1, T_Y1)
 
 
-def island_outline(key, sign, back_strip):
-    return u_island(key, sign) if key in U_KEYS else t_island(key, sign, back_strip)
+def t_island(key, sign, back_strip, turn):
+    """The island of a lower key: its body, with a bump where a pad would otherwise be too near its edge (the socket's
+    pads stick out along the row where the switch sits as the key)."""
+    island = t_body(key, sign, back_strip, turn)
+    for pad in pad_boxes(key, sign, turn):
+        needed = pad.buffer(PAD_EDGE, join_style=2)
+        if not needed.within(island):
+            island = island.union(needed)
+    return island
+
+
+def island_outline(key, sign, back_strip, turn):
+    return u_island(key, sign) if key in U_KEYS else t_island(key, sign, back_strip, turn)
 
 
 class Edge(NamedTuple):
@@ -267,11 +308,12 @@ class Board:
     """The keys of one half, where they are on the flat board, and the board's parts."""
 
     def __init__(self, side, back_strip):
-        self.frames = key_frames(side)
+        self.frames, self.turns = key_frames(side)
         self.signs = key_signs(self.frames)
         self.g = self.signs['U2']  # direction of U3 in x
         # in the keys' axes
-        self.islands = {key: island_outline(key, self.signs[key], back_strip) for key in KEYS}
+        self.islands = {key: island_outline(key, self.signs[key], back_strip, self.turns[key]) for key in KEYS}
+        self.bodies = {key: t_body(key, self.signs[key], back_strip, self.turns[key]) for key in T_KEYS}
         # where the line where the U2 and U3 planes meet crosses the U2|U3 neck: the middle of the bend
         self.u_hinge_x = self.hinge_x_at('U2', 'U3', sum(U_NECK_Y) / 2)
         self.poses = {'U2': Pose()}
@@ -383,7 +425,7 @@ def plan_tab(board):
     c, s = math.cos(angle), math.sin(angle)
     flat_x, flat_y = np.array([c, s]), np.array([-s, c])  # N's axes on the flat board
 
-    x0, y0, x1, y1 = board.islands['N'].bounds
+    x0, y0, x1, y1 = board.bodies['N'].bounds
     edges = [Edge('x', -1, x0), Edge('x', 1, x1), Edge('y', -1, y0), Edge('y', 1, y1)]
 
     def outwardness(edge):
@@ -461,7 +503,7 @@ def make_arm(board, route, plan, along):
     end = pose_n([tab_end])[0]
     outwards = pose_n([edge.point(along, plan.length + 1.0)])[0] - end
     approach = end + 1.0 * outwards
-    beyond_holder = board.outermost(islands['N']) + plan.length + ARM_WIDTH / 2
+    beyond_holder = board.outermost(pose_n.place(board.bodies['N'])) + plan.length + ARM_WIDTH / 2
     leg_x = g * max(route.centre_x, g * approach[0], beyond_holder)
     centre = np.array([[leg_x, route.root_y], [leg_x, approach[1]], approach, end])
     path = np.vstack([centre[0] + [0, OVERLAP], centre[1:-1], end - OVERLAP * outwards])
@@ -851,7 +893,7 @@ def layout_document(side, board, zone, lips, outline_rings, trims, problems):
                 'pose': board.poses[key].tolist(),
                 'M': board.frames[key].tolist(),
                 'island': list(board.islands[key].exterior.coords),
-                'parts': {name: list(at) for name, at in key_parts(key, signs[key]).items()},
+                'parts': {name: list(at) for name, at in key_parts(key, signs[key], board.turns[key]).items()},
             }
             for key in KEYS
         },

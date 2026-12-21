@@ -19,7 +19,6 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 FLOOR_Z = -3.508201110582533  # the height in the layout that is z = 0 in the case, mm
 HALF, HEIGHT = 9.0, 4.7  # of a 1u holder, mm
-TURNED = ('T3', 'T2', 'N')  # the thumb keys that can be long: the holder's x is along the key
 QUARTER_TURN = np.array([[0.0, 1, 0, 0], [-1, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]])
 
 # The lowest parts under a key, in the axes of its holder (z = 0 is the top of the plate), mm.
@@ -60,9 +59,17 @@ def key_lift(frames, cover_t):
     return math.ceil(round(missing * 100, 6)) / 100
 
 
+def switch_frame(frame, units):
+    """The frame of a key's holder and switch, from the key's frame and its length in units. A key longer than 1u
+    (the lower thumb keys, layout.thumb_key_size) lies along its y: its holder and switch are turned a quarter, so that
+    the holder's x is along the key, where make_holder adds its end blocks. A 1u key's switch sits as the key: its LED
+    to the back and its socket to the front, as on every key-well key.
+    """
+    return frame @ QUARTER_TURN if units > 1 else frame
+
+
 def holder_frame(key):
-    frame = np.array(key['matrix'], float)
-    return frame @ QUARTER_TURN if key['id'] in TURNED else frame
+    return switch_frame(np.array(key['matrix'], float), float(key['size'].rstrip('u')))
 
 
 def location(frame, lift):
