@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- With `thumb_key_size = 1` the three lower thumb keys' switches, sockets and LEDs sit as on every other key, LED to the
+  back. 1.25 and 1.5 keep theirs along the long keycap, as before.
+
+### Fixed
+
+- The pictures and 3D models show each switch turned as on its board, with its pins at the socket.
+- `thumb_key_size = 1` builds: the case stopped where the thumb board came to exactly the clearance from its outer wall.
+
 ## 1.2.0 - 2026-12-21
 
 ### Added

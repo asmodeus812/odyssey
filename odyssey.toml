@@ -18,7 +18,8 @@
 # key-well boards too.
 well_keycap_profile = "oem"  #   "oem" (rows: number row R4, QWERTY R3, ASDF R2, ZXCV and bottom row R1), "cherry" or
                           #      "dsa" (one cap for every row). It also sets the default and the least well_column_gap
-thumb_key_size = 1.25     # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size
+thumb_key_size = 1.25     # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size.
+                          #      At 1 their switches sit as on the key well, LED to the back
 
 # -- key well
 curl_c0_c1 = 12.5         # deg  how far the top keys of c0 and c1 curl up towards you
