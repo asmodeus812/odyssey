@@ -10,10 +10,10 @@ its other lips lie in pockets.
 Two stiff hooks hold the thumb board at its two back corners. They hang from the top of
 the case and don't bend. Instead, the board does: only a narrow arm joins its two rows of keys. With
 the rows squeezed together, the upper row goes up past the hooks, and then springs back over them.
-The clips keep out of the upper row's way in. If the case is in its way, the case makes room for it, as
-far as the skin keeps skin_min.
+The clips and the switch holders keep out of the upper row's way in. If the case is in its way, the case makes
+room for it, as far as the skin keeps skin_min.
 
-Takes:    the board lips and clearance (03); corner_ears; shell, body; stage 10's dimensions.
+Takes:    the board lips and clearance (03); corner_ears; shell, body; the holders (09); stage 10's dimensions.
 Provides: body                      with the clips and hooks, and with the insert holes in the ears
           all_clips                 the clips and hooks as one solid
           clip_reports              (lip name, dict with vol, embed, c, t, or None if there is no
@@ -210,6 +210,13 @@ if max(best_tuck(body)[:2]) > MAX_TUCK_OVERLAP:
 tuck_sweep = m3.Manifold.batch_boolean(
     [upper_row.transform(move) for move in tuck_moves(best_tuck(body)[2])], m3.OpType.Add
 )
+# So do the switch holders, which the room above leaves alone. Where the rows are close, the upper row's front edge
+# catches the bottom of the holder in front of it.
+for name, holder in zip(holders_meta['ids'], clipped_holders):
+    in_way = holder ^ tuck_sweep
+    if in_way.volume() > 1e-6:
+        body = body - in_way
+        print('  holder %-6s: cut back out of the upper thumb row\'s way in, %.3f mm3' % (name, in_way.volume()))
 
 
 clips, clip_reports = [], []
