@@ -1018,7 +1018,7 @@ def missing_modules(names):
     return missing
 
 
-INSTALL = 'run .venv/bin/python; to make it, see "Change the case" in the README'
+INSTALL = 'run .venv/bin/python; to make it, see "Set up the build" in the README'
 BLENDER = 'Blender flatpak (flatpak install flathub org.blender.Blender)'
 
 

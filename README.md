@@ -73,7 +73,7 @@ The flat cables (FFC: flexible flat cable, 1.0 mm pitch) connect the key-well an
 | LiPo battery                        | 2                           | any 503450 size with a JST PH plug                                   | [Eckstein](https://eckstein-shop.de/V-TEC-Battery-EN)                                                                                                                                          | **At most 6 mm thick and 40 mm wide. Check the plug's polarity**                        |
 | OLED display                        | 2 (optional)                | any 0.91 in 128x32 I2C module, SSD1306                               | [TinyTronics](https://www.tinytronics.nl/en/displays/oled/0.91-inch-oled-display-128*32-pixels-white-i2c), [AZ-Delivery](https://www.az-delivery.de/en/products/0-91-zoll-i2c-oled-display)    | Its circuit board must be 38 x 12 mm                                                    |
 | Dupont jumper wire, female-female   | 8 (optional, 4 per display) | any, 200 mm                                                          | [TinyTronics](https://www.tinytronics.nl/en/cables-and-connectors/cables-and-adapters/prototyping-wires/dupont-compatible-and-jumper/dupont-jumper-wire-female-female-20cm-10-wires)           |                                                                                         |
-| M3 heat-set insert                  | 16                          | any 5.7 mm long, 4.6 mm outer diameter, for example ruthex RX-M3x5.7 | [3DJake](https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces)                                                                                                                          | For another size, see [Change the case](#change-the-case)                               |
+| M3 heat-set insert                  | 16                          | any 5.7 mm long, 4.6 mm outer diameter, for example ruthex RX-M3x5.7 | [3DJake](https://www.3djake.com/ruthex/threaded-insert-m3-100-pieces)                                                                                                                          | For another size, see [Inserts, screws and covers](#inserts-screws-and-covers)          |
 | M3 countersunk screw, bottom covers | 16                          | M3 x 8 mm, ISO 10642                                                 | [Accu](https://accu-components.com/us/countersunk-socket-head-screws/5423-SSK-M3-8-A2)                                                                                                         | Not longer: a 10 mm screw hits the end of the hole                                      |
 | M3 countersunk screw, palm rest     | 4                           | M3 x 10 mm, ISO 10642                                                | [Accu](https://accu-components.com/us/countersunk-socket-head-screws/5424-SSK-M3-10-A2)                                                                                                        |                                                                                         |
 | M3 hex nut, palm rest               | 4                           | 5.5 mm across flats (ISO 4032)                                       | [Accu](https://accu-components.com/us/hexagon-nuts/7888-HPN-M3-A2)                                                                                                                             |                                                                                         |
@@ -87,6 +87,200 @@ The flat cables (FFC: flexible flat cable, 1.0 mm pitch) connect the key-well an
 - Flush cutters
 - A multimeter
 - A JST PH crimp tool, only if you make your own leads
+
+## Make it yours
+
+Choose the layout and the case before you order the boards or print: moved keys need new boards and a new case. Both are
+set in [`odyssey.toml`](odyssey.toml). Every value in it is the default: delete a line to go back to it. To keep several
+versions, copy the file and build with `--config FILE`. A value outside its range is refused. An extreme value inside it
+can still stop the build; the message names the setting to change.
+
+### Set up the build
+
+The build runs on Linux. It needs Python 3.14 and [Flatpak](https://flatpak.org), which installs Blender:
+
+```sh
+python3.14 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+flatpak install flathub org.blender.Blender
+.venv/bin/python -m odyssey build case
+```
+
+The parts go to `bin/case/`. A build takes about 5 minutes and up to 6 GB of memory. `--low-memory` (Linux with systemd)
+stops it at 10 GB, before it can freeze your computer.
+
+### Move the keys
+
+The settings under `[layout]` move the keys. Moved keys need new boards and a new case: see
+[Apply a layout](#apply-a-layout). The controller board stays the same. Angles are in degrees, lengths in mm.
+
+#### Keys and keycaps
+
+To leave out the outer column or add the inner one, see [Columns](#columns) in the case settings.
+
+| Setting               | Default | Range                    | What it does                                                                                                                                                             | Usage                                                                      |
+| --------------------- | ------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `well_keycap_profile` | "oem"   | "oem", "cherry" or "dsa" | Keycap profile of the key well. The keys are spaced for it and the case leaves room for it. It also sets the default and the least `well_column_gap`                     | Keycap sets in the Cherry or DSA profile                                   |
+| `thumb_key_size`      | 1.25    | 1, 1.25 or 1.5           | Length of the three lower thumb keys, in keyboard units: buy six keycaps of that size. 1.5 needs `well_row_gap` and `well_column_gap` at 0, so it does not go with "dsa" | A bigger target for the thumb (1.5), or a keycap set with only 1u keys (1) |
+
+#### Key well
+
+In the setting names, `c0` is the outer pinky column, `c1` to `c5` are the Q to T columns and `c6` is the short inner
+column.
+
+| Setting                 | Default            | Range                         | What it does                                                                                                                                                                                             | Usage                                                                |
+| ----------------------- | ------------------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `curl_c0_c1`            | 12.5               | 5 to 20                       | How far the number-row and Q-row keys of the outer pinky and Q columns curl up towards you                                                                                                               | Pinkies that curl                                                    |
+| `curl_c2_c3`            | 5                  | 0 to 10                       | The same for the W and E columns                                                                                                                                                                         | Ring and middle fingers that curl                                    |
+| `curl_c4`               | 7.5                | 0 to 14                       | The same for the R column                                                                                                                                                                                | Index fingers that curl                                              |
+| `curl_c5`               | 12.5               | 0 to 14                       | The same for the T column and the inner column                                                                                                                                                           | Index fingers that curl                                              |
+| `roll_c4`               | 5                  | 0 to 8                        | How far the R column tilts sideways, inner edge up. The T and inner columns tilt with it                                                                                                                 | Index fingers that meet the inner columns at an angle                |
+| `roll_c5`               | 10                 | 4 to 14                       | How far the T column tilts in total. With a large `curl_c5` the T and inner columns can touch, and the layout stops                                                                                      | Index fingers that reach far in to the T column                      |
+| `c6_counter_roll`       | 10                 | 8 to 20                       | How much of the T column's tilt the inner column takes back. Too little, and the layout stops: the case would need a step between the two                                                                | A flatter inner column for the index finger                          |
+| `pinky_stagger`         | 0                  | -2 to 6                       | How much further the outer pinky and Q columns sit towards you. Below 0 they move away                                                                                                                   | Short pinkies, or long ones (below 0)                                |
+| `pinky_number_row_back` | 0                  | 0 to 21.88                    | How far the number-row keys of the outer pinky and Q columns move straight back. At the default gaps, at most 1.5 with `pinky_stagger` 0, 1.6 with 2, 1.7 with 4 and 1.9 with 6; `inputs` says the limit | Pressing the pinky columns' number-row keys with the ring finger     |
+| `well_row_gap`          | 0.6                | 0, or 0.3 to 1.2              | Least gap between keycaps in a column; the rows move to it. 0 keeps the measured spacing. At most 1.1 at the default layout; if it is too much, `inputs` says what to change                             | Short fingers (rows closer), or fingertips that catch the next row   |
+| `well_column_gap`       | 0.6, 0.9 for "dsa" | 0, or 0.3 ("dsa": 0.9) to 2.2 | Least gap between keycaps of neighbouring columns; the columns move sideways to it. 0 keeps the measured spacing. Needs a `key_clearance` of at least about half of it; the build says the least         | Narrow hands (columns closer), or fingers that catch the next column |
+
+#### Thumb keys
+
+The lower row is `T3`, `T2` and `N`, from the key well inwards; `U2` and `U3` sit behind `T2` and `N`.
+
+| Setting              | Default | Range    | What it does                                                                                                             | Usage                                                                 |
+| -------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `thumb_distance`     | 0       | 0 to 10  | How much further the thumb keys sit from the key well. 0 is as close as they fit                                         | Long thumbs, or thumbs that rest further from the key well            |
+| `thumb_curve`        | 0       | 0 to 8   | How much more each lower thumb key slopes down to the inner side than the one before. 0 is a flat row                    | Thumbs that roll onto their side as they move inwards                 |
+| `thumb_spacing`      | 0.3     | 0.3 to 4 | Least gap between the keycaps of neighbouring thumb keys                                                                 | Thumbs that press two keys at once                                    |
+| `upper_thumb_tilt`   | 4       | 0 to 15  | How far `U2` and `U3` tilt towards you                                                                                   | Short thumbs that reach back steeply to `U2` and `U3`                 |
+| `upper_thumb_height` | 3       | 0 to 4   | How much higher `U2` and `U3` are than the keys in front of them. At least 2.6 at the defaults; the build says the least | Finding the upper row by feel, without catching it from the lower row |
+
+#### Apply a layout
+
+Change the values in `odyssey.toml`, then run these in order:
+
+```sh
+.venv/bin/python tools/assets.py inputs
+.venv/bin/python -m odyssey build pcb
+.venv/bin/python -m odyssey build case
+```
+
+`inputs` and `build case` stop and say why if the layout can't be built. `build pcb` takes about half an hour and needs
+everything in [How the code is organised](#how-the-code-is-organised). Then order the new boards from `bin/pcb/`: the
+sizes in [Order the boards](#order-the-boards) are for the default layout. To go back to it, undo the change and run
+`git restore case/generator/data pcb bin/pcb`.
+
+### Case settings
+
+These are under `[case]` and change the printed parts; the two columns change the key-well board too. Lengths are in mm.
+
+#### Columns
+
+| Setting        | Default | Range         | What it does                                                                                                                                                                                    | Usage                                 |
+| -------------- | ------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `outer_column` | true    | true or false | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The key-well board is made without them too: run `build pcb` | Hands that never use the outer column |
+| `inner_column` | false   | true or false | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The key-well board is made with them too: run `build pcb`                                     | More keys for the index finger        |
+
+#### Palm rest
+
+| Setting                   | Default | Range     | What it does                                                                                                                                         | Usage                                                                   |
+| ------------------------- | ------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `palm_length`             | 85.0    | 70 to 100 | How far the palm rest reaches in front of the lowest key                                                                                             | Hand size, or a shallow desk                                            |
+| `palm_front_height`       | 28.7    | 20 to 40  | Height of the front edge, below the ridge                                                                                                            | Wrist height                                                            |
+| `palm_front_pinky_height` | 20.4    | 12 to 40  | Height of the front corner on the pinky side                                                                                                         | Palm fit on the pinky side                                              |
+| `palm_apex_height`        | 1.4     | 0 to 3.9  | Height of the highest point, in front of `T3`, above the edge of the thumb opening                                                                   | Palm fit at the thumb                                                   |
+| `palm_apex_offset`        | -9.5    | -25 to 10 | Sideways position of the highest point from the middle of `T3`: above 0 inwards, below 0 towards the pinky. The ridge runs from it to the front edge | Moving the highest point under your palm                                |
+| `palm_inner_slope`        | 8.0     | 3 to 12   | Slope, in degrees, of the front half from the ridge down to the inner side                                                                           | Palm fit on the thumb side                                              |
+| `split_offset`            | 7.0     | 0 to 20   | Least distance from the key openings forward to the seam between case and palm rest                                                                  | Where the seam falls, or a print bed too short for one of the two parts |
+| `split_chamfer`           | 0.8     | 0 to 2    | 45 degree chamfer on both edges of the seam                                                                                                          | Looks                                                                   |
+| `palm_corner_radius`      | 25.0    | 1 to 40   | Radius of the palm rest's front corner on the pinky side. The inner front corner is 1.25 times this                                                  | Looks                                                                   |
+
+#### Inserts, screws and covers
+
+| Setting               | Default | Range       | What it does                                                                                                                                                 | Usage                                                   |
+| --------------------- | ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| `insert_diameter`     | 4.6     | 3.15 to 6   | Outer diameter of your heat-set inserts                                                                                                                      | Heat-set inserts of another brand or size               |
+| `insert_length`       | 5.7     | 3 to 8      | Length of your heat-set inserts                                                                                                                              | Heat-set inserts of another length                      |
+| `ear_diameter`        | 11.0    | 9.05 to 11  | Diameter of the posts that hold the inserts                                                                                                                  | Smaller posts for narrow inserts                        |
+| `screw_hole`          | 3.4     | 3.05 to 3.6 | Diameter of the screw holes in the covers                                                                                                                    | Tight or loose screw holes                              |
+| `screw_head_diameter` | 6.9     | 6.82 to 7   | Width of the countersink for the screw heads                                                                                                                 | Screw heads that don't sit flush                        |
+| `nut_width`           | 5.7     | 5.5 to 5.95 | Width of the pockets for the palm rest's M3 nuts                                                                                                             | Tight or loose nut pockets                              |
+| `cover_thickness`     | 3.0     | 2.2 to 4.75 | Thickness of the covers. A thicker cover lifts the keys and the palm rest. After a change, run `python tools/assets.py inputs`; the build stops until you do | A stiffer base, or keys higher or lower on the desk     |
+| `cover_ledge`         | 2.5     | 1.5 to 4    | Width of the ledge the cover rests on                                                                                                                        | A lower USB-C port, or more support at the cover's edge |
+| `cover_clearance`     | 0.2     | 0.05 to 1   | Gap around each cover in its recess, and between the two covers                                                                                              | Covers that fit tight or loose                          |
+
+#### Back wall and controller
+
+| Setting                 | Default | Range         | What it does                                                                                                                    | Usage                                               |
+| ----------------------- | ------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `usb_port_height`       | 13.0    | 9 to 24       | Height of the middle of the USB-C port above the desk. A lower value is raised to clear the cover's ledge: 10.8 at the defaults | Plug boots large enough to touch the desk           |
+| `usb_port_offset`       | 20.0    | 16 to 30      | Distance sideways from the controller's USB-C socket to the USB-C port, toward the pinky side                                   | Where the cable leaves the back                     |
+| `switch_offset`         | 4.3     | 0.8 to 30     | Gap along the back wall from the USB-C port to the power switch, on the pinky side                                              | Wide plug boots that crowd the power switch         |
+| `switch_clearance`      | 0.35    | 0 to 1.65     | Gap around the power switch's lever                                                                                             | A tight switch lever                                |
+| `battery_slot`          | 6.0     | 5 to 8        | Height of the battery slot under the controller board                                                                           | Thicker batteries                                   |
+| `rail_clearance`        | 0.35    | 0.1 to 1      | Gap between the controller board and the rails over it                                                                          | A controller board that doesn't slide in            |
+| `usb_cable_bend_radius` | 10.0    | 5 to 15       | Bend radius of the USB cable from the back wall to the controller. Larger moves the controller board forward                    | Stiff USB-C extender cables                         |
+| `reserve_header_space`  | true    | true or false | Keeps room for pin headers on the boards' 2x8 and 2x5 positions                                                                 | Hand wiring with pin headers instead of flat cables |
+
+#### Display window
+
+| Setting               | Default | Range         | What it does                                                                                                                                                     | Usage                              |
+| --------------------- | ------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `display_window`      | true    | true or false | A window for the 0.91 in 128x32 OLED display. Its glass sits under a lip, so no light from inside the case shows around it. `false`: no window and no logo plate | Builds without a display           |
+| `display_wall_margin` | 12.6    | 6 to 14       | Distance from the outer face of the inner side wall to the window                                                                                                | Where the display sits on the case |
+
+#### Edges around the keys
+
+| Setting         | Default | Range                            | What it does                                                                                                                                       | Usage                                 |
+| --------------- | ------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `key_clearance` | 1.0     | 0.5 to 1.1                       | Gap between each keycap and the edge of its opening. If the thumb keys must move for it, the build asks you to run `python tools/assets.py inputs` | Keycaps wider than OEM or Cherry      |
+| `rim_side`      | 6.5     | 0 to 10.5, below `keycap_height` | Height of the left and right sides of the case above the plates                                                                                    | Looks                                 |
+| `rim_front`     | 5.0     | 0 to 6.5, below `keycap_height`  | Height of the edge in front of the bottom row above the plates                                                                                     | Looks                                 |
+| `rim_back`      | 5.0     | 0 to 8, below `keycap_height`    | Height of the edge behind the number row above the plates. At least 3.15 at the default layout; the build says the least                           | Looks                                 |
+| `rim_thumb`     | 4.5     | 0 to 6, below `keycap_height`    | Height of the edge around the thumb keys above their plates                                                                                        | Looks                                 |
+| `keycap_height` | 16.0    | 10 to 18                         | Space kept free above each thumb key's plate for its keycap                                                                                        | Tall thumb keycaps, such as SA or MT3 |
+
+#### Outline
+
+| Setting              | Default | Range      | What it does                                                                            | Usage |
+| -------------------- | ------- | ---------- | --------------------------------------------------------------------------------------- | ----- |
+| `back_margin`        | 9.0     | 7 to 30    | Width of the case behind the number-row keycaps, where it is narrowest                  | Looks |
+| `pinky_margin`       | 11.0    | 3 to 30    | Width of the case beside the outer pinky column                                         | Looks |
+| `thumb_margin`       | 10.0    | 8 to 13    | Width of the case outside the thumb keys                                                | Looks |
+| `corner_radius`      | 20.0    | 1 to 38    | Radius of the two back corners. Above about 25 the back moves out to fit the controller | Looks |
+| `top_edge_round`     | 2.5     | 0 to 6     | Radius of the round on the outer top edge                                               | Looks |
+| `opening_edge_round` | 1.5     | 0.5 to 2.5 | Radius of the round on the edges of the key openings                                    | Looks |
+
+#### Shell
+
+| Setting           | Default | Range      | What it does                                                                                                                                                                                                  | Usage                                           |
+| ----------------- | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `top_skin`        | 3.0     | 2 to 3.5   | Thickness of the top of the case                                                                                                                                                                              | Weaker or stiffer resins, or saving resin       |
+| `wall_thickness`  | 3.0     | 2 to 3     | Thickness of the outer wall                                                                                                                                                                                   | Weaker resins, or saving resin and weight       |
+| `skin_min`        | 1.2     | 0.8 to 1.3 | Least thickness of the top where it thins over the boards, and of the lip over the display's glass. Plus `board_clearance`, 1.29 to 1.4 at the default layout: 1.09 to 1.2 with the default `board_clearance` | Brittle resins that crack where the top is thin |
+| `board_clearance` | 0.2     | 0 to 1     | Gap between the boards and the inside of the top                                                                                                                                                              | Boards that don't fit under the top             |
+
+#### Build
+
+| Setting              | Default | Range         | What it does                                                                                   | Usage                                                     |
+| -------------------- | ------- | ------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
+| `surface_resolution` | 0.3     | 0.15 to 0.5   | Grid step of the top surface. Smaller is finer and slower                                      | Quick test builds, or a smoother top for the final print  |
+| `skin_map`           | true    | true or false | Writes `skin_map.png`, a picture of how thick the top of the case is                           | Finding thin spots after changing the shell or the layout |
+| `flex_renders`       | true    | true or false | Writes `flexcav_sections.png` and `flexcav_bottom.png`, pictures of the boards inside the case | Checking the boards' fit after moving keys                |
+
+#### Any other setting
+
+Any number read with `setting('NAME', default)` in `case/generator/stages/` can be set by that name under
+`[case.advanced]`. Nothing checks its range.
+
+### Output
+
+These are under `[output]`.
+
+| Setting       | Default                      | Range                                    | What it does                                                | Usage                                               |
+| ------------- | ---------------------------- | ---------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------- |
+| `halves`      | `["L", "R"]`                 | `["L"]`, `["R"]` or both                 | Which halves to write                                       | Printing or testing one half at a time              |
+| `format`      | `"3mf"`                      | `"stl"`, `"obj"` or `"ply"`              | Also writes the parts in this format; 3MF is always written | Slicers or print services that don't take 3MF       |
+| `controllers` | `["nice_nano", "puchi_ble"]` | `["nice_nano"]`, `["puchi_ble"]` or both | Which controllers `build firmware` makes the files for      | A faster firmware build for the controller you have |
 
 ## Order the boards
 
@@ -158,8 +352,26 @@ Once the case is closed, use keys instead of the reset button. Hold the Mod key 
 half) and press the inner key of the second row, on the half you want to flash. Both halves must be on and connected to
 each other. That key is in the inner column: without it, first [give it another place](#keys-of-the-inner-column).
 
-To change the keymap or the display, see [Change the keymap](#change-the-keymap) and
-[Display options](#display-options).
+To change the keymap, see [Change the keymap](#change-the-keymap).
+
+### Display options
+
+For these you build the firmware yourself.
+
+- Flip turns the picture upside down. In `firmware/build.yaml`, add `odyssey_oled_flip` after `odyssey_oled`, then build
+  on GitHub.
+- Portrait turns the picture by a quarter, so that its lines run across the short side of the window. Add
+  `CONFIG_ODYSSEY_OLED_PORTRAIT=y` to `firmware/config/odyssey_left.conf` and `odyssey_right.conf`. Then build on GitHub
+  or run `make oled` in `firmware/`.
+- Boot logo: each display shows the Odyssey logo for 2 seconds at start. To change the time, set
+  `CONFIG_ODYSSEY_BOOT_LOGO_MS=2000` (milliseconds) in the same two files. `CONFIG_ODYSSEY_BOOT_LOGO=n` turns it off.
+
+`make variants` in `firmware/` builds four common choices on your computer: the left half flipped, portrait for the left
+and for the right half, and the right half in flipped portrait. Add `CONTROLLER=puchi_ble` to any `make` in `firmware/`
+to build for the Puchi-BLE controller.
+
+The builds apply the fixes in `firmware/config/patches/zmk/` to ZMK until ZMK has them: one keeps the lighting's on /
+off apart from its idle auto-off, which ZMK would save as your own choice, so the LEDs stayed off after idle.
 
 ## Assemble
 
@@ -293,13 +505,6 @@ never to each other.
 Each table shows one half from above; the first column of the left table and the last column of the right table are the
 outer column.
 
-### Keys of the inner column
-
-The inner column is left out by default (`inner_column`), but the keymap still has keys there. The Mod and number pad
-keys are also on the lower inner thumb keys, so you reach them without the column. The two bootloader keys of the Mod
-layer are only in the column: without it, move them to places you have before you close the case, see
-[Change the keymap](#change-the-keymap).
-
 ### Layers
 
 Base layer, left half:
@@ -370,6 +575,13 @@ Mod layer (hold the Mod key, then press):
 
 To pair another computer, choose a free number and pair with "Odyssey" on that computer.
 
+### Keys of the inner column
+
+The inner column is left out by default (`inner_column`), but the keymap still has keys there. The Mod and number pad
+keys are also on the lower inner thumb keys, so you reach them without the column. The two bootloader keys of the Mod
+layer are only in the column: without it, move them to places you have before you close the case, see
+[Change the keymap](#change-the-keymap).
+
 ### Change the keymap
 
 Edit `firmware/config/odyssey.keymap`: each layer is drawn like the keyboard, and the comment at the top explains the
@@ -382,204 +594,6 @@ firmware and flash the left half (the keymap runs there):
 
 ZMK Studio (a keymap editor that works over USB) is built into the left half, so you can also change keys without
 building: connect the left half over USB, open ZMK Studio and, when it asks, hold the Mod key and press Esc.
-
-### Display options
-
-For these you build the firmware yourself.
-
-- Flip turns the picture upside down. In `firmware/build.yaml`, add `odyssey_oled_flip` after `odyssey_oled`, then build
-  on GitHub.
-- Portrait turns the picture by a quarter, so that its lines run across the short side of the window. Add
-  `CONFIG_ODYSSEY_OLED_PORTRAIT=y` to `firmware/config/odyssey_left.conf` and `odyssey_right.conf`. Then build on GitHub
-  or run `make oled` in `firmware/`.
-- Boot logo: each display shows the Odyssey logo for 2 seconds at start. To change the time, set
-  `CONFIG_ODYSSEY_BOOT_LOGO_MS=2000` (milliseconds) in the same two files. `CONFIG_ODYSSEY_BOOT_LOGO=n` turns it off.
-
-`make variants` in `firmware/` builds four common choices on your computer: the left half flipped, portrait for the left
-and for the right half, and the right half in flipped portrait. Add `CONTROLLER=puchi_ble` to any `make` in `firmware/`
-to build for the Puchi-BLE controller.
-
-The builds apply the fixes in `firmware/config/patches/zmk/` to ZMK until ZMK has them: one keeps the lighting's on /
-off apart from its idle auto-off, which ZMK would save as your own choice, so the LEDs stayed off after idle.
-
-## Change the case
-
-The case is built from [`odyssey.toml`](odyssey.toml). Every value in it is the default: delete a line to go back to it.
-To keep several versions, copy the file and build with `--config FILE`. A value outside its range is refused. An extreme
-value inside it can still stop the build; the message names the setting to change.
-
-The build runs on Linux. It needs Python 3.14 and [Flatpak](https://flatpak.org), which installs Blender:
-
-```sh
-python3.14 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-flatpak install flathub org.blender.Blender
-.venv/bin/python -m odyssey build case
-```
-
-The parts go to `bin/case/`. A build takes about 5 minutes and up to 6 GB of memory. `--low-memory` (Linux with systemd)
-stops it at 10 GB, before it can freeze your computer.
-
-### Case settings
-
-These are under `[case]` and change only the printed parts. Lengths are in mm.
-
-#### Palm rest
-
-| Setting                   | Default | Range       | What it does                                                                                                                                         | Usage                                                                   |
-| ------------------------- | ------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `palm_length`             | 85.0    | 70 to 100   | How far the palm rest reaches in front of the lowest key                                                                                             | Hand size, or a shallow desk                                            |
-| `palm_front_height`       | 28.7    | 20 to 40    | Height of the front edge, below the ridge                                                                                                            | Wrist height                                                            |
-| `palm_apex_height`        | 1.4     | 0 to 3.9    | Height of the highest point, in front of `T3`, above the edge of the thumb opening                                                                   | Palm fit at the thumb                                                   |
-| `palm_apex_offset`        | -9.5    | -25 to 10   | Sideways position of the highest point from the middle of `T3`: above 0 inwards, below 0 towards the pinky. The ridge runs from it to the front edge | Moving the highest point under your palm                                |
-| `palm_inner_slope`        | 8.0     | 3 to 12     | Slope, in degrees, of the front half from the ridge down to the inner side                                                                           | Palm fit on the thumb side                                              |
-| `palm_front_pinky_height` | 20.4    | 12 to 40    | Height of the front corner on the pinky side                                                                                                         | Palm fit on the pinky side                                              |
-| `split_offset`            | 7.0     | 0 to 20     | Least distance from the key openings forward to the seam between case and palm rest                                                                  | Where the seam falls, or a print bed too short for one of the two parts |
-| `split_chamfer`           | 0.8     | 0 to 2      | 45 degree chamfer on both edges of the seam                                                                                                          | Looks                                                                   |
-| `nut_width`               | 5.7     | 5.5 to 5.95 | Width of the pockets for the palm rest's M3 nuts                                                                                                     | Tight or loose nut pockets                                              |
-
-#### Keys and lips
-
-| Setting         | Default | Range                            | What it does                                                                                                                                                                                    | Usage                                 |
-| --------------- | ------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `key_clearance` | 1.0     | 0.5 to 1.1                       | Gap between each keycap and the edge of its opening. If the thumb keys must move for it, the build asks you to run `python tools/assets.py inputs`                                              | Keycaps wider than OEM or Cherry      |
-| `keycap_height` | 16.0    | 10 to 18                         | Space kept free above each thumb key's plate for its keycap                                                                                                                                     | Tall thumb keycaps, such as SA or MT3 |
-| `rim_side`      | 6.5     | 0 to 10.5, below `keycap_height` | Height of the left and right sides of the case above the plates                                                                                                                                 | Looks                                 |
-| `rim_front`     | 5.0     | 0 to 6.5, below `keycap_height`  | Height of the edge in front of the bottom row above the plates                                                                                                                                  | Looks                                 |
-| `rim_back`      | 5.0     | 0 to 8, below `keycap_height`    | Height of the edge behind the number row above the plates. At least 3.15 at the default layout; the build says the least                                                                        | Looks                                 |
-| `rim_thumb`     | 4.5     | 0 to 6, below `keycap_height`    | Height of the edge around the thumb keys above their plates                                                                                                                                     | Looks                                 |
-| `outer_column`  | true    | true or false                    | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The key-well board is made without them too: run `build pcb` | Hands that never use the outer column |
-| `inner_column`  | false   | true or false                    | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The key-well board is made with them too: run `build pcb`                                     | More keys for the index finger        |
-
-#### Outline
-
-| Setting              | Default | Range      | What it does                                                                                        | Usage |
-| -------------------- | ------- | ---------- | --------------------------------------------------------------------------------------------------- | ----- |
-| `back_margin`        | 9.0     | 7 to 30    | Width of the case behind the number-row keycaps, where it is narrowest                              | Looks |
-| `pinky_margin`       | 11.0    | 3 to 30    | Width of the case beside the outer pinky column                                                     | Looks |
-| `thumb_margin`       | 10.0    | 8 to 13    | Width of the case outside the thumb keys                                                            | Looks |
-| `corner_radius`      | 20.0    | 1 to 38    | Radius of the two back corners. Above about 25 the back moves out to fit the controller             | Looks |
-| `palm_corner_radius` | 25.0    | 1 to 40    | Radius of the palm rest's front corner on the pinky side. The inner front corner is 1.25 times this | Looks |
-| `top_edge_round`     | 2.5     | 0 to 6     | Radius of the round on the outer top edge                                                           | Looks |
-| `opening_edge_round` | 1.5     | 0.5 to 2.5 | Radius of the round on the edges of the key openings                                                | Looks |
-
-#### Bottom covers and inserts
-
-| Setting               | Default | Range       | What it does                                                                                                                                                 | Usage                                                   |
-| --------------------- | ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| `insert_diameter`     | 4.6     | 3.15 to 6   | Outer diameter of your heat-set inserts                                                                                                                      | Heat-set inserts of another brand or size               |
-| `insert_length`       | 5.7     | 3 to 8      | Length of your heat-set inserts                                                                                                                              | Heat-set inserts of another length                      |
-| `cover_clearance`     | 0.2     | 0.05 to 1   | Gap around each cover in its recess, and between the two covers                                                                                              | Covers that fit tight or loose                          |
-| `screw_hole`          | 3.4     | 3.05 to 3.6 | Diameter of the screw holes in the covers                                                                                                                    | Tight or loose screw holes                              |
-| `screw_head_diameter` | 6.9     | 6.82 to 7   | Width of the countersink for the screw heads                                                                                                                 | Screw heads that don't sit flush                        |
-| `cover_thickness`     | 3.0     | 2.2 to 4.75 | Thickness of the covers. A thicker cover lifts the keys and the palm rest. After a change, run `python tools/assets.py inputs`; the build stops until you do | A stiffer base, or keys higher or lower on the desk     |
-| `cover_ledge`         | 2.5     | 1.5 to 4    | Width of the ledge the cover rests on                                                                                                                        | A lower USB-C port, or more support at the cover's edge |
-| `ear_diameter`        | 11.0    | 9.05 to 11  | Diameter of the posts that hold the inserts                                                                                                                  | Smaller posts for narrow inserts                        |
-
-#### Back wall and controller
-
-| Setting                 | Default | Range         | What it does                                                                                                                    | Usage                                               |
-| ----------------------- | ------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `usb_port_height`       | 13.0    | 9 to 24       | Height of the middle of the USB-C port above the desk. A lower value is raised to clear the cover's ledge: 10.8 at the defaults | Plug boots large enough to touch the desk           |
-| `usb_port_offset`       | 20.0    | 16 to 30      | Distance sideways from the controller's USB-C socket to the USB-C port, toward the pinky side                                   | Where the cable leaves the back                     |
-| `battery_slot`          | 6.0     | 5 to 8        | Height of the battery slot under the controller board                                                                           | Thicker batteries                                   |
-| `switch_offset`         | 4.3     | 0.8 to 30     | Gap along the back wall from the USB-C port to the power switch, on the pinky side                                              | Wide plug boots that crowd the power switch         |
-| `usb_cable_bend_radius` | 10.0    | 5 to 15       | Bend radius of the USB cable from the back wall to the controller. Larger moves the controller board forward                    | Stiff USB-C extender cables                         |
-| `reserve_header_space`  | true    | true or false | Keeps room for pin headers on the boards' 2x8 and 2x5 positions                                                                 | Hand wiring with pin headers instead of flat cables |
-| `rail_clearance`        | 0.35    | 0.1 to 1      | Gap between the controller board and the rails over it                                                                          | A controller board that doesn't slide in            |
-| `switch_clearance`      | 0.35    | 0 to 1.65     | Gap around the power switch's lever                                                                                             | A tight switch lever                                |
-
-#### Display
-
-| Setting               | Default | Range         | What it does                                                                                                                                                     | Usage                              |
-| --------------------- | ------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `display_window`      | true    | true or false | A window for the 0.91 in 128x32 OLED display. Its glass sits under a lip, so no light from inside the case shows around it. `false`: no window and no logo plate | Builds without a display           |
-| `display_wall_margin` | 12.6    | 6 to 14       | Distance from the outer face of the inner side wall to the window                                                                                                | Where the display sits on the case |
-
-#### Shell
-
-| Setting           | Default | Range      | What it does                                                                                                                                                                                                  | Usage                                           |
-| ----------------- | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `top_skin`        | 3.0     | 2 to 3.5   | Thickness of the top of the case                                                                                                                                                                              | Weaker or stiffer resins, or saving resin       |
-| `wall_thickness`  | 3.0     | 2 to 3     | Thickness of the outer wall                                                                                                                                                                                   | Weaker resins, or saving resin and weight       |
-| `skin_min`        | 1.2     | 0.8 to 1.3 | Least thickness of the top where it thins over the boards, and of the lip over the display's glass. Plus `board_clearance`, 1.29 to 1.4 at the default layout: 1.09 to 1.2 with the default `board_clearance` | Brittle resins that crack where the top is thin |
-| `board_clearance` | 0.2     | 0 to 1     | Gap between the boards and the inside of the top                                                                                                                                                              | Boards that don't fit under the top             |
-
-#### Output
-
-Under `[output]`.
-
-| Setting       | Default                      | Range                                    | What it does                                                | Usage                                               |
-| ------------- | ---------------------------- | ---------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------- |
-| `halves`      | `["L", "R"]`                 | `["L"]`, `["R"]` or both                 | Which halves to write                                       | Printing or testing one half at a time              |
-| `format`      | `"3mf"`                      | `"stl"`, `"obj"` or `"ply"`              | Also writes the parts in this format; 3MF is always written | Slicers or print services that don't take 3MF       |
-| `controllers` | `["nice_nano", "puchi_ble"]` | `["nice_nano"]`, `["puchi_ble"]` or both | Which controllers `build firmware` makes the files for      | A faster firmware build for the controller you have |
-
-#### Build
-
-| Setting              | Default | Range         | What it does                                                                                   | Usage                                                     |
-| -------------------- | ------- | ------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `surface_resolution` | 0.3     | 0.15 to 0.5   | Grid step of the top surface. Smaller is finer and slower                                      | Quick test builds, or a smoother top for the final print  |
-| `skin_map`           | true    | true or false | Writes `skin_map.png`, a picture of how thick the top of the case is                           | Finding thin spots after changing the shell or the layout |
-| `flex_renders`       | true    | true or false | Writes `flexcav_sections.png` and `flexcav_bottom.png`, pictures of the boards inside the case | Checking the boards' fit after moving keys                |
-
-#### Any other setting
-
-Any number read with `setting('NAME', default)` in `case/generator/stages/` can be set by that name under
-`[case.advanced]`. Nothing checks its range.
-
-### Move the keys
-
-The settings under `[layout]` move the keys. Moved keys need new boards and a new case: see
-[Apply a layout](#apply-a-layout). The controller board stays the same. Angles are in degrees, lengths in mm.
-
-#### Columns
-
-In the setting names, `c0` is the outer pinky column, `c1` to `c5` are the Q to T columns and `c6` is the short inner
-column.
-
-| Setting                 | Default            | Range                         | What it does                                                                                                                                                                                             | Usage                                                                |
-| ----------------------- | ------------------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `pinky_stagger`         | 0                  | -2 to 6                       | How much further the outer pinky and Q columns sit towards you. Below 0 they move away                                                                                                                   | Short pinkies, or long ones (below 0)                                |
-| `curl_c0_c1`            | 12.5               | 5 to 20                       | How far the number-row and Q-row keys of the outer pinky and Q columns curl up towards you                                                                                                               | Pinkies that curl                                                    |
-| `curl_c2_c3`            | 5                  | 0 to 10                       | The same for the W and E columns                                                                                                                                                                         | Ring and middle fingers that curl                                    |
-| `curl_c4`               | 7.5                | 0 to 14                       | The same for the R column                                                                                                                                                                                | Index fingers that curl                                              |
-| `curl_c5`               | 12.5               | 0 to 14                       | The same for the T column and the inner column                                                                                                                                                           | Index fingers that curl                                              |
-| `roll_c4`               | 5                  | 0 to 8                        | How far the R column tilts sideways, inner edge up. The T and inner columns tilt with it                                                                                                                 | Index fingers that meet the inner columns at an angle                |
-| `roll_c5`               | 10                 | 4 to 14                       | How far the T column tilts in total. With a large `curl_c5` the T and inner columns can touch, and the layout stops                                                                                      | Index fingers that reach far in to the T column                      |
-| `well_row_gap`          | 0.6                | 0, or 0.3 to 1.2              | Least gap between keycaps in a column; the rows move to it. 0 keeps the measured spacing. At most 1.1 at the default layout; if it is too much, `inputs` says what to change                             | Short fingers (rows closer), or fingertips that catch the next row   |
-| `well_column_gap`       | 0.6, 0.9 for "dsa" | 0, or 0.3 ("dsa": 0.9) to 2.2 | Least gap between keycaps of neighbouring columns; the columns move sideways to it. 0 keeps the measured spacing. Needs a `key_clearance` of at least about half of it; the build says the least         | Narrow hands (columns closer), or fingers that catch the next column |
-| `pinky_number_row_back` | 0                  | 0 to 21.88                    | How far the number-row keys of the outer pinky and Q columns move straight back. At the default gaps, at most 1.5 with `pinky_stagger` 0, 1.6 with 2, 1.7 with 4 and 1.9 with 6; `inputs` says the limit | Pressing the pinky columns' number-row keys with the ring finger     |
-| `c6_counter_roll`       | 10                 | 8 to 20                       | How much of the T column's tilt the inner column takes back. Too little, and the layout stops: the case would need a step between the two                                                                | A flatter inner column for the index finger                          |
-| `well_keycap_profile`   | "oem"              | "oem", "cherry" or "dsa"      | Keycap profile of the key well. The keys are spaced for it and the case leaves room for it. It also sets the default and the least `well_column_gap`                                                     | Keycap sets in the Cherry or DSA profile                             |
-
-#### Thumb keys
-
-The lower row is `T3`, `T2` and `N`, from the key well inwards; `U2` and `U3` sit behind `T2` and `N`.
-
-| Setting              | Default | Range          | What it does                                                                                                                                                             | Usage                                                                      |
-| -------------------- | ------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `thumb_distance`     | 0       | 0 to 10        | How much further the thumb keys sit from the key well. 0 is as close as they fit                                                                                         | Long thumbs, or thumbs that rest further from the key well                 |
-| `thumb_curve`        | 0       | 0 to 8         | How much more each lower thumb key slopes down to the inner side than the one before. 0 is a flat row                                                                    | Thumbs that roll onto their side as they move inwards                      |
-| `upper_thumb_tilt`   | 4       | 0 to 15        | How far `U2` and `U3` tilt towards you                                                                                                                                   | Short thumbs that reach back steeply to `U2` and `U3`                      |
-| `upper_thumb_height` | 3       | 0 to 4         | How much higher `U2` and `U3` are than the keys in front of them. At least 2.6 at the defaults; the build says the least                                                 | Finding the upper row by feel, without catching it from the lower row      |
-| `thumb_spacing`      | 0.3     | 0.3 to 4       | Least gap between the keycaps of neighbouring thumb keys                                                                                                                 | Thumbs that press two keys at once                                         |
-| `thumb_key_size`     | 1.25    | 1, 1.25 or 1.5 | Length of the three lower thumb keys, in keyboard units: buy six keycaps of that size. 1.5 needs `well_row_gap` and `well_column_gap` at 0, so it does not go with "dsa" | A bigger target for the thumb (1.5), or a keycap set with only 1u keys (1) |
-
-#### Apply a layout
-
-Change the values in `odyssey.toml`, then run these in order:
-
-```sh
-.venv/bin/python tools/assets.py inputs
-.venv/bin/python -m odyssey build pcb
-.venv/bin/python -m odyssey build case
-```
-
-`inputs` and `build case` stop and say why if the layout can't be built. `build pcb` takes about half an hour and needs
-everything in [How the code is organised](#how-the-code-is-organised). Then order the new boards from `bin/pcb/`: the
-sizes in [Order the boards](#order-the-boards) are for the default layout. To go back to it, undo the change and run
-`git restore case/generator/data pcb bin/pcb`.
 
 ## How the code is organised
 
@@ -596,7 +610,7 @@ sizes in [Order the boards](#order-the-boards) are for the default layout. To go
 You can also run one step, for example `.venv/bin/python -m odyssey build pcb`. The command is in `odyssey.py`. Logs and
 half-finished files go to `out/`. `case`, `pcb` and `renders` also remake the 3D models in `bin/case/`.
 
-`case` and `renders` need only the setup in [Change the case](#change-the-case). `pcb` takes about half an hour and
+`case` and `renders` need only the setup in [Set up the build](#set-up-the-build). `pcb` takes about half an hour and
 replaces the finished boards in `pcb/`. It also needs KiCad 10 (`flatpak install flathub org.kicad.KiCad`), gcc,
 ImageMagick and zip; `assembly` needs only KiCad. `firmware` needs make, and Docker or Podman. If something is missing,
 the build says so before it starts.
