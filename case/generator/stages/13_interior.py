@@ -8,7 +8,7 @@ but never thinner than SKIN_MIN. A board closer than SKIN_MIN to the visible top
 check); stage 20 reports the rest of the boards that still don't fit. Between two thin
 spots, a narrow ridge of thick skin is smoothed away (SKIN_BLEND).
 
-Takes:    the top on the fine grid (07); the well floor and the holders (09); the board clearance
+Takes:    the top on the fine grid (07); the well floor, the holders and WALL_EPSILON (09); the board clearance
           (03); the dimensions of stage 10; body.
 Provides: body                                with the recess for the cover and the interior cut
           visible_top                         height of the visible top on the fine grid: the floor in
@@ -469,8 +469,22 @@ def is_open_below(solid):
     return solid.volume() > 20.0 and np.asarray(solid.bounding_box())[2] < COVER_T
 
 
+def switch_hole(key):
+    """The holder's hole for the key's switch (envelopes.cavity_boxes), in place. Its sides reach WALL_EPSILON into the
+    holder, so that the two don't meet face to face.
+    """
+    low, high = np.asarray(envelopes.cavity_boxes(envelopes.HALF_1U * key['u'])[0], float)
+    low[:2] -= WALL_EPSILON
+    high[:2] += WALL_EPSILON
+    return m3.Manifold.cube(list(high - low)).translate(list(low)).transform(key['M'][:3, :4])
+
+
+# A holder's hole is the switch's (stage 09 leaves it empty): the hollow stays out of it, as out of the holder. Between
+# the holder's bottom and the collar, it would otherwise lie on the hole's walls face to face, and the cut would leave
+# films there.
 hollows = (
-    open_interior - m3.Manifold.batch_boolean([all_holders, collars, ears], m3.OpType.Add)
+    open_interior
+    - m3.Manifold.batch_boolean([all_holders, collars, ears] + [switch_hole(key) for key in KEYS], m3.OpType.Add)
 ).decompose()
 hollow = m3.Manifold.batch_boolean(
     [q for q in hollows if is_open_below(q)] or [m3.Manifold()], m3.OpType.Add
