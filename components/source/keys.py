@@ -8,8 +8,9 @@
 
 The keycaps are of the profile of the layout (well_keycap_profile): the real outside of each row's cap
 (case/source/layout/keycaps.py), with the profile's dish cut back in. A thumb key has the bottom row's
-cap, as in the case (case_keys.py): the longer caps of a set are that row's. It lies along the key,
-turned a quarter, its low back toward the key well.
+cap, as in the case (case_keys.py): the longer caps of a set are that row's. A cap longer than 1u lies along the key,
+turned a quarter, its low back toward the key well, as its switch (holders.switch_frame); a 1u cap sits as on the key
+well, its low back to the back.
 
 In mm. Not for printing.
 """
@@ -98,7 +99,7 @@ def make_keycap(profile, row, thumb_units=None):
     corners = [outside, outside * INSIDE, make_dish(profile, data['rows'][name])]
     outer, inner, dish = [m3.Manifold.hull_points(c) for c in corners]
     solids = [unfold_walls(outer), inner, dish]
-    if thumb_units:
+    if thumb_units and thumb_units > 1:
         solids = [s.warp_batch(lambda p: keycaps.longer(p @ QUARTER_TURN, thumb_units)) for s in solids]
     outer, inner, dish = solids
     post = cylinder(20, 2.75, 2.75, 48).translate([0, 0, data['stem_inset']])
