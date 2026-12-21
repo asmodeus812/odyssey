@@ -661,8 +661,8 @@ def main():
     moved = [key for key in frames if np.abs(frames[key] - base[key]).max() > 1e-7]
 
     for key in layout['keys']:
-        if key['id'] in moved:
-            key['matrix'] = frames[key['id']].round(9).tolist()
+        if key['id'] in moved:  # unrounded: the limits that held them were measured on these frames, not rounded ones
+            key['matrix'] = frames[key['id']].tolist()
         # notes on how the base layout was measured: not true of the shaped one
         key.pop('matrix_raw', None)
         key.pop('source', None)
