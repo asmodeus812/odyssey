@@ -194,66 +194,88 @@ def report_display_gaps():
         )
 
 
-def points_around_window():
-    """Points around the display window, at the height of the glass."""
-    points = []
-    for distance in (WINDOW_CHAMFER + 0.3, WINDOW_CHAMFER + 1.0, WINDOW_CHAMFER + 2.0, WINDOW_CHAMFER + 3.0):
-        half_l, half_w = WINDOW_HALF_L + distance, WINDOW_HALF_W + distance
-        for t in np.linspace(-1, 1, 41):
-            edges = ((t * half_l, half_w), (t * half_l, -half_w))
-            ends = ((half_l, t * half_w), (-half_l, t * half_w))
-            points += [
-                display_centre + s * display_along + w * display_across for s, w in edges + ends
-            ]
-    return np.array(points)
+def module_points(s, w):
+    """Points on the shelf over the module, at its s and w."""
+    return display_centre + np.multiply.outer(s, display_along) + np.multiply.outer(w, display_across)
 
 
-def points_in_window():
-    along = np.linspace(-WINDOW_HALF_L + 0.3, WINDOW_HALF_L - 0.3, 9)
-    across = np.linspace(-WINDOW_HALF_W + 0.3, WINDOW_HALF_W - 0.3, 5)
-    return np.array(
-        [display_centre + (s * display_along + w * display_across) for w in across for s in along]
+def ring_points(half_l, half_w):
+    """Points around a rectangle on the module."""
+    t = np.linspace(-1, 1, 41)
+    s = np.r_[t * half_l, t * half_l, np.full(41, half_l), np.full(41, -half_l)]
+    w = np.r_[np.full(41, half_w), np.full(41, -half_w), t * half_w, t * half_w]
+    return module_points(s, w)
+
+
+def points_over_gap():
+    """Points on the glass's edge and in the gap between the glass and its seat."""
+    gap_middle = (WINDOW_HALF_L - GLASS_CLEARANCE / 2, WINDOW_HALF_W - GLASS_CLEARANCE / 2)
+    return np.concatenate([ring_points(GLASS_LENGTH / 2, GLASS_WIDTH / 2), ring_points(*gap_middle)])
+
+
+def points_around_seat():
+    """Points on the flat top around the glass's seat."""
+    return np.concatenate(
+        [ring_points(WINDOW_HALF_L + d, WINDOW_HALF_W + d) for d in (WINDOW_CHAMFER / 2, WINDOW_CHAMFER)]
     )
 
 
-def report_display_flushness():
-    """Shine rays down on the finished case, around the window and through it, to check it."""
+def points_over_view():
+    """Points on the viewing area, where it lies on the left half's display and where on the right one's."""
+    view_end = GLASS_LENGTH / 2 + GLASS_START - VIEW_START
+    s = np.linspace(view_end - VIEW_LENGTH, view_end, 13)
+    across = np.linspace(-VIEW_WIDTH / 2, VIEW_WIDTH / 2, 7)
+    w = np.r_[across - VIEW_OFFSET, across + VIEW_OFFSET]
+    return module_points(*[grid.ravel() for grid in np.meshgrid(s, w)])
+
+
+def report_display_window():
+    """Shine rays down the window's normal on the finished case. Over the glass's edge and the gap around the glass,
+    they must meet the case above the glass's top: the lip covers them, so no light from inside comes past the glass.
+    Around the seat, they must meet the flat top LIP above the glass's top. Over the viewing area they must meet no
+    case above the glass's top.
+    """
+    if not HAS_DISPLAY:
+        print('OLED: window check: no display window')
+        return
     surface = mesh_from_solid(case)
 
     def height_over_glass(points):
-        """The height at which each ray hits the case, above the glass."""
-        n = len(points)
-        hits = surface.ray.intersects_location(
-            np.c_[points[:, :2], np.full(n, 150.0)],
-            np.tile([0, 0, -1.0], (n, 1)),
-            multiple_hits=False,
-        )[0]
-        dx, dy = hits[:, 0] - display_centre[0], hits[:, 1] - display_centre[1]
-        return hits[:, 2] - (
-            display_centre[2]
-            - (display_normal[0] * dx + display_normal[1] * dy) / display_normal[2]
+        """How far above the glass's top each ray first meets the case; -inf where it meets none."""
+        start = points + (LIP + 3.0) * display_normal
+        hits, rays, _ = surface.ray.intersects_location(
+            start, np.tile(-display_normal, (len(points), 1)), multiple_hits=False
         )
+        height = np.full(len(points), -np.inf)
+        height[rays] = (hits - display_centre) @ display_normal - glass_top
+        return height
 
-    around, inside = height_over_glass(points_around_window()), height_over_glass(
-        points_in_window()
-    )
+    gap = height_over_glass(points_over_gap())
+    around = height_over_glass(points_around_seat())
+    view = height_over_glass(points_over_view())
+    ok = (gap > 1e-3).all() and (np.abs(around - LIP) <= WINDOW_FLAT).all() and (view <= 1e-3).all()
     print(
-        'OLED: flushness: case top 0.7..3.4 mm outside the window (%d rays) minus the glass-top plane:'
-        ' %.3f .. %.3f mm (mean %.3f); rays inside the window hit z - glass top: %.2f .. %.2f (should be'
-        ' <= -2.6: through the window)'
+        'OLED: window check: over the glass edge and the gap around it %d of %d rays meet no case above the glass'
+        ' (lowest %.3f); the top around the seat stands %.3f .. %.3f above the glass top (%d rays, need %.2f +- %.2f);'
+        ' over the viewing area %d of %d rays meet the case above the glass: %s'
         % (
-            len(around),
+            np.sum(gap <= 1e-3),
+            len(gap),
+            gap.min(),
             around.min(),
             around.max(),
-            around.mean(),
-            inside.min() if len(inside) else np.nan,
-            inside.max() if len(inside) else np.nan,
+            len(around),
+            LIP,
+            WINDOW_FLAT,
+            np.sum(view > 1e-3),
+            len(view),
+            'OK' if ok else 'FAIL',
         )
     )
 
 
 report_display_gaps()
-report_display_flushness()
+report_display_window()
 if HAS_DISPLAY:
     export_stl(display_module, base_path + '_display.stl')
 

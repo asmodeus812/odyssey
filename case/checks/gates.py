@@ -145,6 +145,15 @@ def check_fit(gates, log):
     gates.check('part fit: every pair clear', ok, info)
 
 
+def check_display_window(gates, log):
+    """The lip of the display window covers the glass's edge, the top around it is flat, and the viewing area is
+    clear (case/generator/stages/19_export.py). Passes without a window.
+    """
+    match = re.search(r'OLED: window check: (.*)', log)
+    ok = bool(match) and (match.group(1) == 'no display window' or match.group(1).endswith(': OK'))
+    gates.check('display window: lip over the glass edge, view clear', ok, match.group(1) if match else 'missing')
+
+
 def check_log(gates, log):
     print('== build log gates')
     check_parts(gates, log)
@@ -154,6 +163,7 @@ def check_log(gates, log):
     check_skin(gates, log)
     check_reach(gates, log)
     check_fit(gates, log)
+    check_display_window(gates, log)
 
 
 # ---------------------------------------------------------------- the case's mesh
