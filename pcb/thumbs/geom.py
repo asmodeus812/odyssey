@@ -33,13 +33,15 @@ from typing import NamedTuple
 
 import numpy as np
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'case', 'generator'))
 try:
     from shapely.geometry import LineString, Polygon, box
     from shapely.ops import unary_union
+    from thumb_way_in import MAX_ROWS_OVERLAP, ThumbRows  # the board's upper row on its way into the case
 except ImportError:  # KiCad's python: gen_thumbs.py only needs the constants
     pass
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = os.path.join(HERE, '..', 'lib')
 sys.path.insert(0, LIB)
 from flex_layout import (  # noqa: E402
@@ -126,17 +128,23 @@ MOLEX_BOX = (14.45, 5.4, 5.6)  # Molex 39-53-2105
 HEADER_BOX = (12.7, 5.1, 12.0)  # a 2x5 header with a plug
 
 
-def key_frames(side):
-    """The keys' board frames, from their switches' (the holders'), and how far each key's switch is turned in its
-    frame, degrees: a quarter on the lower keys when their switches sit as the keys, their x along the row.
-    """
+def holder_frames():
+    """The thumb keys' switch frames (the holders'), the left half's, from the case's holders."""
     meta = read_holders()
     frames = {}
     for key, matrix in zip(meta['ids'], meta['trsfs']):
         if key in KEYS:
             frame = np.array(matrix, float).reshape(4, 4)
             frame[2, 3] -= meta['floorZ']
-            frames[key] = pcb_frame(frame, side)
+            frames[key] = frame
+    return frames
+
+
+def key_frames(side, holders):
+    """The keys' board frames, from their switches' (holders: holder_frames), and how far each key's switch is turned
+    in its frame, degrees: a quarter on the lower keys when their switches sit as the keys, their x along the row.
+    """
+    frames = {key: pcb_frame(frame, side) for key, frame in holders.items()}
     turns = dict.fromkeys(KEYS, 0.0)
     x, y, _ = position_in(frames['N'], frames['T2'])
     if abs(x) > abs(y):
@@ -307,8 +315,8 @@ def t_edges(island, sign):
 class Board:
     """The keys of one half, where they are on the flat board, and the board's parts."""
 
-    def __init__(self, side, back_strip):
-        self.frames, self.turns = key_frames(side)
+    def __init__(self, side, back_strip, holders):
+        self.frames, self.turns = key_frames(side, holders)
         self.signs = key_signs(self.frames)
         self.g = self.signs['U2']  # direction of U3 in x
         # in the keys' axes
@@ -543,12 +551,12 @@ def find_arm(board, route, plan):
     return result
 
 
-def possible_arms(side):
+def possible_arms(side, holders):
     """The boards and arms to choose from, the best first. An arm that starts further back is longer, and so
     bends less. Lower islands with a narrower strip at the back stay further from the upper keys.
     """
     for back_strip in np.arange(T_BACK_STRIP, -1e-6, -0.1):
-        board = Board(side, back_strip)
+        board = Board(side, back_strip, holders)
         plan = plan_tab(board)
         root_shift = 0.0
         while arm_route(board, root_shift).root_y <= ROOT_Y_MAX:
@@ -559,10 +567,12 @@ def possible_arms(side):
             root_shift += 0.5
 
 
-def place_arm(side):
-    """The keys on the board, and the arm: the first without a problem. If all have one, the first of all."""
+def choose_arm(side, holders):
+    """The keys on the board, and the arm: the first without a problem. If all have one, the first of all. None if
+    there is no arm at all.
+    """
     first, good = None, None
-    for board, arm in possible_arms(side):
+    for board, arm in possible_arms(side, holders):
         first = first or (board, arm)
         problems = [
             *check_islands(arm.islands),
@@ -572,14 +582,39 @@ def place_arm(side):
         if not problems:
             good = board, arm
             break
-    if first is None:
-        sys.exit(
-            'the thumb board has no room for the arm between the upper and the lower thumb keys:'
-            ' move the thumb options in [layout] closer to their defaults'
-        )
-    board, arm = good or first
-    board.poses = arm.poses
-    return board, arm
+    chosen = good or first
+    if chosen is not None:
+        chosen[0].poses = chosen[1].poses
+    return chosen
+
+
+def rows_room(holders):
+    """How much room the board has between an upper key and the lower keys, as choose_arm lays it out and
+    check_islands and check_lips measure it: how much further than SLOT the upper key's island is from each lower key's,
+    and the lips of each from the other's island, on the left or the right board, whichever has less: {(upper key,
+    lower key): mm}, below 0 too little. holders: the keys' switch frames, the left half's, as holder_frames.
+    """
+    room = {}
+    for side in 'LR':
+        chosen = choose_arm(side, holders)
+        if chosen is None:
+            found = dict.fromkeys(itertools.product(U_KEYS, T_KEYS), -np.inf)
+        else:
+            board, arm = chosen
+            lips = make_lips(board)
+            found = {}
+            for upper, lower in itertools.product(U_KEYS, T_KEYS):
+                pieces = [(arm.islands[upper], arm.islands[lower])]
+                pieces += [
+                    (Polygon(lip['flat']), arm.islands[other])
+                    for lip in lips
+                    for key, other in ((upper, lower), (lower, upper))
+                    if lip['key'] == key
+                ]
+                found[upper, lower] = min(a.distance(b) for a, b in pieces) - SLOT
+        for pair, value in found.items():
+            room[pair] = min(room.get(pair, np.inf), value)
+    return room
 
 
 # ---------------------------------------------------------------- zone and joints
@@ -939,8 +974,42 @@ def print_report(side, board, outline, problems):
         print('  PROBLEM', problem)
 
 
-def build(side):
-    board, arm = place_arm(side)
+def rows_go_in(document):
+    """Does the board's upper row go into the case past its lower row (thumb_way_in)?"""
+    pieces = {key: np.array(document['keys'][key]['M']) for key in KEYS}
+    return ThumbRows([document], pieces, PCB_T / 2).in_each_other() <= MAX_ROWS_OVERLAP
+
+
+def layout_of(side, holders):
+    """The layout of one half's board for the keys' switch frames (holders, as holder_frames), as build writes it,
+    the board and its outline. Of the boards that choose_arm chooses from, the first without a problem whose upper row
+    goes into the case past its lower row: where it does not, a narrower strip behind the lower keys leaves more room.
+    If none goes in, the first without a problem; if all have one, the first. None if the board has no room for its
+    arm.
+    """
+    first, fallback, tried = None, None, None
+    for board, arm in possible_arms(side, holders):
+        first = first or (board, arm)
+        if board is tried:  # its upper row went into the lower one: the next has a narrower strip
+            continue
+        problems = [
+            *check_islands(arm.islands),
+            *check_lips(arm.islands, make_lips(board)),
+            *check_arm_bend(board, arm),
+        ]
+        if not problems:
+            made = shaped(side, board, arm)
+            if rows_go_in(made[0]):
+                return made
+            fallback, tried = fallback or made, board
+    if fallback is None and first is not None:
+        fallback = shaped(side, *first)
+    return fallback
+
+
+def shaped(side, board, arm):
+    """The board with this arm, all its parts: its layout, the board and its outline."""
+    board.poses = arm.poses
     route = arm.route
 
     for key in KEYS:
@@ -969,11 +1038,21 @@ def build(side):
         *check_zone(zone, arm.islands['U3'], u3_extension),
         *check_outline(outline),
     ]
-    document = layout_document(side, board, zone, lips, outline_rings, trims, problems)
+    return layout_document(side, board, zone, lips, outline_rings, trims, problems), board, outline
+
+
+def build(side):
+    made = layout_of(side, holder_frames())
+    if made is None:
+        sys.exit(
+            'the thumb board has no room for the arm between the upper and the lower thumb keys:'
+            ' move the thumb options in [layout] closer to their defaults'
+        )
+    document, board, outline = made
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)
-    print_report(side, board, outline, problems)
-    return problems
+    print_report(side, board, outline, document['problems'])
+    return document['problems']
 
 
 if __name__ == '__main__':

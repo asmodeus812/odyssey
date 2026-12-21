@@ -8,8 +8,10 @@ thumb_spacing) apart where they come closest, in 3D, at any travel, as the keys 
 1. Solve: place them as close as the clearances allow, plus THUMB_DISTANCE (environment) to c4r4. T3 is on c4r4's inner
    plate edge, the holders of T2 and N each ANCHOR_HOLDER_GAP from the one before: that puts N, the anchor, at any
    THUMB_SPACING. Then T2 and T3 are put THUMB_SPACING apart, back from N, which stays. U2 and U3 are lifted and lean
-   behind T2 and N, THUMB_SPACING from their caps and MIN_WALL of case from the row's openings, as they end up once
-   levelled (2).
+   behind T2 and N, as close as they may be once levelled (2): THUMB_SPACING from the caps of the row, MIN_WALL of
+   case from its openings, and the thumb board's islands and lips a slot apart (pcb/thumbs/geom.py rows_room). Then
+   both go back as little as lets the thumb board's upper row into the case past its lower row
+   (case/generator/thumb_way_in.py).
 2. Level: turn T3, T2 and N about the back edges of their holders until they are level; then put U3
    straight behind N again: turned to its yaw and moved level onto its long axis, keeping its height,
    tilt and distance.
@@ -30,6 +32,9 @@ import numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'generator'))
+sys.path.insert(0, os.path.join(HERE, '..', 'holders'))
+sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pcb', 'thumbs'))
+import geom as thumb_board  # noqa: E402  the thumb board: its islands and lips, a slot apart
 from case_keys import FIN_MIN, THUMB_ROW, thumb_fin  # noqa: E402  the case between the thumb and key-well openings
 from case_steps import MIN_WALL  # noqa: E402  the thinnest wall the case may have, also between a U key and the others
 from envelopes import (  # noqa: E402
@@ -42,6 +47,9 @@ from envelopes import (  # noqa: E402
     gap,
     thumb_key,
 )
+from holders import switch_frame  # noqa: E402  how a key's switch, and so its piece of the board, is turned
+from board_layouts import mirror_layout  # noqa: E402
+from thumb_way_in import MAX_ROWS_OVERLAP, ThumbRows  # noqa: E402  the thumb board's upper row on its way into the case
 
 
 # what odyssey.toml sets
@@ -61,10 +69,11 @@ EXTRA_DISTANCE = setting('THUMB_DISTANCE', 0.0)  # of T3 from c4r4, mm
 # them, mm: the case would bridge a smaller gap, with slivers.
 MIN_FIN = 3.0
 MIN_CAP_GAP, MIN_SOCKET_GAP = 0.5, 0.3
-MIN_BEHIND = 21.0  # of a U key behind the key in front of it, mm: less would be too little for their board
 ROW_SIZE = setting('THUMB_SIZE', 1.25)  # units
 HALF_EXTRA = (ROW_SIZE - 1) * UNIT / 2  # how much longer than a 1u key they are, at each end
 HALF_ROW = HALF_1U + HALF_EXTRA
+# Of a U key behind the key in front of it, mm: their holders touch. The U keys are searched for from there
+LEAST_BEHIND = HALF_ROW + HALF_1U
 U_LIFT = setting('UPPER_THUMB_HEIGHT', 3.0)  # how much higher the U keys are than the keys in front of them, mm
 CAP_CLEARANCE = setting('CLR', 1.0)  # the case's key_clearance: around a key's cap, its opening
 CAP_TOP = setting('CAPZ', 16.0)  # the case's keycap_height: how high a thumb key's cap reaches above its plate
@@ -146,11 +155,11 @@ def bisect_to(f, target, low, high, rounds):
 
 def first_feasible(f, low, high, step=0.25):
     """The smallest x, in steps from low, with f(x) >= 0."""
-    feasible = [x for x in np.arange(low, high + 1e-9, step) if f(x) >= 0]
-    if not feasible:
+    first = next((x for x in np.arange(low, high + 1e-9, step) if f(x) >= 0), None)
+    if first is None:
         sys.exit(NO_PLACE)
-    elif feasible[0] > low:
-        x = bisect(f, max(low, feasible[0] - step), feasible[0], 14)
+    elif first > low:
+        x = bisect(f, max(low, first - step), first, 14)
     else:
         x = low
     return x
@@ -164,8 +173,12 @@ well_solids = {key: KeySolids(frame) for key, frame in well_frames.items()}
 C4R4 = well_frames['c4r4']
 
 
+def units(key):
+    return ROW_SIZE if key in ROW else 1.0
+
+
 def thumb_solids(frames):
-    return {key: thumb_key(frames[key], THUMB_ROW, ROW_SIZE if key in ROW else 1.0) for key in THUMBS}
+    return {key: thumb_key(frames[key], THUMB_ROW, units(key)) for key in THUMBS}
 
 
 def slack(gaps):
@@ -309,30 +322,37 @@ def solve_u_keys(row):
     (level): levelling puts U3 straight behind N again, which moves it, so a limit checked before it would not hold.
     """
 
-    def u_solids(u2_behind, u3_behind, lift):
-        """The thumb keys' solids, levelled, with the U keys this far behind and this high."""
-        return thumb_solids(level({**row, **u_frames(row, u2_behind, u3_behind, lift)}))
+    def u_keys(u2_behind, u3_behind, lift):
+        """The thumb keys' frames, levelled, with the U keys this far behind and this high."""
+        return level({**row, **u_frames(row, u2_behind, u3_behind, lift)})
 
-    def row_slack(u, solids):
-        """How much room a U key has to the lower row: its keys, and the walls between them."""
-        values = [thumb_slack(u, solids[t]) for t in ROW]
-        values += [wall_between(u, solids[t]) - MIN_WALL for t in ROW]
+    def row_slack(u, frames):
+        """How much room a U key has to the lower row: its keys, the walls between them, and the board below them.
+        The board is laid out only where the keys and walls leave room: nearer, it can't be.
+        """
+        solids = thumb_solids(frames)
+        values = [thumb_slack(solids[u], solids[t]) for t in ROW]
+        values += [wall_between(solids[u], solids[t]) - MIN_WALL for t in ROW]
+        if min(values) >= 0:
+            board = thumb_board.rows_room({key: switch_frame(frames[key], units(key)) for key in THUMBS})
+            values += [board[u, t] for t in ROW]
         return min(values)
 
     def u2_slack(behind, lift):
-        solids = u_solids(behind, 60.0, lift)
-        return row_slack(solids['U2'], solids)
+        # U3 as far behind: the board's arm runs past its outer side, and lays out the lower keys
+        return row_slack('U2', u_keys(behind, behind, lift))
 
     @functools.cache
     def u3_slacks(u2_behind, behind, lift):
         """How much room U3 has to the lower row, and to U2."""
-        solids = u_solids(u2_behind, behind, lift)
-        return row_slack(solids['U3'], solids), thumb_slack(solids['U3'], solids['U2'])
+        frames = u_keys(u2_behind, behind, lift)
+        solids = thumb_solids(frames)
+        return row_slack('U3', frames), thumb_slack(solids['U3'], solids['U2'])
 
     def u_places(lift):
         """How far U2 and U3 are behind the lower keys at this height, as near as the lower row lets them."""
-        u2_behind = first_feasible(lambda behind: u2_slack(behind, lift), MIN_BEHIND, 40.0)
-        return u2_behind, first_feasible(lambda behind: u3_slacks(u2_behind, behind, lift)[0], MIN_BEHIND, 40.0)
+        u2_behind = first_feasible(lambda behind: u2_slack(behind, lift), LEAST_BEHIND, 40.0)
+        return u2_behind, first_feasible(lambda behind: u3_slacks(u2_behind, behind, lift)[0], LEAST_BEHIND, 40.0)
 
     def least_lift(places):
         """The least height at which U2 and U3 are far enough apart, at these places."""
@@ -348,12 +368,37 @@ def solve_u_keys(row):
     if u3_slacks(u2_behind, u3_free, U_LIFT)[1] < 0:
         least = least_lift(u_places(least_lift((u2_behind, u3_free))))
         sys.exit(U_TOO_LOW % (U_LIFT, MIN_SOCKET_GAP, least))
-    u3_behind = first_feasible(lambda behind: min(u3_slacks(u2_behind, behind, U_LIFT)), MIN_BEHIND, 40.0)
-    solids = u_solids(u2_behind, u3_behind, U_LIFT)
+    u3_behind = first_feasible(lambda behind: min(u3_slacks(u2_behind, behind, U_LIFT)), LEAST_BEHIND, 40.0)
+
+    def way_in(extra):
+        """With U2 and U3 extra farther back: way_in_room."""
+        return way_in_room(u_keys(u2_behind + extra, u3_behind + extra, U_LIFT))
+
+    # farther back, the upper row only comes farther from the lower one: only the places found are checked
+    if way_in(0.0) < 0:
+        extra = bisect(way_in, 0.0, 10.0, 14)
+        u2_behind, u3_behind = u2_behind + extra, u3_behind + extra
+    solids = thumb_solids(u_keys(u2_behind, u3_behind, U_LIFT))
     for key in ('U2', 'U3'):
         if well_slack(solids[key]) < 0:
             sys.exit(U_TOO_CLOSE % key)
     return u2_behind, u3_behind
+
+
+def way_in_room(frames):
+    """How much less than MAX_ROWS_OVERLAP (mm3) the thumb board's upper row goes into the lower one on its way into
+    the case, with the keys at these frames (levelled): the boards as pcb/thumbs/geom.py lays them out for them, the
+    right one mirrored, as the case takes them. Below 0, too much.
+    """
+    holders = {key: switch_frame(frames[key], units(key)) for key in THUMBS}
+    made = [thumb_board.layout_of(side, holders) for side in 'LR']
+    if None in made:
+        room = -math.inf
+    else:
+        left, right = made[0][0], mirror_layout(made[1][0], made[0][0])
+        pieces = {key: np.array(left['keys'][key]['M']) for key in THUMBS}
+        room = MAX_ROWS_OVERLAP - ThumbRows([left, right], pieces, left['pcb_t'] / 2).in_each_other()
+    return room
 
 
 def solve(distance):
