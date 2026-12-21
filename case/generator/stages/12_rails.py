@@ -5,7 +5,6 @@ the board slides in from the back between two rails, up to a stop. The battery l
 
 Takes:    the controller's place and its helpers (04); the top (07); the dimensions of stage 10.
 Provides: controller_rails, rails_plan     the rails as a solid / in plan
-          RAIL_END_CLEARANCE, RAIL_STOP_T  end clearance and thickness of the front stop
           cable_channels                   flat cable channels along the cover: (name, plan,
                                            length)
 Stops:    if the USB port is too low for the cover's ledge or too high for the top.
@@ -16,8 +15,6 @@ RAIL_LEDGE = setting('RAIL_LEDGE', 2.0)  # width of the ledge under the board
 RAIL_LIP_W = setting('RAIL_LIP_W', 1.5)  # the lip over the board: width, thickness
 RAIL_LIP_T = setting('RAIL_LIP_T', 1.5)
 RAIL_TOP_CLEARANCE = setting('RAIL_TOPCLR', 0.35)  # clearance between the board and the lip
-RAIL_END_CLEARANCE = setting('RAIL_ENDCLR', 0.2)  # clearance at the front stop
-RAIL_STOP_T = setting('RAIL_STOP_T', 1.6)  # thickness of the front stop
 RAIL_EMBED = setting('RAIL_EMBED', 0.5)  # the rails sink this deep into the cover
 RAIL_FLARE = setting('RAIL_FLARE', 0.8)  # the rails widen at the back: by this much, and over this length
 RAIL_FLARE_L = setting('RAIL_FLARE_L', 0.8)

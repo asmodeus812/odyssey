@@ -38,6 +38,7 @@ Provides: case_outline                       the outline
           controller_frame, controller_xy    board coordinates to world: as a matrix / for a plan
                                              point
           BOARD_HALF_L, usb_mouth            the board's half length; its USB-C mouth (u, w)
+          RAIL_END_CLEARANCE, RAIL_STOP_T    end clearance and thickness of the rails' front stop
           controller, grown_controller       the controller as a solid (left and right merged); with
                                              0.5 mm of clearance
           left_controller                    the left controller alone
@@ -628,6 +629,8 @@ BOARD_HALF_W = 22.5  # half width
 CONTROLLER_THICKNESS = setting('CTRL_T', 1.6)
 RAIL_SIDE = setting('RAIL_SIDE', 0.4)  # the rails beside the board (stage 12): their clearance to it,
 RAIL_WALL = setting('RAIL_WALL', 1.6)  # and their thickness
+RAIL_END_CLEARANCE = setting('RAIL_ENDCLR', 0.2)  # the rails' stop in front of the board: clearance to it,
+RAIL_STOP_T = setting('RAIL_STOP_T', 1.6)  # and its thickness
 RAIL_ROOM = 0.35  # mm: the rails stay this far from the cover's ledge (stage 19 checks 0.3)
 REFERENCE_GAP = setting('CTRL_GAP', 24.0)  # distance from the board to the back wall, to place the port
 EXTENDER_CLEARANCE = setting('CTRL_EXTCLR', 1.0)  # clearance to the extender and its cable
@@ -912,7 +915,8 @@ def off_the_ledge(centre):
     """The board's centre, moved sideways off the inner wall by what its rails lack to the ledge there, if anything."""
     reach = RAIL_SIDE + RAIL_WALL  # the rails' outer side, and the round of their corners
     half_w = BOARD_HALF_W + reach
-    plan = shapely.box(-BOARD_HALF_L, -half_w, BOARD_HALF_L, half_w).buffer(-reach).buffer(reach)
+    front = -BOARD_HALF_L - RAIL_END_CLEARANCE - RAIL_STOP_T  # with their stop in front of the board
+    plan = shapely.box(front, -half_w, BOARD_HALF_L, half_w).buffer(-reach).buffer(reach)
     ledge = case_outline.buffer(-COVER_INSET - LEDGE_WIDTH, join_style=1).exterior
     side = W_AXIS if W_AXIS[0] < 0 else -W_AXIS  # toward the pinky side
 
