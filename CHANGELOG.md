@@ -1,0 +1,144 @@
+# Changelog
+
+## 1.1.0 - 2026-12-20
+
+### Added
+
+- Puchi-BLE controller support, with the same keymap and config as the nice!nano: `make CONTROLLER=puchi_ble` builds
+  `odyssey-puchi-*.uf2`.
+- The Mod layer has the Glove80's full lighting controls and colour presets.
+- `well_keycap_profile`: the key well is spaced for real OEM or Cherry keycaps.
+- `well_row_gap` and `well_column_gap`: the gap between key-well keycaps.
+- The steps between columns have their own faces, and the lips follow the real keycaps.
+- When `upper_thumb_height`, `thumb_key_size`, the steps between columns or the pin-header room can't be built, the
+  build stops and says what to change.
+
+### Changed
+
+- The key-well keys sit closer together by default, so each half is narrower and shorter.
+- The thumb keycaps sit closer together by default. `thumb_spacing` sets the gap between the keycaps, not the holders.
+- Higher front and thumb edges by default. `rim_side` takes in `side_lift`.
+- Less room between the boards and the top by default.
+- `pinky_number_row_back` stops before the step beside the W column cuts into the board. At the default key gaps that
+  leaves little room, and none without a `pinky_stagger`.
+- In front of the thumb keys, the case falls to the palm rest in one curve from a round crest.
+- The boards are routed from scratch: each diode's anode sits at its switch, and the LED ground pin is marked.
+- The LED capacitors are 1206 (LCSC C24497), easier to solder by hand.
+- Controller board: the thumb connector is at the board edge and the battery socket is clear of it. The case's USB-C
+  passage lines up with the middle of the controller's socket.
+- A case build needs less memory, and the finest `surface_resolution` is coarser so that it fits.
+
+### Removed
+
+- `side_lift`: set `rim_side` instead.
+
+### Fixed
+
+- The LEDs come back on after idle: the idle auto-off no longer saves "off" as your choice.
+- The walls of the hollow under the top are smooth, without stair-step teeth.
+- No thin fins on the key-well floor.
+- The boards fit at the ends of the ranges of `key_clearance`, `thumb_key_size`, `upper_thumb_height`, `cover_thickness`
+  and `pinky_margin`, at a large `corner_radius`, and at a large `pinky_stagger` with `pinky_number_row_back`.
+- `rim_back` goes down to the least the layout allows.
+- Board notes and pin marks stay clear of board edges and slots.
+
+### Settings
+
+| Setting                 | Default   | Range                    | Note                                                                                  |
+| ----------------------- | --------- | ------------------------ | ------------------------------------------------------------------------------------- |
+| `well_keycap_profile`   | `"oem"`   | `"oem"` or `"cherry"`    | Added                                                                                 |
+| `well_row_gap`          | 0.6       | 0, or 0.3 to 1.2         | Added                                                                                 |
+| `well_column_gap`       | 0.6       | 0, or 0.3 to 2.2         | Added                                                                                 |
+| `side_lift`             | 2.0       | 0 to 6                   | Removed: `rim_side` takes it in                                                       |
+| `rim_side`              | 4.5 → 6.5 | 0 to 8 → 0 to 10.5       | Includes the old `side_lift`                                                          |
+| `rim_front`             | 3.0 → 5.0 | 0 to 3.5 → 0 to 6.5      | Above 3.0, the front rises from the pinky corner to the thumbs                        |
+| `rim_thumb`             | 2.5 → 4.5 | 0 to 8 → 0 to 6          |                                                                                       |
+| `board_clearance`       | 0.5 → 0.2 | 0 to 1                   |                                                                                       |
+| `thumb_spacing`         | 1.0 → 0.3 | 1 to 4 → 0.3 to 4        | Gap between the keycaps, not the holders                                              |
+| `surface_resolution`    | 0.3       | 0.1 to 0.5 → 0.15 to 0.5 |                                                                                       |
+| `key_clearance`         | 1.0       | 0.5 to 1.1               | The thumb keys move with it                                                           |
+| `pinky_number_row_back` | 0         | 0 to 21.88               | At the default key gaps, at most 0, 2.9, 3.4 and 4.4 at `pinky_stagger` 0, 2, 4 and 6 |
+
+## 1.0.0 - 2026-12-14
+
+Changes since the original layout
+
+### Added
+
+- `pinky_number_row_back`: moves the number-row keys of the outer pinky and Q columns back, for the ring finger. The
+  case between them and the Q row becomes a bridge.
+- `usb_port_offset`: where the USB-C port sits on the back wall, measured from the controller's socket.
+
+### Changed
+
+- Every `[case]` setting's range is the span that builds. A combination that can't be built stops before the build, with
+  a message that names the setting to change.
+- A thicker cover lifts the keys and the palm rest, so the parts under the keys stay clear of it. After changing
+  `cover_thickness`, run `tools/assets.py inputs`.
+- `palm_apex_height`, `switch_offset` and `display_wall_margin` are measured from new points.
+- At a large `corner_radius`, the back pinky corner gets smaller to keep case beside the pinky keys.
+
+### Removed
+
+- `usb_port_x`: set `usb_port_offset` instead.
+- `insert_hole` and `insert_hole_depth`: the holes follow `insert_diameter` and `insert_length`.
+- The gerbers of the boards ordered earlier, in `bin/pcb/ordered/`.
+
+### Settings
+
+| Setting                      | Default                     | Range                            | Note                                                             |
+| ---------------------------- | --------------------------- | -------------------------------- | ---------------------------------------------------------------- |
+| `pinky_number_row_back`      | 0                           | 0 to 21.88                       | Added                                                            |
+| `usb_port_offset`            | 20.0                        | 16 to 30                         | Added, replaces `usb_port_x`                                     |
+| `usb_port_x`                 | from the controller's place | -200 to 200                      | Removed                                                          |
+| `insert_hole`                | `insert_diameter` - 0.15    | 0.5 to 20                        | Removed                                                          |
+| `insert_hole_depth`          | `insert_length` + 1.0       | 0.5 to 40                        | Removed                                                          |
+| `palm_apex_height`           | 45.3 → 1.4                  | 1 to 150 → 0 to 3.9              | Measured from the edge of the thumb opening                      |
+| `switch_offset`              | 31.9 → 4.3                  | -200 to 200 → 0.8 to 30          | Gap from the USB-C port's plate, not distance from the port      |
+| `display_wall_margin`        | 10.1 → 12.6                 | 0 to 100 → 6 to 14               | From the outer face of the inner side wall, not its rounded edge |
+| Every other `[case]` setting |                             | Narrowed to the span that builds | See the README                                                   |
+
+## 0.0.1 - 2026-12-09
+
+The first published layout (40a96f8).
+
+### Added
+
+- A wireless split keyboard with 37 keys per half: 32 in a curved key well, with staggered, curled and tilted columns,
+  and 5 in a thumb cluster.
+- MX-style switches in hot-swap sockets, with an RGB LED per key.
+- Three boards per half: the key-well and thumb boards (flexible, bent to the key well) and the controller board, joined
+  by flat cables.
+- ZMK firmware on a nice!nano, with a battery, a power switch and a USB-C port in the back wall (CoolGear panel
+  extender).
+- A window for an optional 0.91" OLED display, or a logo plate instead.
+- A resin-printed case with a palm rest and screwed-on bottom covers.
+- `odyssey.toml`: `[case]` settings shape the case, and `[layout]` settings move the keys, which needs new boards.
+
+### Settings
+
+| Setting              | Default |
+| -------------------- | ------- |
+| `curl_c0_c1`         | 10      |
+| `curl_c2_c3`         | 0       |
+| `curl_c4`            | 5       |
+| `curl_c5`            | 10      |
+| `roll_c4`            | 5       |
+| `roll_c5`            | 10      |
+| `c6_counter_roll`    | 10      |
+| `pinky_stagger`      | 0       |
+| `thumb_key_size`     | 1.25    |
+| `thumb_spacing`      | 1.0     |
+| `thumb_curve`        | 5       |
+| `upper_thumb_tilt`   | 4       |
+| `upper_thumb_height` | 3       |
+| `thumb_distance`     | 0       |
+| `key_clearance`      | 1.0     |
+| `rim_side`           | 4.5     |
+| `side_lift`          | 2.0     |
+| `rim_front`          | 3.0     |
+| `rim_back`           | 5.0     |
+| `rim_thumb`          | 2.5     |
+| `board_clearance`    | 0.5     |
+| `palm_length`        | 85      |
+| `cover_thickness`    | 3.0     |
