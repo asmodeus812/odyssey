@@ -719,17 +719,39 @@ rim_lip_share = find_lip_share()
 # wall a little steeper than upright. Between the main well's lips and the thumbs' lip, the round passes from one to
 # the other along the rim as the rim's heights do (stage 06's thumb_share). What passes is the round's bend (1 /
 # radius): the depth it takes off beside the edge follows the bend about evenly. A round reaches no farther than the
-# free top beside the rim, to the nearest held surface or the outline, so that the palm and the shelf don't move. In
-# front of the thumbs the top is the fall's out to THUMB_FALL (thumb_fall: the palm there is pulled to the fall, not
-# held), so there the round reaches across it.
+# free top beside the rim, to the nearest held surface or the outline, so that the palm and the shelf don't move, nor
+# past the top that another stretch of the rim owns (own_top_reach: behind the upper thumbs, halfway to the inner
+# column's lip), where that lip's own round would cut it off as a step. In front of the thumbs the top is the fall's
+# out to THUMB_FALL (thumb_fall: the palm there is pulled to the fall, not held), so there the round reaches across
+# it.
 THUMB_LIP_ROUND = setting('RLT', 100.0)
 FALL_REACH_RAMP = setting('FRRAMP', 24.0)
 FALL_REACH_RAMP_T3 = setting('FRRAMPT3', 36.0)
 
 
+def rim_outward():
+    """The direction out of the openings, across the rim, at each rim point."""
+    normal = right_of(unit_rows(np.roll(rim_points, -1, 0) - np.roll(rim_points, 1, 0)))
+    probe = rim_points + 0.05 * normal
+    return np.where(shapely.contains_xy(joined_opening, probe[:, 0], probe[:, 1])[:, None], -normal, normal)
+
+
+def own_top_reach():
+    """How far out from each rim point the top is that point's own: up to where another stretch of the rim is nearer,
+    as the rounds give each point of the top to its nearest rim point (stages 07 and 08). Where two lips face each
+    other across the top, that is the line halfway between them. MAX_WELL_BAND where it is farther."""
+    outward = rim_outward()
+    reach = np.full(len(rim_points), MAX_WELL_BAND)
+    for t in np.arange(rim_step, MAX_WELL_BAND, rim_step):
+        # one rim step: how closely the sampled rim tells which stretch is nearer
+        taken = rim_tree.query(rim_points + t * outward)[0] < t - rim_step
+        reach[taken] = np.minimum(reach[taken], t - rim_step)
+    return reach
+
+
 def find_free_reach():
-    """How far the free top beside each rim point reaches: no farther than the nearest held surface or the outline,
-    smoothed along the rim without ever reaching farther."""
+    """How far the free top beside each rim point reaches: no farther than the nearest held surface, the outline or
+    another stretch of the rim's own top, smoothed along the rim without ever reaching farther."""
     points = shapely.points(rim_points)
     window = int(CREST_SMOOTHING / rim_step)
 
@@ -740,7 +762,7 @@ def find_free_reach():
     limits = [
         shapely.distance(shelf_region, points),
         shapely.distance(case_outline.exterior, points),
-        np.full(len(rim_points), MAX_WELL_BAND),
+        own_top_reach(),
     ]
     palm_reach = shapely.distance(palm_region, points)
     # In front of the thumbs the round may reach across the fall. It grows into that from each end of the facing run
@@ -951,13 +973,6 @@ def solve_top():
         heights[in_opening] = held_z[in_opening] + (bend[nearest_rim] * depth - slope[nearest_rim]) * depth
         z = solve(heights)
     return z
-
-
-def rim_outward():
-    """The direction out of the openings, across the rim, at each rim point."""
-    normal = right_of(unit_rows(np.roll(rim_points, -1, 0) - np.roll(rim_points, 1, 0)))
-    probe = rim_points + 0.05 * normal
-    return np.where(shapely.contains_xy(joined_opening, probe[:, 0], probe[:, 1])[:, None], -normal, normal)
 
 
 def rim_slope_bend(top):
