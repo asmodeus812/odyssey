@@ -717,8 +717,9 @@ rim_z = flank(rim_points, rim_z_by_rule)
 # With the pinky bridge (stage 03) the bridge's top is one height, pinky_bridge_z: its lips (here) and its top (held,
 # stage 07) take it. Along each pinky column it is the column's arc (stage 03), from r1's lip to where it ends under
 # r0's cap. Between the centres of c0 and c1 it goes from c0's arc to c1's, its knots there rounded as a lip's. Across
-# the gap the lip along c0's outer side is the bridge. In front of and behind the gap it keeps its own heights, raised
-# (or lowered) by its step to the bridge at the gap's end, the step fading out smoothly over the length of r0's side.
+# the gap the lip along the outermost column's outer side is the bridge. In front of and behind the gap it keeps its own
+# heights, raised (or lowered) by its step to the bridge at the gap's end, the step fading out smoothly over the length
+# of r0's side. Without the outer column, the bridge is c1's arc alone.
 def arc_z(arc, x, at_y):
     """Column arc's height at (x, y): its ends follow r1's and r0's plates across x, the same arc between them."""
     shift_a = plate_z(arc['r1'], np.array([x, np.full_like(x, arc['y_a'])])) - plate_z(arc['r1'], (arc['x'], arc['y_a']))
@@ -734,17 +735,20 @@ def arc_z(arc, x, at_y):
 def pinky_bridge_z(x, at_y):
     """Height of the bridge's top."""
     x, at_y = np.broadcast_arrays(np.asarray(x, float), np.asarray(at_y, float))
-    c0, c1 = PINKY_ARCS
-    share = (
-        smoothstep_integral(x, c0['x'] - KNOT_ROUND, 2 * KNOT_ROUND)
-        - smoothstep_integral(x, c1['x'] - KNOT_ROUND, 2 * KNOT_ROUND)
-    ) / (c1['x'] - c0['x'])
-    return arc_z(c0, x, at_y) + share * (arc_z(c1, x, at_y) - arc_z(c0, x, at_y))
+    z = arc_z(PINKY_ARCS[0], x, at_y)
+    if OUTER_COLUMN:  # else it has c1's arc alone
+        c0, c1 = PINKY_ARCS
+        share = (
+            smoothstep_integral(x, c0['x'] - KNOT_ROUND, 2 * KNOT_ROUND)
+            - smoothstep_integral(x, c1['x'] - KNOT_ROUND, 2 * KNOT_ROUND)
+        ) / (c1['x'] - c0['x'])
+        z = z + share * (arc_z(c1, x, at_y) - z)
+    return z
 
 
 def pinky_side():
-    """The gap that the bridge makes in the lip along c0's outer side, and that lip's heights in front of and behind
-    it, eased onto the bridge's.
+    """The gap that the bridge makes in the lip along the outermost column's outer side, and that lip's heights in front
+    of and behind it, eased onto the bridge's.
     """
     on_bridge = shapely.distance(PINKY_BRIDGE.boundary, shapely.points(rim_points)) < 0.5
     along_side = (rim_points[:, 0] < main_opening.bounds[0] + 1.5) & ~on_bridge
@@ -966,7 +970,26 @@ LIFT_FADE_THUMBS = setting('LIFTFT', 12.0)  # from the thumbs' outer edge inward
 LIFT_MOST_TILT = 0.04  # the shelf can be tilted at least this much
 LIFT_REACH_FRONT = setting('LIFTRF', 6.0)  # the slope on the right ends at most this far in front of the thumbs
 lift_slope_corner = key_to_world(SLOPE_U2, np.array([[-9.0, 9.0, 0.0]]))[0, :2]
-on_pinky_lip_x = main_opening.bounds[0] + 0.25  # the lip beside the little finger is left of this
+
+
+def outermost_edge():
+    """The outer edge of the outermost column's opening: its corners, from front to back."""
+    if OUTER_COLUMN:  # c0's runs straight back, as the outline does
+        edge = np.array([[main_opening.bounds[0], 0.0]])
+    else:  # c1's leans a little, as its keys do
+        corners = np.asarray(column_openings[OUTER_COL].exterior.coords)
+        a, b = corners[:-1], corners[1:]
+        is_side = (np.abs(b - a)[:, 1] > np.abs(b - a)[:, 0]) & (a[:, 0] < column_openings[OUTER_COL].centroid.x)
+        edge = np.vstack([a[is_side], b[is_side]])
+    return edge[np.argsort(edge[:, 1])]
+
+
+pinky_edge = outermost_edge()
+
+
+def on_pinky_side(x, y):
+    """Whether a point is on the lip beside the little finger, or outside it."""
+    return x < np.interp(y, pinky_edge[:, 1], pinky_edge[:, 0]) + 0.25
 
 
 def ramp_up(t):
@@ -1028,7 +1051,7 @@ def front_lift_share(y):
 
 def find_pinky_arch():
     """The arch: y along the lip, and how far the arch is above the lip."""
-    on_lip = np.nonzero(rim_points[:, 0] < on_pinky_lip_x)[0]
+    on_lip = np.nonzero(on_pinky_side(*rim_points.T))[0]
     on_lip = on_lip[np.argsort(rim_points[on_lip, 1])]
     y, old_z = rim_points[on_lip, 1], rim_z[on_lip]
     length = y[-1] - y[0]
@@ -1051,7 +1074,7 @@ def pinky_lift(y):
 
 
 def pinky_side_lift(x, y):
-    return np.where(x < on_pinky_lip_x, pinky_lift(y), 0)
+    return np.where(on_pinky_side(x, y), pinky_lift(y), 0)
 
 
 def thumb_side_share(points):
@@ -1147,7 +1170,7 @@ MONOTONE_CUBIC = 3.0
 def raised_front(z):
     """For each rim point, how much the raised front adds to these heights."""
     n = len(rim_points)
-    on_pinky_lip = rim_points[:, 0] < on_pinky_lip_x
+    on_pinky_lip = on_pinky_side(*rim_points.T)
     pinky_lip = np.nonzero(on_pinky_lip)[0]
     corner = int(pinky_lip[np.argmin(rim_points[pinky_lip, 1])])
     step = 1 if not on_pinky_lip[(corner + 1) % n] else -1

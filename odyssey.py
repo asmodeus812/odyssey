@@ -53,6 +53,7 @@ CASE = {
     'rim_front': 'RIM_F',
     'rim_back': 'RIM_B',
     'rim_thumb': 'RIM_T',
+    'outer_column': 'OUTER',
     'inner_column': 'INNER',
     'back_margin': 'BACKM',
     'pinky_margin': 'WALL',
@@ -149,7 +150,7 @@ RANGES = {
     # less: the finer grid needs more than 20 GB of memory (stage 20's check that the boards can be reached)
     'surface_resolution': (0.15, 0.5),
 }
-SWITCHES = {'J2_ON', 'OLED', 'INNER', 'SKINMAP', 'FLEXRENDER'}  # true / false; all others are numbers
+SWITCHES = {'J2_ON', 'OLED', 'OUTER', 'INNER', 'SKINMAP', 'FLEXRENDER'}  # true / false; all others are numbers
 TEXT_SWITCHES = {'SKINMAP', 'FLEXRENDER'}  # the generator wants these as text, '1' or '0'
 # [layout]: its name -> the environment variable of case/source/layout/shape.py, and its default
 THUMB_KEY_SIZES = (1, 1.25, 1.5)
@@ -485,8 +486,9 @@ def check_steps(v):
             least, greatest = (middle, greatest) if refused(c, middle / 100)[0] is None else (least, middle)
         return least / 100 if works else None
 
-    columns = 7 if v['INNER'] else 6  # without the inner column (c6), no step beside it
-    found = [(c,) + refused(c, cover) for c in range(columns - 1)]
+    # no step beside a column that is left out: the outer one (c0) or the inner one (c6)
+    steps_after = range(0 if v['OUTER'] else 1, 6 if v['INNER'] else 5)
+    found = [(c,) + refused(c, cover) for c in steps_after]
     found = [(most(c), c, what, S) for c, what, S in found if what is not None]
     if found:
         fits = [step for step in found if step[0] is not None]
@@ -1074,8 +1076,9 @@ class Builder:
         # without the exit code, Blender ignores an error in the script
         script = ['--python-exit-code', '1', '--python', os.path.join(REPO, 'tools', 'render', 'render.py')]
         options = ['--', shot, '--out', work, '--case', case_dir]
-        if not self.cfg.get('case', {}).get('inner_column', False):
-            options.append('--no-inner-column')
+        for column, by_default in (('outer', True), ('inner', False)):
+            if not self.cfg.get('case', {}).get(column + '_column', by_default):
+                options.append('--no-%s-column' % column)
         run(self.heavy(blender + script + options), log, 1800, self.env)
 
     # ------------------------------------------------ case

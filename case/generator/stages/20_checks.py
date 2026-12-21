@@ -65,7 +65,7 @@ def dump_fold_data(folder):
     fold = dict(
         FXK=keys,
         FLATP=left_flat_pieces,
-        CUT=well_layout.get('cut_off'),  # what is cut off the well board without the inner column (stage 02)
+        CUT=well_layout.get('cut_off', []),  # what the well board loses with the columns that are left out (stage 02)
         PCB_T=BOARD_THICKNESS,
         BP=controller_box,
         bz=(controller_box_z0, controller_box_z1),
@@ -500,7 +500,7 @@ def draw_section(ax, layers, through, across, title, limits):
 def draw_sections(path):
     layers = section_layers()
     lips = {lip.name: lip for lip in left_lips}
-    thumb_lip, well_lip = lips['N front'], lips['c0r0 top']
+    thumb_lip, well_lip = lips['N front'], lips['%s top' % OUTER_TOP]
     c2, c3, c4 = KEY['c2r2']['M'], KEY['c3r4']['M'], KEY['c4r2']['M']
     strip = (BOARD_KEYS['c3r4']['T'] @ [0, geom.strip_parts(well_layout)['J1'][1], 0, 1])[:3]  # through the connectors
     lip_z = well_lip.centre[2]
@@ -539,7 +539,7 @@ def draw_sections(path):
         (
             well_lip.centre,
             well_lip.out,
-            'close-up: clip under the c0r0 top lip (section through the lip centre)',
+            'close-up: clip under the %s top lip (section through the lip centre)' % OUTER_TOP,
             ((-12, 12), (lip_z - 12, lip_z + 12)),
         ),
     )

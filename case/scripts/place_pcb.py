@@ -157,10 +157,10 @@ def fold_board(board, glb, layout_path, fold):
     def to_flat(points):
         return np.c_[points[:, 0] - offset_x, offset_y + points[:, 1]]
 
-    cut = fold.get('CUT') if board == 'well' else None  # the inner column's strip, cut off without it (stage 02)
+    cuts = fold.get('CUT', []) if board == 'well' else []  # the pieces of the columns that are left out (stage 02)
     parts = {}
     for colour, flat in triangles_by_colour(glb).items():
-        if cut is not None:
+        for cut in cuts:
             flat = without_cut_off(flat, cut, to_flat, pieces)
         flat = split_at_bends(flat, to_flat, pieces)
         owner, distance = nearest_piece(to_flat(flat.mean(1)), pieces)

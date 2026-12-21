@@ -110,7 +110,7 @@ def round_shallow_bends(poly):
 
 
 # ---------------------------------------------------------------- columns
-COLUMN_IDS = {c: [i for i in CAP_OUTLINES if i.startswith('c%d' % c)] for c in range(INNER_COL + 1)}
+COLUMN_IDS = {c: [i for i in CAP_OUTLINES if i.startswith('c%d' % c)] for c in range(OUTER_COL, INNER_COL + 1)}
 column_openings = {
     c: case_keys.column_opening([CAP_OUTLINES[i] for i in ids], MERGE_TOLERANCE) for c, ids in COLUMN_IDS.items()
 }
@@ -149,5 +149,5 @@ def join_fronts(column):
                 )
 
 
-for column in range(INNER_COL):
+for column in range(OUTER_COL, INNER_COL):
     join_fronts(column)

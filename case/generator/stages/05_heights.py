@@ -83,7 +83,8 @@ def hinge(u, half_width=4.0):
 
 # ---------------------------------------------------------------- the back lip
 # From left to right, the back lip is level behind column c0, follows the slope of the plate behind
-# c1, and then climbs in one smooth sweep to its inner end behind c6.
+# c1, and then climbs in one smooth sweep to its inner end behind c6. Without the outer column, it is
+# level only outside c1's plate.
 def back_corner(i, side):
     """x and height of the corner of a cap's back edge."""
     q = back_edge_point(i, side)
@@ -96,11 +97,15 @@ def back_lip(i):
     return q[0], plate_z(KEY[i], q) + RIM_BACK
 
 
-_, back_lip_start_z = back_lip('c0r0')
 back_lip_end_x, back_lip_end_z = back_lip(INNER_TOP)
 c1_left, c1_right = back_corner('c1r0', -1), back_corner('c1r0', 1)
 c1_slope = (c1_right[1] - c1_left[1]) / (c1_right[0] - c1_left[0])
-c0_c1_x = 0.5 * (back_corner('c0r0', 1)[0] + c1_left[0])
+if OUTER_COLUMN:
+    back_lip_start_z = back_lip('c0r0')[1]
+    c0_c1_x = 0.5 * (back_corner('c0r0', 1)[0] + c1_left[0])
+else:
+    back_lip_start_z = c1_left[1] + RIM_BACK
+    c0_c1_x = c1_left[0]
 c0_c1_width = 2 * KNOT_ROUND
 climb_x = 0.5 * (c1_right[0] + back_corner('c2r0', -1)[0])
 back_lip_end_slope = (back_lip_end_z - back_lip_start_z - 4 * setting('ARCH', -1.5)) / (
@@ -136,7 +141,7 @@ def back_lip_z(x):
     )
 
 
-shift_q_back = min(CAP_OUTLINES[i].bounds[3] for i in ('c0r0', 'c1r0'))
+shift_q_back = min(CAP_OUTLINES[i].bounds[3] for i in {OUTER_TOP, 'c1r0'})
 
 
 def on_back_edge(p):

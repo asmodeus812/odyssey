@@ -268,13 +268,17 @@ def column_arc(c):
     print('pinky bridge: c%d from y %.2f at %.2f to y %.2f at %.2f, radius %.1f' % (c, y_a, a, y_b, b, radius))
     return dict(x=x, y_a=y_a, y_b=y_b, a=a, b=b, radius=radius, centre=centre, r1=r1, r0=r0)
 
+def pinky_caps(row):
+    """The cap outlines of c0 and c1 (or c1 alone, without the outer column) in a row."""
+    return unary_union([CAP_OUTLINES['c%dr%d' % (c, row)] for c in range(OUTER_COL, 2)])
+
+
 def bridge_arcs():
-    """The bridge's arcs along c0 and c1 (None: no bridge)."""
-    r0 = unary_union([CAP_OUTLINES['c0r0'], CAP_OUTLINES['c1r0']])
-    r1 = unary_union([CAP_OUTLINES['c0r1'], CAP_OUTLINES['c1r1']]).convex_hull
+    """The bridge's arcs along c0 and c1, or along c1 alone without the outer column (None: no bridge)."""
+    r0, r1 = pinky_caps(0), pinky_caps(1).convex_hull
     arcs = None
     if NUMBER_ROW_BACK > 0 and r0.distance(r1) > 0:
-        arcs = column_arc(0), column_arc(1)
+        arcs = tuple(column_arc(c) for c in range(OUTER_COL, 2))
         top = min(arc['y_b'] - arc['y_a'] for arc in arcs) - 2 * BRIDGE_ROUND
         if top < BRIDGE_LEAST_TOP:
             print('pinky bridge: none, its top would be %.2f mm wide (least %g)' % (top, BRIDGE_LEAST_TOP))
@@ -682,7 +686,7 @@ def make_step(column):
 
 # All steps are measured on the same openings, so the order in which they are made doesn't matter.
 hull_openings = dict(column_openings)
-STEPS = [S for S in map(make_step, range(INNER_COL)) if S]
+STEPS = [S for S in map(make_step, range(OUTER_COL, INNER_COL)) if S]
 
 # ---------------------------------------------------------------- step walls behind the number row
 # Where the low column reaches farther back than the high one, the step goes on as a wall of the
@@ -900,12 +904,12 @@ main_opening = build_main_opening(column_openings)
 # ---------------------------------------------------------------- the pinky bridge's outline
 def pinky_bridge(arcs):
     """The bridge, seen from above (None: no bridge)."""
-    r1 = unary_union([CAP_OUTLINES['c0r1'], CAP_OUTLINES['c1r1']]).convex_hull
+    r1 = pinky_caps(1).convex_hull
     bridge = strip = None
     if arcs:
         # it ends straight across each column, and from c0's end to c1's between their centres
-        c0, c1 = arcs
-        back = [(1e3, c1['y_b']), (c1['x'], c1['y_b']), (c0['x'], c0['y_b']), (-1e3, c0['y_b'])]
+        ends = [(arc['x'], arc['y_b']) for arc in reversed(arcs)]
+        back = [(1e3, ends[0][1]), *ends, (-1e3, ends[-1][1])]
         band = Polygon([(-1e3, r1.bounds[3] - 1.0), (1e3, r1.bounds[3] - 1.0), *back]).difference(r1)
         c2 = np.array([KEY['c2r1']['M'][:2, 3], KEY['c2r0']['M'][:2, 3]])
         along = (c2[1] - c2[0]) / np.linalg.norm(c2[1] - c2[0])
@@ -918,8 +922,8 @@ def pinky_bridge(arcs):
         )
         strip = band.difference(c2_side)
         bridge = largest_polygon(strip.intersection(main_opening))
-        r0 = unary_union([CAP_OUTLINES['c0r0'], CAP_OUTLINES['c1r0']])
-        print('pinky bridge: %.1f mm2, gap between the caps %.2f mm' % (bridge.area, r0.distance(r1)), flush=True)
+        gap = pinky_caps(0).distance(r1)
+        print('pinky bridge: %.1f mm2, gap between the caps %.2f mm' % (bridge.area, gap), flush=True)
     return bridge, strip
 
 

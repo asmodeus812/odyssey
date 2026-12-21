@@ -1,7 +1,8 @@
 """Make pictures and 3D models of the keyboard. Runs in Blender.
 
     flatpak run org.blender.Blender -b --factory-startup --python tools/render/render.py --
-        SHOT [--out DIR] [--case DIR] [--samples N] [--width PX] [--preview] [--no-inner-column]
+        SHOT [--out DIR] [--case DIR] [--samples N] [--width PX] [--preview]
+        [--no-outer-column] [--no-inner-column]
 
 SHOT:
   hero           both halves -> hero.png
@@ -14,7 +15,8 @@ SHOT:
 
 It uses the case parts in --case (default bin/case/), the models of the boards and bought parts in
 components/ and pcb/render3d/, and the key positions in case/generator/data/keyframes.json.
---no-inner-column leaves out the inner column's switches and caps (inner_column = false).
+--no-outer-column and --no-inner-column leave out that column's switches and caps (outer_column or inner_column =
+false).
 
 Blender's scene is in metres, but the parts are in mm.
 """
@@ -401,8 +403,8 @@ def load_cap_mesh(collection, name):
     return mesh
 
 
-def add_keys(collection, with_switches, inner_column):
-    """Put a switch and a keycap on every key (on those of the inner column, c6, only with inner_column)."""
+def add_keys(collection, with_switches, left_out):
+    """Put a switch and a keycap on every key but those of the columns in left_out."""
     switch_mesh = load_switch_mesh(collection)
     cap_meshes = {}
     with open(KEY_FRAMES) as f:
@@ -411,7 +413,7 @@ def add_keys(collection, with_switches, inner_column):
         meta = json.load(f)
     floor_z = meta['floorZ'] - meta['lift']  # the height that is z = 0 in the case, with the keys lifted
     switches, caps = [], []
-    for key in [key for key in keys if inner_column or not key['id'].startswith('c6')]:
+    for key in [key for key in keys if key['id'][:2] not in left_out]:
         frame = Matrix.Translation((0, 0, -floor_z * MM)) @ to_metres(key['matrix'])
         if with_switches:
             switch = add_object('switch_' + key['id'], switch_mesh, collection)
@@ -471,7 +473,8 @@ def build_half(collection, args, exploded=False):
         groups['display'] = [load_display(collection, case_dir)]
     else:  # a case without the display window
         groups['display'] = []
-    groups.update(add_keys(collection, not exploded, not args.no_inner_column))
+    left_out = [c for c, out in (('c0', args.no_outer_column), ('c6', args.no_inner_column)) if out]
+    groups.update(add_keys(collection, not exploded, left_out))
     if exploded:
         bpy.context.view_layer.update()
         explode(groups)
@@ -832,6 +835,7 @@ def parse_args():
         default=os.path.join(REPO, 'bin', 'case'),
         help='folder of the case parts (default: bin/case)',
     )
+    parser.add_argument('--no-outer-column', action='store_true', help='without the keys of the outer column')
     parser.add_argument('--no-inner-column', action='store_true', help='without the keys of the inner column')
     parser.add_argument('--samples', type=int, default=192)
     parser.add_argument('--width', type=int, default=2400)
