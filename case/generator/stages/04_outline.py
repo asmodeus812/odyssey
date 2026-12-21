@@ -4,7 +4,8 @@ A hexagon with rounded corners, around the openings:
   pinky side    straight
   back          two lines that meet at a shallow angle. The little finger's columns sit farther
                 forward, so a single line would leave a thick strip behind them.
-  inner side    straight beside the shelf, then slanted along the thumbs to the front
+  inner side    straight beside the shelf, then slanted along the thumbs to the front, the way they run unturned
+                (layout.thumb_turn = 0). Turned thumbs move it out, as far as they need to.
   front         straight
 
 Then the controller board's place, which the outline decides. The board (45 x 86 mm) lies flat on
@@ -241,11 +242,12 @@ def thumb_outer_edge():
     hull = case_keys.column_opening([CAP_OUTLINES[i] for i in CAP_OUTLINES if i in THUMB_IDS], MERGE_TOLERANCE)
     corners = np.asarray(hull.exterior.coords)
     edges = list(zip(corners[:-1], corners[1:]))
-    # The hull runs counter-clockwise, so its outer side runs toward the back. The short edges are the corners of
-    # tilted caps.
-    side = [(a, b) for a, b in edges if unit(b - a)[1] > 0.7 and np.linalg.norm(b - a) > 10]
+    # The way the thumb keys point, toward the back, seen from above: it turns with the cluster (layout.thumb_turn)
+    along = unit(KEY['N']['M'][:2, 1])
+    # The hull runs counter-clockwise, so its outer side runs along it. The short edges are the corners of tilted caps.
+    side = [(a, b) for a, b in edges if unit(b - a) @ along > 0.7 and np.linalg.norm(b - a) > 10]
     ends = np.array([end for edge in side for end in edge])
-    return ends[np.argmax(ends[:, 1])], ends[np.argmin(ends[:, 1])]
+    return ends[np.argmax(ends @ along)], ends[np.argmin(ends @ along)]
 
 
 pinky_side_x = main_opening.bounds[0] - max(PINKY_MARGIN, least_wall)
@@ -257,35 +259,125 @@ if PINKY_MARGIN < least_wall:
 thumb_back, thumb_front = thumb_outer_edge()
 thumb_side_dir = unit(thumb_back - thumb_front)
 thumb_side_normal = np.array([thumb_side_dir[1], -thumb_side_dir[0]])
-# the slanted inner side is the line of points p where p @ thumb_side_normal = side_offset
-side_offset = max(np.asarray(thumb_opening.exterior.coords) @ thumb_side_normal) + THUMB_MARGIN
+# The case's slanted inner side, beside the thumbs and the palm rest, runs the way the thumbs' outer edge runs unturned
+# (layout.thumb_turn = 0), THUMB_MARGIN beside them. Turned thumbs move it out, still straight and the same way, as far
+# as they need to keep THUMB_MARGIN where they come closest: the case gets wider, and so does the palm rest.
+with open(data_path('layout.json')) as f:
+    THUMB_TURN = float(json.load(f)['THUMB_TURN'])
+turn_back = np.radians(THUMB_TURN)
+UNTURN = np.array([[np.cos(turn_back), -np.sin(turn_back)], [np.sin(turn_back), np.cos(turn_back)]])
+# the layout turns the thumbs about the back corner of T3 next to the key well (19.05 mm from key to key)
+turn_pivot = key_to_world(KEY['T3'], np.array([[-9.0, 9.0 + (KEY['T3']['u'] - 1) * 19.05 / 2, 0.0]]))[0, :2]
+
+
+def unturned(points):
+    """Points of the thumbs where they are unturned."""
+    return np.asarray(points) @ UNTURN.T + (turn_pivot - UNTURN @ turn_pivot)
+
+
+thumb_opening_points = np.asarray(thumb_opening.exterior.coords)
+side_dir = UNTURN @ thumb_side_dir
+side_normal = np.array([side_dir[1], -side_dir[0]])
 
 
 def thumb_side_x(y):
-    return (side_offset - y * thumb_side_normal[1]) / thumb_side_normal[0]
+    """x of the slanted inner side, the line of points p where p @ side_normal = side_offset (below)."""
+    return (side_offset - y * side_normal[1]) / side_normal[0]
+
+
+# The boards, seen from above: the outer wall and their clearance are kept off them, as on the inner side
+# (kept_side_x). Keys turned on their columns reach past their openings, so the openings alone don't keep it.
+BOARD_WALL = FLEX_CLEARANCE + OUTER_WALL_T
+board_plan = unary_union(
+    [
+        Polygon(ring)
+        for ring in m3.Manifold.batch_boolean(
+            [board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF) for kid in flat_pieces]
+            + [s_neck_solid(joint) for joint in S_NECKS],
+            m3.OpType.Add,
+        )
+        .project()
+        .to_polygons()
+    ]
+)
+
+
+# The turned thumbs' board can reach out past their openings near the bend, beside the slanted side: it moves the side
+# out too, if it must.
+side_offset = max(
+    THUMB_MARGIN
+    + max(max(unturned(thumb_opening_points) @ side_normal), max(thumb_opening_points @ side_normal)),
+    BOARD_WALL + max(float(max(np.asarray(ring.coords) @ side_normal)) for ring in shapely.get_parts(board_plan.boundary)),
+)
+
+
+def keeps_boards(outline):
+    return (
+        outline is not None
+        and outline.contains(board_plan)
+        and outline.exterior.distance(board_plan) >= BOARD_WALL
+    )
+
+
+def inner_side(push):
+    """The inner side, moved out push from beside the shelf at kept_side_x and from the slanted side: beside the shelf,
+    the curve of its bend onto the slanted side (round_corners blends that corner: the curve starts THUMB_BEND_TANGENT
+    before the bend, inside the lines) and the slanted side, down past the boards.
+    """
+    side_x, offset = kept_side_x + push, side_offset + push * side_normal[0]
+    bend = np.array([side_x, (offset - side_x * side_normal[0]) / side_normal[1]])
+    curve = blend_corner(bend, np.array([0.0, 1.0]), -side_dir, THUMB_BEND_TANGENT)
+    front_y = min(board_plan.bounds[1], controller_box.bounds[1]) - BOARD_WALL - CONTROLLER_MARGIN
+    front = bend - side_dir * (bend[1] - front_y) / side_dir[1]
+    return LineString(np.r_[[bend + [0.0, 1e3]], curve, [front]])
+
+
+def keeps_inner_side(push):
+    """Does the inner side moved out push keep the outer wall and its clearance off the boards, and CONTROLLER_MARGIN
+    from the controller?
+    """
+    side = inner_side(push)
+    return side.distance(board_plan) >= BOARD_WALL and side.distance(controller_box) >= CONTROLLER_MARGIN
 
 
 thumb_back_y = thumb_back[1] + setting('BEND', 0.0)
 shelf_side_x = main_opening.bounds[2] + setting('SHELFW', 40.61)
 # The thumb board reaches out past the thumbs' openings: the inner side keeps the outer wall and the board's
-# clearance beside it, farther out than the shelf and the thumbs if it must.
-board_side_x = FLEX_CLEARANCE + OUTER_WALL_T + max(
+# clearance beside it, farther out than the shelf and the thumbs if it must. Where its bend curves in past a board
+# (turned thumbs' boards come out beside it), the whole inner side moves out. It keeps CONTROLLER_MARGIN from the
+# controller under the shelf as well. Where the thumbs' side runs nearly straight back, it meets the side beside the
+# shelf only far behind: no side keeps the controller then.
+board_side_x = BOARD_WALL + max(
     mesh_from_solid(board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF)).vertices[:, 0].max()
     for kid in THUMB_IDS
 )
-if board_side_x > max(shelf_side_x, thumb_side_x(thumb_back_y)):
+controller_side_x = controller_box.bounds[2] + CONTROLLER_MARGIN
+held_by = 'thumb board' if board_side_x >= controller_side_x else 'controller'
+kept_side_x = max(board_side_x, controller_side_x)
+if kept_side_x > max(shelf_side_x, thumb_side_x(thumb_back_y)):
+    if side_normal[1] < -1e-9:
+        push = smallest_passing(
+            keeps_inner_side,
+            start=0.0,
+            step=0.1,
+            limit=20,
+            bisections=30,
+            failure="the case's side beside the thumbs comes too close to the thumb board or to the controller under"
+            ' the shelf: set layout.thumb_turn nearer to 0, or a larger thumb_margin',
+        )
+        kept_side_x, side_offset = kept_side_x + push, side_offset + push * side_normal[0]
     print(
-        'the thumb board reaches into the outer wall beside the display shelf: the inner side is moved out %.1f mm'
-        % (board_side_x - max(shelf_side_x, thumb_side_x(thumb_back_y)))
+        'the %s reaches into the outer wall beside the display shelf: the inner side is moved out %.1f mm'
+        % (held_by, kept_side_x - max(shelf_side_x, thumb_side_x(thumb_back_y)))
     )
-    shelf_side_x = board_side_x
+    shelf_side_x = kept_side_x
 if thumb_side_x(thumb_back_y) >= shelf_side_x:
     # the thumbs reach farther out than the shelf
     inner_side_x, bend_y = (thumb_side_x(thumb_back_y), thumb_back_y)
-elif thumb_side_normal[1] < -1e-9:
+elif side_normal[1] < -1e-9:
     inner_side_x, bend_y = (
         shelf_side_x,
-        (side_offset - shelf_side_x * thumb_side_normal[0]) / thumb_side_normal[1],
+        (side_offset - shelf_side_x * side_normal[0]) / side_normal[1],
     )
 else:
     sys.exit(
@@ -298,7 +390,16 @@ PALM_LENGTH = setting('PALM', 85)
 # the top within SPLIT_OFFSET of the openings belongs to the case.
 SPLIT_OFFSET = setting('SPL_OFF', 7.0)
 nearest_seam_y = joined_opening.bounds[1] - SPLIT_OFFSET
-palm_front_y = min(KEY[i]['M'][1, 3] for i in FRONT_IDS | THUMB_IDS) - PALM_LENGTH
+# The palm rest keeps its length from the cut: it moves forward or back with it, as far as the turn moves the thumbs'
+# front.
+seam_shift = min(main_opening.bounds[1], thumb_opening_points[:, 1].min()) - min(
+    main_opening.bounds[1], unturned(thumb_opening_points)[:, 1].min()
+)
+palm_front_y = (
+    min([KEY[i]['M'][1, 3] for i in FRONT_IDS] + list(unturned([KEY[i]['M'][:2, 3] for i in THUMB_IDS])[:, 1]))
+    - PALM_LENGTH
+    + seam_shift
+)
 palm_front_inner_x = thumb_side_x(palm_front_y)
 FRONT_CORNERS = [
     (inner_side_x, bend_y),
@@ -467,31 +568,6 @@ def keeps_well_wall(outline):
         outline is not None
         and outline.contains(joined_opening)
         and outline.exterior.distance(joined_opening) >= least_wall - 1e-6
-    )
-
-
-# The boards, seen from above: the outer wall and their clearance are kept off them, as on the inner side
-# (board_side_x). Keys turned on their columns reach past their openings, so the openings alone don't keep it.
-BOARD_WALL = FLEX_CLEARANCE + OUTER_WALL_T
-board_plan = unary_union(
-    [
-        Polygon(ring)
-        for ring in m3.Manifold.batch_boolean(
-            [board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF) for kid in flat_pieces]
-            + [s_neck_solid(joint) for joint in S_NECKS],
-            m3.OpType.Add,
-        )
-        .project()
-        .to_polygons()
-    ]
-)
-
-
-def keeps_boards(outline):
-    return (
-        outline is not None
-        and outline.contains(board_plan)
-        and outline.exterior.distance(board_plan) >= BOARD_WALL - 1e-6
     )
 
 

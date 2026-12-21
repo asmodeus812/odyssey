@@ -187,6 +187,9 @@ LAYOUT = {
     'upper_thumb_tilt': ('UPPER_THUMB_TILT', 4.0, (0, 15)),
     'upper_thumb_height': ('UPPER_THUMB_HEIGHT', 3.0, (0, 4)),
     'thumb_distance': ('THUMB_DISTANCE', 0.0, (0, 10)),
+    # below -8 the thumbs' side runs so straight back that it never meets the side beside the controller (stage 04);
+    # above 15 the turned T3 brings the case against the key-well board under the R column's bottom key
+    'thumb_turn': ('THUMB_TURN', 0.0, (-8, 15)),
 }
 # [layout] well_keycap_profile: the keycaps of the key well, a profile of case/source/layout/keycaps.py
 WELL_KEYCAP_PROFILE = 'WELL_KEYCAP_PROFILE'  # its environment variable

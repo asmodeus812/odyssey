@@ -17,8 +17,11 @@ thumb_spacing) apart where they come closest, in 3D, at any travel, as the keys 
    tilt and distance.
 3. Only where the case between the openings of the thumb keys and those of the key well (case_keys.thumb_fin, with
    CLR and CAPZ from the environment: key_clearance and keycap_height) would be thinner than case_keys.FIN_MIN on
-   these places, or a key of the row too close to the key well (a larger thumb_spacing moves T3 towards it): move
-   the cluster farther from c4r4, the least that leaves room. Then N moves too.
+   these places, or a key of the cluster too close to the key well (a larger thumb_spacing moves T3 towards it, a
+   turn the U keys): move the cluster farther from c4r4, the least that leaves room. Then N moves too.
+
+THUMB_TURN (environment: thumb_turn) turns the cluster, seen from above, about the back corner of T3 next to the key
+well, before the solve (turned): clockwise on the left half. The solve then keeps it as close to c4r4 as it fits.
 """
 
 import functools
@@ -65,6 +68,9 @@ ANCHOR_HOLDER_GAP = 1.0
 SOLVED_PITCH = 10.0  # degrees that the row's fronts are up while the keys are placed
 U_LEAN = SOLVED_PITCH + setting('UPPER_THUMB_TILT', 4.0)  # degrees that the U keys lean ...
 EXTRA_DISTANCE = setting('THUMB_DISTANCE', 0.0)  # of T3 from c4r4, mm
+# Degrees that the whole cluster turns, seen from above, about the back corner of T3 next to the key well: clockwise
+# on the left half (the right half is its mirror)
+TURN = setting('THUMB_TURN', 0.0)
 # Least gap between the case's openings around two keys' caps, where a fin of material stays between
 # them, mm: the case would bridge a smaller gap, with slivers.
 MIN_FIN = 3.0
@@ -81,11 +87,6 @@ CAP_TOP = setting('CAPZ', 16.0)  # the case's keycap_height: how high a thumb ke
 NO_PLACE = (
     'The thumb keys find no place beside the key well: set the thumb options and curls and rolls in [layout] nearer to'
     ' their defaults.'
-)
-
-U_TOO_CLOSE = (
-    'The upper thumb key %s is too close to the key well: raise layout.upper_thumb_height or upper_thumb_tilt, or set a'
-    ' larger thumb_distance or a smaller roll_c5.'
 )
 
 U_TOO_LOW = (
@@ -117,6 +118,13 @@ def turn_y(degrees):
     M = np.eye(4)
     M[0, 0] = M[2, 2] = math.cos(a)
     M[0, 2], M[2, 0] = math.sin(a), -math.sin(a)
+    return M
+
+
+def turn_z(degrees):
+    a = math.radians(degrees)
+    M = np.eye(4)
+    M[:2, :2] = [[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]]
     return M
 
 
@@ -234,14 +242,24 @@ PITCH_TURN = bisect_to(
 )
 
 
+def turned(t3):
+    """T3 turned by TURN, seen from above, about the back corner of its holder next to the key well: the corner
+    stays, and the rest of the cluster, built from T3, turns with it.
+    """
+    corner = (t3 @ [-HALF_1U, HALF_ROW, 0, 1])[:3]
+    return shift(*corner) @ turn_z(-TURN) @ shift(*(-corner)) @ t3
+
+
 def staggered_t3(distance):
-    """T3, before its drop, staggered so that its back rim is level with c4r4's centre."""
+    """T3, before its drop, staggered so that its back rim is level with c4r4's centre (as if not turned), then
+    turned.
+    """
 
     def behind_rim(stagger):
         return -rim_offset(drop(t3_frame(stagger, distance, PITCH_TURN)))
 
     stagger = bisect(behind_rim, -15, 40, 30)
-    return t3_frame(stagger, distance, PITCH_TURN)
+    return turned(t3_frame(stagger, distance, PITCH_TURN))
 
 
 def rim_offset(t3):
@@ -359,8 +377,8 @@ def solve_u_keys(row):
         return math.ceil(bisect(lambda lift: u3_slacks(*places, lift)[1], U_LIFT, U_LIFT + 20.0) * 10) / 10
 
     # The keys of the well are beside a U key, not in front of it: moving it back does not take it
-    # away from them, it only slides it along them. So it stays where its own row puts it, and stops
-    # the build if a well key is too close there.
+    # away from them, it only slides it along them. So it stays where its own row puts it; where a well key is too
+    # close there, the whole cluster moves away from the key well (room).
     # U2 and U3 are side by side, on keys of the row that roll apart: the lower they are, the nearer. Farther back
     # U3 only comes nearer to U2, until it is wholly behind it, which is no place for it. The places move a little
     # with the height: the least height is found again at the places of the first one found.
@@ -368,20 +386,7 @@ def solve_u_keys(row):
     if u3_slacks(u2_behind, u3_free, U_LIFT)[1] < 0:
         least = least_lift(u_places(least_lift((u2_behind, u3_free))))
         sys.exit(U_TOO_LOW % (U_LIFT, MIN_SOCKET_GAP, least))
-    u3_behind = first_feasible(lambda behind: min(u3_slacks(u2_behind, behind, U_LIFT)), LEAST_BEHIND, 40.0)
-
-    def way_in(extra):
-        """With U2 and U3 extra farther back: way_in_room."""
-        return way_in_room(u_keys(u2_behind + extra, u3_behind + extra, U_LIFT))
-
-    # farther back, the upper row only comes farther from the lower one: only the places found are checked
-    if way_in(0.0) < 0:
-        extra = bisect(way_in, 0.0, 10.0, 14)
-        u2_behind, u3_behind = u2_behind + extra, u3_behind + extra
-    solids = thumb_solids(u_keys(u2_behind, u3_behind, U_LIFT))
-    for key in ('U2', 'U3'):
-        if well_slack(solids[key]) < 0:
-            sys.exit(U_TOO_CLOSE % key)
+    u3_behind = first_feasible(lambda behind: min(u3_slacks(u2_behind, behind, U_LIFT)), MIN_BEHIND, 40.0)
     return u2_behind, u3_behind
 
 
@@ -484,8 +489,12 @@ def case_fin(frames):
 
 
 def room(frames):
-    """How much room the thumb keys (solve) leave the key well: below 0, too little."""
+    """How much room the thumb keys (solve) leave the key well: below 0, too little. The U keys as they end up,
+    levelled (as solve_u_keys places them).
+    """
     near = min(well_slack(KeySolids(frames[key], HALF_ROW)) for key in ROW)
+    upper = thumb_solids(level(frames))
+    near = min(near, *(well_slack(upper[key]) for key in ('U2', 'U3')))
     return min(case_fin(level(frames)) - FIN_MIN, near)
 
 

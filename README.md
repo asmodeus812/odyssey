@@ -148,13 +148,14 @@ The lower row is `T3`, `T2` and `N`, from the key well inwards; `U2` and `U3` si
 case between their keycap openings and the thumb board below them allow, with room for the board to go into the case, at
 every `thumb_key_size`.
 
-| Setting              | Default | Range    | What it does                                                                                                             | Usage                                                                 |
-| -------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `thumb_distance`     | 0       | 0 to 10  | How much further the thumb keys sit from the key well. 0 is as close as they fit                                         | Long thumbs, or thumbs that rest further from the key well            |
-| `thumb_curve`        | 0       | 0 to 8   | How much more each lower thumb key slopes down to the inner side than the one before. 0 is a flat row                    | Thumbs that roll onto their side as they move inwards                 |
-| `thumb_spacing`      | 0.3     | 0.3 to 4 | Least gap between the keycaps of neighbouring thumb keys                                                                 | Thumbs that press two keys at once                                    |
-| `upper_thumb_tilt`   | 4       | 0 to 15  | How far `U2` and `U3` tilt towards you                                                                                   | Short thumbs that reach back steeply to `U2` and `U3`                 |
-| `upper_thumb_height` | 3       | 0 to 4   | How much higher `U2` and `U3` are than the keys in front of them. At least 2.6 at the defaults; the build says the least | Finding the upper row by feel, without catching it from the lower row |
+| Setting              | Default | Range    | What it does                                                                                                                                                          | Usage                                                                 |
+| -------------------- | ------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `thumb_distance`     | 0       | 0 to 10  | How much further the thumb keys sit from the key well. 0 is as close as they fit                                                                                      | Long thumbs, or thumbs that rest further from the key well            |
+| `thumb_turn`         | 0       | -8 to 15 | How far the thumb keys turn, seen from above, about the back corner of `T3`. Above 0 the inner end comes towards you, below 0 it moves back. The case turns with them | Thumbs that rest at another angle to the key well                     |
+| `thumb_curve`        | 0       | 0 to 8   | How much more each lower thumb key slopes down to the inner side than the one before. 0 is a flat row                                                                 | Thumbs that roll onto their side as they move inwards                 |
+| `thumb_spacing`      | 0.3     | 0.3 to 4 | Least gap between the keycaps of neighbouring thumb keys                                                                                                              | Thumbs that press two keys at once                                    |
+| `upper_thumb_tilt`   | 4       | 0 to 15  | How far `U2` and `U3` tilt towards you                                                                                                                                | Short thumbs that reach back steeply to `U2` and `U3`                 |
+| `upper_thumb_height` | 3       | 0 to 4   | How much higher `U2` and `U3` are than the keys in front of them. At least 2.6 at the defaults; the build says the least                                              | Finding the upper row by feel, without catching it from the lower row |
 
 #### Apply a layout
 
