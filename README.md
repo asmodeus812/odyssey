@@ -93,8 +93,8 @@ Upload each of the six zip files in `bin/pcb/` to JLCPCB as its own design, with
 
 | Board                   | Size             | Material and thickness |
 | ----------------------- | ---------------- | ---------------------- |
-| Key-well board (L, R)   | 160.6 x 138.6 mm | FR4, 2 layers, 0.6 mm  |
-| Thumb board (L, R)      | 58.9 x 61.9 mm   | FR4, 2 layers, 0.6 mm  |
+| Key-well board (L, R)   | 156.8 x 131.6 mm | FR4, 2 layers, 0.6 mm  |
+| Thumb board (L, R)      | 57.0 x 61.5 mm   | FR4, 2 layers, 0.6 mm  |
 | Controller board (L, R) | 45.1 x 86.1 mm   | FR4, 2 layers, 1.6 mm  |
 
 - Change the thickness to 0.6 mm for the key-well and thumb boards. They are standard FR4, not flex boards. Slots cut
