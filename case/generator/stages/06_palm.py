@@ -655,11 +655,12 @@ extra_fall = missing_fall()
 # ---------------------------------------------------------------- the thumb flank
 # The flank starts at the back of the thumbs, at the shelf's height or a little below the keycaps.
 # It falls forward as steeply as it can without going below the least height of the edge. It can
-# only raise the surface, and that raise fades out in front of the thumbs and inside their opening.
+# only raise the surface, and that raise fades out in front of the thumbs, behind them and inside their opening. So the
+# edge behind them is the shelf's, also where the shelf rises less than the flank.
 FLANK_LEAST_SLOPE = 0.08
-FLANK_FADE_FRONT = setting('FLANKF', 30.0)
+FLANK_FADE_ENDS = setting('FLANKF', 30.0)  # in front of the thumbs and behind them
 FLANK_FADE_INSIDE = setting('FLANKX', 12.0)
-FLANK_FADE_START = setting('FLTR', 0.25)  # share of FLANK_FADE_FRONT in which the fade begins
+FLANK_FADE_START = setting('FLTR', 0.25)  # share of FLANK_FADE_ENDS in which the fade begins
 back_shelf_z = shelf(flank_back_x, flank_back_y)
 
 
@@ -685,13 +686,13 @@ def flank_height(y):
     return flank_top + flank_slope * (np.asarray(y, float) - flank_back_y)
 
 
-def front_fade(distance):
-    """How much of the flank is left at a distance in front of the thumbs, from 1 down to 0.
+def end_fade(distance):
+    """How much of the flank is left at a distance in front of the thumbs or behind them, from 1 down to 0.
 
     Not a smoothstep: that starts slowly, and the flank would stick out where the palm already
     falls.
     """
-    s = np.clip(distance / FLANK_FADE_FRONT, 0, 1)
+    s = np.clip(distance / FLANK_FADE_ENDS, 0, 1)
     u = np.where(s < FLANK_FADE_START, s * s / (2 * FLANK_FADE_START), s - FLANK_FADE_START / 2) / (
         1 - FLANK_FADE_START / 2
     )
@@ -706,7 +707,8 @@ def flank(points, z):
         0,
         1,
     )
-    weight = smoothstep(outward) * front_fade(flank_front_y - points[:, 1])
+    past_end = np.maximum(flank_front_y - points[:, 1], points[:, 1] - flank_back_y)
+    weight = smoothstep(outward) * end_fade(past_end)
     return z + weight * hinge(flank_height(points[:, 1]) - z, FLANK_ROUND / 2)
 
 
