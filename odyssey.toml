@@ -31,7 +31,7 @@ rim_thumb = 4.5           # mm   how high the lip around the thumb keys stands a
                           #      the case around them is higher, that sets it. In front of the thumbs the top rolls
                           #      over from the lip and falls to the palm rest in one smooth curve, all within the case
                           #      (split_offset), meeting it without a crease. The palm rest stays as it is
-inner_column = true       # the inner column: the 3 keys beside 5, T and G. false leaves it out: the shelf behind the
+inner_column = false      # the inner column: the 3 keys beside 5, T and G. false leaves it out: the shelf behind the
                           #      thumbs sits lower and slopes less, and the case is lower at its back inner corner. The
                           #      boards stay the same: cut the inner column's strip off the key-well board (README)
 

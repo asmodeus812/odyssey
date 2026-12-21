@@ -1061,7 +1061,7 @@ class Builder:
         # without the exit code, Blender ignores an error in the script
         script = ['--python-exit-code', '1', '--python', os.path.join(REPO, 'tools', 'render', 'render.py')]
         options = ['--', shot, '--out', work, '--case', case_dir]
-        if not self.cfg.get('case', {}).get('inner_column', True):
+        if not self.cfg.get('case', {}).get('inner_column', False):
             options.append('--no-inner-column')
         run(self.heavy(blender + script + options), log, 1800, self.env)
 

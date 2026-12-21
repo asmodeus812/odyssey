@@ -251,7 +251,7 @@ if holders_meta['cover_thickness'] != COVER_T:
 KEYS = case_keys.load_keys(data_path('keyframes.json'), holders_meta)
 # The inner column (c6: its number, Q and A rows beside T) can be left out (case.inner_column). Then c5, the T column,
 # is the innermost column: the case is built as if the layout had no c6 keys, and the board's c6 strip is cut off.
-INNER_COLUMN = setting('INNER', 1.0) > 0
+INNER_COLUMN = setting('INNER', 0.0) > 0
 if not INNER_COLUMN:
     KEYS = [k for k in KEYS if not k['id'].startswith('c6')]
 INNER_COL = 6 if INNER_COLUMN else 5  # the innermost column; 'c6' in the names of later stages means this column
