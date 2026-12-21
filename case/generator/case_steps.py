@@ -711,9 +711,10 @@ def solve_face(R, S, least, top, reach, model):
     goes past top by the least it must, all stations together (e, how far past top at each, summed), and no further
     there. Its objective: as far out as it may stand, the sum of st the greatest. That line is one: no other line has
     its sum (the dual and the primal simplex and the interior point method find the same). Where the hard rows have no
-    line, the face is refused: then the line that falls short of the needs the least, all alike (t, one more variable),
-    shows where; where no line keeps its turns at all, the face stays where the model measured it. Returns st and what
-    refuses it: None, 'needs' or 'turn'.
+    line, the face is refused: then it is placed the same way with every need short by the least amount that lets a
+    line meet them all alike (t, one more variable), so a face that falls short by a little stands where it would
+    have, not elsewhere; where no line keeps its turns at all, the face stays where the model measured it. Returns st
+    and what refuses it: None, 'needs' or 'turn'.
     """
     B, A_line, line_lower, line_upper, _ = line_basis(R, S)
     m = B.shape[1]
@@ -725,7 +726,6 @@ def solve_face(R, S, least, top, reach, model):
     A_hard = sparse.vstack([rows for rows, _ in hard]).tocsr()
     b_hard = np.concatenate([upper for _, upper in hard])
     needed = least > -NO_LIMIT
-    A_need, b_need = scaled(-B[needed], -least[needed])
     within = top < np.minimum(reach, NO_LIMIT)  # where top holds the face in more than reach
     bounds = (-SECTION_REACH[0], SECTION_REACH[1])
 
@@ -741,25 +741,31 @@ def solve_face(R, S, least, top, reach, model):
                 fit = linprog(objective, **program, **FALLBACK)
         return fit
 
-    def farthest(top):
+    def farthest(top, A_need, b_need):
         """The line as far out as it may stand within top: the sum of st the greatest."""
         A_top, b_top = scaled(B[within], top[within])
         return solve(-np.asarray(B.sum(0)).ravel(), sparse.vstack([A_hard, A_top, A_need]),
                      np.r_[b_hard, b_top, b_need])
 
-    fit = farthest(top)
-    if fit.status == 2:  # no line within top: past it by the least it must
-        count = int(within.sum())
-        A_past, b_past = scaled(sparse.hstack([B[within], -sparse.eye(count)]), top[within])
-        A_ub = sparse.vstack([sparse.hstack([A_hard, sparse.csr_matrix((A_hard.shape[0], count))]), A_past,
-                              sparse.hstack([A_need, sparse.csr_matrix((A_need.shape[0], count))])])
-        past = solve(np.r_[np.zeros(m), np.ones(count)], A_ub, np.r_[b_hard, b_past, b_need], count)
-        if past.status == 0:  # as far out as it may stand past top by that much (met within MET_TOLERANCE)
-            beyond = top.copy()
-            beyond[within] += past.x[m:] + MET_TOLERANCE
-            fit = farthest(beyond)
-        else:
-            fit = past
+    def standing(least):
+        """The line as far out as it may stand meeting least: within top, or past it by the least it must."""
+        A_need, b_need = scaled(-B[needed], -least[needed])
+        fit = farthest(top, A_need, b_need)
+        if fit.status == 2:  # no line within top: past it by the least it must
+            count = int(within.sum())
+            A_past, b_past = scaled(sparse.hstack([B[within], -sparse.eye(count)]), top[within])
+            A_ub = sparse.vstack([sparse.hstack([A_hard, sparse.csr_matrix((A_hard.shape[0], count))]), A_past,
+                                  sparse.hstack([A_need, sparse.csr_matrix((A_need.shape[0], count))])])
+            past = solve(np.r_[np.zeros(m), np.ones(count)], A_ub, np.r_[b_hard, b_past, b_need], count)
+            if past.status == 0:  # as far out as it may stand past top by that much (met within MET_TOLERANCE)
+                beyond = top.copy()
+                beyond[within] += past.x[m:] + MET_TOLERANCE
+                fit = farthest(beyond, A_need, b_need)
+            else:
+                fit = past
+        return fit
+
+    fit = standing(least)
     refused = None
     if fit.status == 2:
         refused = 'needs'
@@ -767,6 +773,9 @@ def solve_face(R, S, least, top, reach, model):
                                 -least[needed])
         fit = solve(np.r_[np.zeros(m), 1.0], sparse.vstack([sparse.hstack([A_hard, sparse.csr_matrix(
             (A_hard.shape[0], 1))]), short]), np.r_[b_hard, b_short], 1)
+        if fit.status == 0:  # the line as it stands with every need short by that least amount, all alike
+            closest = standing(np.where(needed, least - fit.x[m] - MET_TOLERANCE, least))
+            fit = closest if closest.status == 0 else fit
     if fit.status == 2:  # no line keeps its turns, whatever the needs
         st, refused = model['st'], 'turn'
     elif fit.status == 0:
@@ -820,7 +829,6 @@ def place_face(R, S, obstacles, needs=NEEDS, start=None):
             np.where(found['in_use'], or_unlimited(found[name], -NO_LIMIT), -NO_LIMIT) for name in needs], axis=0)
         # or as far as a need within NEED_REACH asks, where that is more: as near the caps as upper lets it come
         top = np.minimum(found['upper'], np.maximum(target, found['needed'])) if needs else found['reach']
-        measured = found
         st, refused = solve_face(R, S, least, top, found['reach'], turn_model(R, S, st, found))
         shaped = shape_face(R, S, st, obstacles['holes'])
         placed = shaped['top_round']
@@ -829,14 +837,16 @@ def place_face(R, S, obstacles, needs=NEEDS, start=None):
             radius = np.where(smaller, placed, radius)
         elif count >= FACE_ROUNDS[0]:
             break
-    if refused == 'needs':  # the need the program falls short of the most, as it measured it
-        short = shortest(measured)
-        refused = min(short, key=short.get)
     S.update(shaped)
     found = limits(R, S, obstacles, st)
-    if refused is None and needs:  # measured where it stands, as it is built there
-        short = shortest(found)
-        refused = min(short, key=short.get) if min(short.values()) < 0 else None
+    # measured where it stands, as it is built there: the need it falls short of the most, or a turn too large
+    room = rooms(R, S, st, found, needs)
+    short = {name: np.min(room[name]) for name in needs}
+    refused = None
+    if short and min(short.values()) < 0:
+        refused = min(short, key=short.get)
+    elif np.min(room['turn']) < 0:
+        refused = 'turn'
     found['level'], found['refused'], found['rounds'] = level, refused, count
     return st, found
 
