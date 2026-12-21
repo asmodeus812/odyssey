@@ -1034,7 +1034,7 @@ def missing_requirements(stages, py, low_memory):
         need(has_flatpak('org.kicad.KiCad'), 'KiCad 10 flatpak (flatpak install flathub org.kicad.KiCad)')
         need(has('flock'), 'flock (util-linux)')
     if 'pcb' in stages:
-        need(has('gcc'), 'gcc (the board routers compile router/astar.c)')
+        need(has('gcc'), 'gcc (the board router compiles pcb/lib/router/astar.c)')
         need(has('convert'), 'ImageMagick convert (controller board PNGs)')
         need(has('zip'), 'zip')
     if 'firmware' in stages:

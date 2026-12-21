@@ -1,4 +1,4 @@
-"""Draws the copper connections of the key-well boards.
+"""Draws the copper connections of the key-well and thumb boards.
 
     python3 route_pf.py board.json routes.json [--iters N] [--resume]
 
@@ -95,7 +95,7 @@ PRESSURE_GROWTH = float(os.environ.get('PF_GROW', '1.35'))  # per pass
 MAX_PRESSURE = 100.0  # with more, the history no longer matters, and the nets go round in circles
 TRACK_HISTORY = 2.0  # added to a cell in conflict, per pass: the price of a track there
 VIA_HISTORY = 0.5  # and of a via
-DEADLINE = float(os.environ.get('PF_DEADLINE', '1400'))  # s; route.sh gives 8000 and stops the router at 9000
+DEADLINE = float(os.environ.get('PF_DEADLINE', '1400'))  # s; route.sh gives each board its own
 
 # legalising: the last conflicts, fixed with other nets as walls
 LEGALIZE_PASSES = int(os.environ.get('PF_LEG', '8'))

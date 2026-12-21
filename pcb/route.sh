@@ -17,7 +17,7 @@ else
 fi
 
 dir=$PCB/$name
-router=$dir/router
+router=$PCB/lib/router # one router for both boards
 board=$dir/${name}_$side.kicad_pcb
 board_json=$dir/scratch/board_$side.json
 routes_json=$dir/scratch/routes_$side.json

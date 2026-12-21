@@ -10,8 +10,8 @@ __pycache__/
 *.pyc
 .venv/
 venv*/
-# compiled router helper (built by route.sh from router/astar.c)
-pcb/*/router/libastar.so
+# compiled router helper (built by route.sh from pcb/lib/router/astar.c)
+pcb/lib/router/libastar.so
 # KiCad backups / locks
 *-backups/
 *.kicad_pcb-bak
