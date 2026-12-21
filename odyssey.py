@@ -6,7 +6,7 @@ Stages:
   case      the case: files to print (about 5 min, up to 6 GB of memory)
   pcb       the circuit boards: files to order, and 3D models (about half an hour; --no-route: a few minutes)
   assembly  the parts lists for JLCPCB to solder the parts, from the boards in pcb/ (`pcb` makes them too)
-  firmware  the firmware files to copy onto the keyboard (needs Docker or Podman)
+  firmware  the firmware files to copy onto the keyboard, for each controller (needs Docker or Podman)
   renders   pictures of the keyboard, from the case files in the output folder
   all       all of these
 
@@ -36,6 +36,8 @@ WORK = os.path.join(REPO, 'out')  # logs and intermediate files
 STAGES = ['case', 'pcb', 'assembly', 'firmware', 'renders']
 FORMATS = ('3mf', 'stl', 'obj', 'ply')
 HALVES = ('L', 'R')  # the right half is the left one mirrored in x
+# the controllers the firmware is built for, and how firmware/bin/build.sh starts the names of their files
+CONTROLLERS = {'nice_nano': 'odyssey-', 'puchi_ble': 'odyssey-puchi-'}
 BOARDS = [
     'pcb/well/well_L.kicad_pcb',
     'pcb/well/well_R.kicad_pcb',
@@ -189,7 +191,7 @@ LAYOUT = {
 # [layout] well_keycap_profile: the keycaps of the key well, a profile of case/source/layout/keycaps.py
 WELL_KEYCAP_PROFILE = 'WELL_KEYCAP_PROFILE'  # its environment variable
 KNOWN_SETTINGS = {
-    'output': {'format', 'halves'},
+    'output': {'format', 'halves', 'controllers'},
     'case': set(CASE) | {'advanced'},
     'layout': set(LAYOUT) | {'well_keycap_profile'},
 }
@@ -273,6 +275,9 @@ def load_config(path):
     halves = output_halves(cfg)
     if not isinstance(halves, list) or not halves or any(half not in HALVES for half in halves):
         raise BuildError('%s: output.halves must be a non-empty list of "L" and "R"' % path)
+    controllers = output_controllers(cfg)
+    if not isinstance(controllers, list) or not controllers or any(c not in CONTROLLERS for c in controllers):
+        raise BuildError('%s: output.controllers must be a non-empty list of "nice_nano" and "puchi_ble"' % path)
     return cfg
 
 
@@ -282,6 +287,10 @@ def output_format(cfg):
 
 def output_halves(cfg):
     return cfg.get('output', {}).get('halves', list(HALVES))
+
+
+def output_controllers(cfg):
+    return cfg.get('output', {}).get('controllers', list(CONTROLLERS))
 
 
 def stage_sources():
@@ -1285,8 +1294,16 @@ class Builder:
 
     # ------------------------------------------------ firmware
     def stage_firmware(self):
+        """Build the firmware for the chosen controllers, and delete that of a controller that isn't chosen."""
         target = os.path.join(self.out, 'firmware')
-        run(['make', '-C', 'firmware', 'BIN=' + target], None, 7200, self.env)
+        controllers = output_controllers(self.cfg)
+        for controller in controllers:
+            run(['make', '-C', 'firmware', 'BIN=' + target, 'CONTROLLER=' + controller], None, 7200, self.env)
+        for name in glob.glob(os.path.join(target, '*.uf2')):
+            puchi = os.path.basename(name).startswith(CONTROLLERS['puchi_ble'])
+            made_by = 'puchi_ble' if puchi else 'nice_nano'
+            if made_by not in controllers:
+                os.remove(name)
         say_written(target)
 
 

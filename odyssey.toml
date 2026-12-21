@@ -6,6 +6,7 @@
 [output]
 format = "3mf"            # "stl", "obj" or "ply" writes the case parts in that format as well as 3MF
 halves = ["L", "R"]       # which halves of the case to write: left, right or both
+controllers = ["nice_nano", "puchi_ble"]  # which controllers to build the firmware for: either or both
 
 [case]
 # -- key well and lips
