@@ -297,6 +297,8 @@ class Router:
             for x, y, radius in board['npth']:
                 reach = radius + HOLE_CLEARANCE + HALF_WIDTH[kind] + MARGIN
                 self.block(kind, grid.mask(Point(x, y).buffer(reach)))
+        for points in board.get('novia', []):  # flex joints: tracks only
+            self.block('via', grid.mask(Polygon(points).buffer(VIA_DIAMETER / 2 + MARGIN)))
 
     def add_pad(self, pad):
         """Keep other nets away from a pad, and make it a piece of its net."""

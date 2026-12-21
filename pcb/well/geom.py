@@ -67,6 +67,7 @@ from flex_layout import (  # noqa: E402
     pcb_frame,
     position_in,
     read_holders,
+    rings,
     unfold,
 )
 
@@ -1131,6 +1132,13 @@ def strip_document(strip):
     }
 
 
+def no_via_areas(tree):
+    """Where the board bends and no via may be: the arm, between its islands (as the thumb board's joints)."""
+    arm = next(joint for joint in tree.joints if joint.kind == 'arm')
+    free = arm.shape.difference(tree.island(arm.a)).difference(tree.island(arm.b))
+    return [[rings(piece) for piece in shapely.get_parts(free) if piece.area > 1e-6]]
+
+
 def layout_document(side, tree, strip, lips, outline_rings, problems):
     return {
         'side': side,
@@ -1147,6 +1155,7 @@ def layout_document(side, tree, strip, lips, outline_rings, problems):
         'joints': [{'kind': j.kind, 'A': j.a, 'B': j.b, **j.info} for j in tree.joints],
         'strip': strip_document(strip),
         'lips': lips,
+        'novia': no_via_areas(tree),
         'problems': problems,
     }
 

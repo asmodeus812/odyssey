@@ -12,6 +12,7 @@ board.json:   outline  polygons, each with an outer ring and the rings of its ho
               pads     their net, position, and the copper shape on each side (F front, B back)
               npth     holes without copper in them (screws, switch pegs): x, y, radius
               keepout  outlines of areas without any copper
+              novia    outlines of areas with tracks but no vias
 routes.json:  tracks   x0, y0, x1, y1, width, side (F / B), net
               vias     x, y, diameter, hole diameter, net
 """
@@ -55,13 +56,18 @@ def board_outline(board):
     return rings_of(polygons)
 
 
-def keepout_areas(board):
-    """The outlines of the areas without copper (the lips)."""
-    keepouts = []
+def rule_areas(board):
+    """The outlines of the areas without any copper (the lips) and of those that only bar vias (the
+    arm)."""
+    keepouts, via_keepouts = [], []
     for zone in board.Zones():
-        if zone.GetIsRuleArea() and zone.GetDoNotAllowTracks():
-            keepouts += [ring['outer'] for ring in rings_of(zone.Outline())]
-    return keepouts
+        if zone.GetIsRuleArea():
+            outlines = [ring['outer'] for ring in rings_of(zone.Outline())]
+            if zone.GetDoNotAllowTracks():
+                keepouts += outlines
+            elif zone.GetDoNotAllowVias():
+                via_keepouts += outlines
+    return keepouts, via_keepouts
 
 
 def unplated_hole(pad):
@@ -97,16 +103,20 @@ def export_board(board_path, json_path):
                 holes.append(unplated_hole(pad))
             else:
                 pads.append(pad_entry(footprint, pad))
-    keepouts = keepout_areas(board)
+    keepouts, via_keepouts = rule_areas(board)
     data = {
         'outline': board_outline(board),
         'pads': pads,
         'npth': holes,
         'keepout': keepouts,
+        'novia': via_keepouts,
     }
     with open(json_path, 'w') as json_file:
         json.dump(data, json_file)
-    print(f'exported {len(pads)} pads, {len(holes)} NPTH, {len(keepouts)} keep-outs')
+    print(
+        f'exported {len(pads)} pads, {len(holes)} NPTH, {len(keepouts)} keep-outs, '
+        f'{len(via_keepouts)} via keep-outs'
+    )
 
 
 # ---------------------------------------------------------------- import

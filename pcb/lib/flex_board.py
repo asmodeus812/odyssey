@@ -260,6 +260,14 @@ def add_keepout(board, name, points, allow_tracks=False):
     board.Add(zone)
 
 
+def add_flex_keepouts(board, flat_map, areas):
+    """Keep vias out of the joints that bend (the layout's novia areas); tracks may cross them."""
+    for i, polygons in enumerate(areas):
+        for outer, *_ in polygons:
+            points = [flat_map.point(x, y) for x, y in outer[:-1]]
+            add_keepout(board, f'FLEX_{i}', points, allow_tracks=True)
+
+
 def add_lip_keepouts(board, flat_map, lips):
     for lip in lips:
         points = [flat_map.point(x, y) for x, y in lip['keep']]

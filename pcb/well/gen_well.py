@@ -212,6 +212,7 @@ def build(side):
     fb.mark_pin1(board, j1_pads, 2.0)
     fb.mark_pin1(board, j2_pads, 2.0)
     fb.add_lip_keepouts(board, flat_map, layout['lips'])
+    fb.add_flex_keepouts(board, flat_map, layout['novia'])
     add_notes(board, flat_map, side)
     print(side, 'polarity marks', silkmarks.add_marks(board))
     fb.save(board, make_project(), HERE, f'well_{side}')

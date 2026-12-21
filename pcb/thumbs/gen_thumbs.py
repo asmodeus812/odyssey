@@ -142,13 +142,6 @@ def add_notes(board, flat_map, side):
     print(side, 'notes moved by {:+.2f}, {:+.2f} mm'.format(*shifts[index]))
 
 
-def add_flex_keepouts(board, flat_map, areas):
-    for i, polygons in enumerate(areas):
-        for outer, *_ in polygons:
-            points = [flat_map.point(x, y) for x, y in outer[:-1]]
-            fb.add_keepout(board, f'FLEX_{i}', points, allow_tracks=True)
-
-
 def build(side):
     with open(os.path.join(HERE, f'layout_{side}.json')) as f:
         layout = json.load(f)
@@ -165,7 +158,7 @@ def build(side):
     fb.mark_pin1(board, j2_pads, 1.9)
     add_notes(board, flat_map, side)
     fb.add_lip_keepouts(board, flat_map, layout['lips'])
-    add_flex_keepouts(board, flat_map, layout['novia'])
+    fb.add_flex_keepouts(board, flat_map, layout['novia'])
     print(side, 'polarity marks', silkmarks.add_marks(board))
     with open(os.path.join(HERE, 'lib', 'template.kicad_pro')) as f:
         project = json.load(f)
