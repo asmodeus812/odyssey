@@ -302,7 +302,8 @@ def find_high_plate_edge(S):
 
 
 def lower_band_to_case_top(S):
-    """Behind the number row, keep the step below the case's top: lower it where it would stick out.
+    """Behind the number row, keep the step below the case's top: lower it where it would stick out. Its top stays on
+    its line in plan, which is the opening's edge there (stage 03, add_step_wall): the face hangs from the lip.
     """
     band = S['band']
     fit = np.nonzero(band & S['valid'] & ~S['ext'])[0]
@@ -319,10 +320,6 @@ def lower_band_to_case_top(S):
         S['zH0'][band] -= drop
         S['dnb'] = np.zeros(len(S['st']))
         S['dnb'][band] = drop
-        # The face stays where stage 03 put it: its top is where the lower plane meets it, further out down its lean.
-        # (s on the face at height z: st + lam (top - z); on the plane: z = zH0 + gH s.)
-        lam, gH = S['lam'][band], S['gH'][band]
-        S['st'][band] = (S['st'][band] + lam * (plane_top - S['zH0'][band])) / (1 + lam * gH)
 
 
 def fit_step_rounds(S):
