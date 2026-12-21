@@ -12,13 +12,10 @@ import pcbnew
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import parts  # noqa: E402
 import silkmarks  # noqa: E402
 from flex_layout import Pose  # noqa: E402
 
-KICAD_LIB = '/app/extensions/Library/footprints'
-HDGC_LIB = os.path.join(HERE, 'lib_hdgc', 'HDGC.pretty')
-# the LED's 100 nF capacitor; pcb/thumbs/geom.py CAP_HALF is the size of its pads
-CAP_FOOTPRINT = 'C_1206_3216Metric'
 LED_PINS = {'VDD': '1', 'DOUT': '2', 'GND': '3', 'DIN': '4'}  # pad numbers of an SK6812MINI-E
 
 mm = pcbnew.FromMM
@@ -87,13 +84,6 @@ def add_outline(board, flat_map, rings):
             add_edge(board, start, end)
 
 
-def load_footprint(library, name):
-    footprint = pcbnew.FootprintLoad(library, name)
-    if footprint is None:
-        raise RuntimeError(f'footprint {name} not found in {library}')
-    return footprint
-
-
 def place(board, footprint, reference, position, rotation, back=True):
     footprint.SetReference(reference)
     footprint.SetPosition(position)
@@ -150,34 +140,24 @@ def led_nets(chain_index, chain_length, return_net):
     }
 
 
-def add_key(board, flat_map, key, number, library, socket, label, places, row_net, column_net, led):
+def add_key(board, flat_map, key, number, folder, label, places, row_net, socket_pads, column_net, led):
     """A key's socket, diode, LED and cap: places has the key-local x, y and rotation of each.
 
-    The socket and the LED are from the board's own library; led: the LED's nets.
+    folder: the board's; socket_pads: the socket's pads for the row's line and for the diode; led: the LED's nets.
     """
     anode = f'Net-(D{number}-A)'
-    parts = (
-        ('SW', library, socket, label, {'1': row_net, '2': anode}),
-        (
-            'D',
-            f'{KICAD_LIB}/Diode_SMD.pretty',
-            'D_SOD-123',
-            '1N4148W',
-            {'1': column_net, '2': anode},
-        ),
-        ('L', library, 'SK6812MINI-E_RM_W2', 'SK6812MINI-E', led),
-        (
-            'C',
-            f'{KICAD_LIB}/Capacitor_SMD.pretty',
-            CAP_FOOTPRINT,
-            '100n',
-            {'1': 'VCC', '2': 'GND'},
-        ),
+    row_pad, diode_pad = socket_pads
+    key_parts = (
+        ('SW', 'socket', {row_pad: row_net, diode_pad: anode}),
+        ('D', 'diode', {'1': column_net, '2': anode}),
+        ('L', 'led', led),
+        ('C', 'capacitor', {'1': 'VCC', '2': 'GND'}),
     )
-    for part, folder, name, value, nets in parts:
+    for part, name, nets in key_parts:
         x, y, rotation = places[part]
-        footprint = load_footprint(folder, name)
-        footprint.SetValue(value)
+        footprint = parts.load(name, folder)
+        if part == 'SW':
+            footprint.SetValue(label)
         position = flat_map.key_point(key, x, y)
         rotation += flat_map.key_angle(key)
         place(board, footprint, f'{part}{number}', position, rotation, back=part != 'SW')

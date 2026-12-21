@@ -72,13 +72,13 @@ T_NECKS = (('N', 'T2'), ('T2', 'T3'))
 TURN180 = {'U2', 'U3'}
 
 # ---- parts, in the switch's own axes
-SOCKET_PADS = ((-7.085, 2.54), (5.842, 5.08))  # Kailh CPG151101S11
+SOCKET_PADS = ((-7.36, 2.54), (6.09, 5.08))  # Hotswap_MX_CPG151101S11-16
 SOCKET_PAD_HALF = (1.275, 1.25)
 LED = (0.0, -5.08)  # SK6812MINI-E reverse mount, under the MX LED window
 # half the size of the area that the pads cover
 LED_HALF = (3.4, 1.16)
 DIODE_HALF = (2.10, 0.60)  # 1N4148W SOD-123
-CAP_HALF = (2.05, 0.9)  # 100 nF 1206 (pcb/lib/flex_board.py CAP_FOOTPRINT)
+CAP_HALF = (2.05, 0.9)  # 100 nF 1206 (pcb/lib/parts.py)
 CAP_LED_GAP = 0.89  # from the LED's pads to the cap's
 
 # ---- islands
@@ -113,7 +113,7 @@ ZONE_WEST_X, ZONE_WEST_BEND, ZONE_WEST_LEAN = 2.0, 12.1, 0.195
 # a corner is cut off here, to make room for a clip
 ZONE_CHAMFER_Y, ZONE_CHAMFER_X, ZONE_CHAMFER_CORNER = 21.5, 7.5, (6.0, 24.0)
 U3_EXTENSION_X = 2.0  # U3's back extension goes this far past U3's middle
-MOLEX_AT = (10.3, 21.0)  # the middle of J1
+MOLEX_AT = (10.3, 20.6)  # the middle of J1: its pads stay clear of the edge cut back for the key-well board
 HEADER_AT = (24.7, 21.0)  # the middle of J2
 # room for the connectors: length, depth, height below the board
 MOLEX_BOX = (14.45, 5.4, 5.6)  # Molex 39-53-2105

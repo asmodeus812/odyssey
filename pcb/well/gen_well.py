@@ -4,12 +4,12 @@
 
 It places the parts where layout_<side>.json, made by geom.py, has the keys. In KiCad, the front (F)
 faces the keycaps, and all parts are on the back (B). Each key gets
-  - a switch socket, Kailh CPG151101S11 (footprint from daprice/keyswitches.pretty, CC BY-SA 4.0)
+  - a switch socket, CPG151101S11
   - an LED, SK6812MINI-E, which shines up through a hole in the board
   - a diode, 1N4148W, between the socket and the column's line
   - a 100 nF capacitor, for the LED
 
-The strip at the front of the board holds the flat-cable connector J1 (HDGC 1.0-B-16P) and a pin
+The strip at the front of the board holds the flat-cable connector J1 (HDGC 1.0-B-16PB) and a pin
 header J2 with the same connections, listed in WELL_PINS. Pin 1, the LED data, is at the outer end
 on both boards. Lips, where clips in the case hold the board, are kept free of copper.
 """
@@ -26,9 +26,9 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'lib'))
 import flex_board as fb  # noqa: E402
 import geom  # noqa: E402
+import parts  # noqa: E402
 import silkmarks  # noqa: E402
 
-WELL_LIB = os.path.join(HERE, 'lib', 'well.pretty')
 PIN_COUNT = 16
 
 # What each pin of J1 and J2 is for: "c<n>" is the line of column n, "r<n>" that of row n. Pin k goes
@@ -70,7 +70,7 @@ LED_CHAIN = (
 # key-local x, y (mm) and rotation (degrees) of the parts
 PLACES = {
     'SW': (0.0, 0.0, 180),
-    'D': (7.0, 2.7, 270),  # right above socket pad 2, anode next to it, for a short track
+    'D': (7.0, 2.7, 270),  # right above socket pad 1, anode next to it, for a short track
     'L': (0.0, 5.08, 0),  # under the switch's LED window
     'C': (-6.3, 4.8, 90),  # next to the LED's power pads
 }
@@ -103,11 +103,11 @@ def add_keys(board, flat_map):
             flat_map,
             key=geom.key_id(column, row),
             number=10 * column + row + 1,
-            library=WELL_LIB,
-            socket='Kailh_socket_MX',
+            folder=HERE,
             label=f'C{column}R{row}',
             places=PLACES,
             row_net=ROW_NETS[row],
+            socket_pads=('2', '1'),
             column_net=COLUMN_NETS[column],
             led=fb.led_nets(LED_CHAIN.index((column, row)), len(LED_CHAIN), 'WELL_RET'),
         )
@@ -117,8 +117,7 @@ def add_keys(board, flat_map):
 def add_j1(board, flat_map, side):
     x, y = geom.strip_parts(flat_map.layout)['J1']
     position = flat_map.key_point(geom.STRIP_KEY, x, y)
-    j1 = fb.load_footprint(fb.HDGC_LIB, 'FPC-TH_16P-P1.00_HDGC_1.0-B-16P')
-    j1.SetValue('HDGC 1.0-B-16P')
+    j1 = parts.load('cable_16', HERE)
     turn = 180 if side == 'L' else 0  # puts pin 1 at the outer end
     fb.place(board, j1, 'J1', position, flat_map.key_angle(geom.STRIP_KEY) + turn)
     fb.set_nets(board, j1, pin_nets())
@@ -150,9 +149,7 @@ def add_j2(board, flat_map, j1_pads):
 
     headers = []
     for turn in (0, 90, 180, 270):
-        header = fb.load_footprint(
-            f'{fb.KICAD_LIB}/Connector_PinHeader_2.54mm.pretty', 'PinHeader_2x08_P2.54mm_Vertical'
-        )
+        header = parts.load_header(PIN_COUNT)
         position = flat_map.key_point(geom.STRIP_KEY, x, y)
         fb.place(board, header, 'J2', position, flat_map.key_angle(geom.STRIP_KEY) + turn)
         fb.centre_on_pins(header)
@@ -161,7 +158,6 @@ def add_j2(board, flat_map, j1_pads):
     for header in headers:
         if header is not j2:
             board.Remove(header)
-    j2.SetValue('2x8 2.54')
     fb.set_nets(board, j2, pin_nets())
     return fb.pad_positions(j2)
 

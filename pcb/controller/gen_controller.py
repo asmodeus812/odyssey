@@ -19,10 +19,9 @@ import sys
 import pcbnew
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KICAD_LIB = '/app/extensions/Library/footprints'
-KICAD_3D = '${KICAD10_3DMODEL_DIR}'
-HDGC_LIB = os.path.join(HERE, 'lib', 'HDGC.pretty')
-HDGC_3D = '${KIPRJMOD}/../lib/HDGC.3dshapes'
+sys.path.insert(0, os.path.join(HERE, '..', 'lib'))
+import parts  # noqa: E402
+
 NANO_3D = '${KIPRJMOD}/../lib/nice_nano_v2.wrl'
 
 SIDES = ('left', 'right')
@@ -163,52 +162,11 @@ def connector_nets():
 
 
 # ---------------------------------------------------------------- footprints
-def load_footprint(library, name):
-    footprint = pcbnew.FootprintLoad(library, name)
-    if footprint is None:
-        raise RuntimeError(f'footprint {name} not found in {library}')
-    return footprint
-
-
-def load_kicad(library, name):
-    return load_footprint(f'{KICAD_LIB}/{library}.pretty', name)
-
-
-def add_model(footprint, path, offset=(0.0, 0.0, 0.0)):
+def set_model(footprint, path):
     model = pcbnew.FP_3DMODEL()
     model.m_Filename = path
-    model.m_Offset = pcbnew.VECTOR3D(*offset)
+    footprint.Models().clear()
     footprint.Add3DModel(model)
-
-
-def set_model(footprint, path):
-    footprint.Models().clear()
-    add_model(footprint, path)
-
-
-def load_hdgc(pin_count):
-    """A flat-cable connector. Points its 3D model to lib/HDGC.3dshapes."""
-    name = f'FPC-TH_{pin_count}P-P1.00_HDGC_1.0-B-{pin_count}P'
-    footprint = load_footprint(HDGC_LIB, name)
-    footprint.SetFPID(pcbnew.LIB_ID('HDGC', name))
-    footprint.SetValue(f'HDGC 1.0-B-{pin_count}P')
-    models = []
-    for model in footprint.Models():  # these are copies, so changing them has no effect
-        offset = model.m_Offset
-        models.append((os.path.basename(model.m_Filename), (offset.x, offset.y, offset.z)))
-    footprint.Models().clear()
-    for file_name, offset in models:
-        add_model(footprint, f'{HDGC_3D}/{file_name}', offset)
-    return footprint
-
-
-def load_header(pin_count):
-    rows = pin_count // 2
-    name = f'PinHeader_2x{rows:02d}_P2.54mm_Vertical'
-    footprint = load_kicad('Connector_PinHeader_2.54mm', name)
-    footprint.SetValue(f'2x{rows} 2.54 mm')
-    set_model(footprint, f'{KICAD_3D}/Connector_PinHeader_2.54mm.3dshapes/{name}.step')
-    return footprint
 
 
 def draw_polygon(footprint, layer, points, width=0.12):
@@ -256,7 +214,7 @@ def add_nano_pin(footprint, number):
 def make_nano():
     """The footprint of a nice!nano. Its USB port is at -y."""
     footprint = pcbnew.FOOTPRINT(None)
-    footprint.SetFPID(pcbnew.LIB_ID('controller', 'nice_nano_v2'))
+    footprint.SetFPID(pcbnew.LIB_ID('', 'nice_nano_v2'))
     footprint.SetValue('nice!nano v2')
     for number in NANO_PINS:
         add_nano_pin(footprint, number)
@@ -319,6 +277,7 @@ class ControllerBoard:
         self.inward = 1 if side == 'left' else -1  # direction of the inner edge on the KiCad page
         self.board = pcbnew.BOARD()
         self.nets = {}
+        self.folder = os.path.join(HERE, side)
 
     def to_page(self, name):
         """Where on the KiCad page a part in LAYOUT is, in mm."""
@@ -377,7 +336,7 @@ class ControllerBoard:
         nets.update({number: pin for number, pin in NANO_PINS.items() if pin in NANO_POWER})
         self.set_nets(nano, nets)
 
-    def add_hdgc(self, name):
+    def add_cable_connector(self, name):
         pin_count, reference, _, axis, _ = CONNECTORS[name]
         towards_end = {
             'top': (0, -1),
@@ -385,25 +344,25 @@ class ControllerBoard:
             'outer': (-self.inward, 0),
             'inner': (self.inward, 0),
         }[PIN1_END[self.side][name]]
-        hdgc = self.place(load_hdgc(pin_count), reference, 0, 0)
+        cable = self.place(parts.load(f'cable_{pin_count}', self.folder), reference, 0, 0)
 
         def fits():
-            to_pin1 = pin_vector(hdgc, pin_count, 1)
+            to_pin1 = pin_vector(cable, pin_count, 1)
             return runs_along(to_pin1, axis) and dot(to_pin1, towards_end) > 0
 
-        turn_until(hdgc, fits)
-        centre_pins(hdgc, *self.to_page(name))
-        return hdgc
+        turn_until(cable, fits)
+        centre_pins(cable, *self.to_page(name))
+        return cable
 
-    def add_header(self, name, hdgc):
+    def add_header(self, name, cable):
         """Add the pin header of a connector, with pin 1 at the same end."""
         pin_count, _, reference, axis, _ = CONNECTORS[name]
-        header = self.place(load_header(pin_count), reference, 0, 0)
+        header = self.place(parts.load_header(pin_count), reference, 0, 0)
 
         def fits():
             along = pin_vector(header, 1, pin_count - 1)
-            same_end = dot(along, pin_vector(hdgc, 1, pin_count - 1)) > 0
-            same_side = dot(pin_vector(header, 1, 2), pin_vector(hdgc, 1, 2)) > 0
+            same_end = dot(along, pin_vector(cable, 1, pin_count - 1)) > 0
+            same_side = dot(pin_vector(header, 1, 2), pin_vector(cable, 1, 2)) > 0
             return same_end and same_side and runs_along(along, axis)
 
         turn_until(header, fits)
@@ -432,29 +391,27 @@ class ControllerBoard:
 
     def add_connector(self, name, nets):
         pin_count = CONNECTORS[name][0]
-        hdgc = self.add_hdgc(name)
-        header = self.add_header(name, hdgc)
-        for footprint in (hdgc, header):
+        cable = self.add_cable_connector(name)
+        header = self.add_header(name, cable)
+        for footprint in (cable, header):
             self.set_nets(footprint, dict(enumerate(nets, 1)))
         if name == 'well':
             # this cable turns a corner, so the mark also says which end pin 1 is; kept off the board's edge
-            x1, y1 = pad_xy(hdgc, 1)
+            x1, y1 = pad_xy(cable, 1)
             self.add_text('1 BACK', x1 - self.inward, y1 - 2.6, 0.8)
         else:
-            self.mark_pin1(hdgc, pin_count, 2.6)
+            self.mark_pin1(cable, pin_count, 2.6)
         self.mark_pin1(header, pin_count, 2.3)
         self.label_connector(name)
 
     def add_reset(self):
-        button = load_kicad('Button_Switch_SMD', 'SW_SPST_SKQG_WithoutStem')
-        self.place(button, 'SW1', *self.to_page('reset'))
+        button = self.place(parts.load('reset', self.folder), 'SW1', *self.to_page('reset'))
         self.set_nets(button, {1: 'RST', 2: 'GND'})
 
     def add_power_switch(self):
-        """Add the slide switch, a C&K PCM12SMTR. Pin 2 is common, 1 is on, 3 is unused."""
-        switch = load_kicad('Button_Switch_SMD', 'SW_SPDT_PCM12')
-        self.place(switch, 'SW2', *self.to_page('power'), 180)
-        for pad in switch.Pads():  # some pads have no number: they only hold the switch
+        """Add a place for a slide switch. Pin 2 is common, 1 is on, 3 is unused."""
+        switch = self.place(parts.load('slide_switch', self.folder), 'SW2', *self.to_page('power'), 180)
+        for pad in switch.Pads():  # the pads without a number only hold the switch
             if pad.GetNumber() == '2':
                 pad.SetNet(self.net('B+'))
             elif pad.GetNumber() == '1':
@@ -462,8 +419,7 @@ class ControllerBoard:
 
     def add_jst(self, reference, name, nets):
         """Add a JST-PH socket with two pins. Pin 1 is toward the inner edge."""
-        jst = load_kicad('Connector_JST', 'JST_PH_B2B-PH-K_1x02_P2.00mm_Vertical')
-        self.place(jst, reference, 0, 0)
+        jst = self.place(parts.load('jst', self.folder), reference, 0, 0)
         pin1_outside = pin_vector(jst, 1, 2)[0] * self.inward >= 0
         jst.SetOrientationDegrees(180 if pin1_outside else 0)
         centre_pins(jst, *self.to_page(name))
@@ -480,7 +436,7 @@ class ControllerBoard:
         battery = self.add_jst('J7', 'battery', {1: 'BAT+', 2: 'GND'})
         # parallel to the slide switch SW2, so SW2 must be off for this one to work
         self.add_jst('J8', 'power_button', {1: 'BAT+', 2: 'B+'})
-        hole = load_kicad('MountingHole', 'MountingHole_3.2mm_M3')
+        hole = parts.load_footprint(f'{parts.KICAD_LIB}/MountingHole.pretty', 'MountingHole_3.2mm_M3')
         self.place(hole, 'H1', *self.to_page('hole'), back=False)
         return battery
 
@@ -531,7 +487,7 @@ class ControllerBoard:
             x, y = pad_xy(battery, number)
             self.add_text(sign, x + outwards * dx / length, y + outwards * dy / length, 1.2)
         x, y = self.to_page('power')
-        self.add_text('PWR', x + 7.4 * self.inward, y, 0.9)  # toward the inner edge, as J8 is above
+        self.add_text('PWR', x + 8.8 * self.inward, y, 0.9)  # toward the inner edge, as J8 is above
         # "+" is the battery, "S" the switched side
         x, y = self.to_page('power_button')
         for mark, inwards in (('+', 4.1), ('S', -4.1)):
@@ -539,7 +495,7 @@ class ControllerBoard:
         self.add_text('BTN', x + 6.6 * self.inward, y, 0.9)
 
     def save(self):
-        path = os.path.join(HERE, self.side, f'controller_{self.side[0].upper()}.kicad_pcb')
+        path = os.path.join(self.folder, f'controller_{self.side[0].upper()}.kicad_pcb')
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self.board.SetFileName(path)
         pcbnew.SaveBoard(path, self.board)

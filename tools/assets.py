@@ -110,19 +110,13 @@ def inputs(bld):
     make_holders(bld, log, env)
 
     py = bld.py
-    lib = os.path.join(REPO, 'pcb/lib')
-    lib3d, lib_hdgc = os.path.join(lib, 'lib3d'), os.path.join(lib, 'lib_hdgc')
-    model_16p = bld.heavy([py, 'make16p_model.py'])
-    for what, cmd, folder, timeout in (
-        ('board box', [py, 'case/source/board_box.py', DATA + '/board_box.npz'], REPO, 120),
-        ('footprints', [py, 'pcb/lib/footprints/make_footprints.py'], REPO, 120),
-        ('box models', [py, 'pcb/lib/box_models.py'], REPO, 120),
-        ('socket models', [py, 'gen_models.py'], lib3d, 300),
-        ('connector library', [py, '-I', 'make_lib.py'], lib_hdgc, 300),
-        ('16-pin connector model', model_16p, lib_hdgc, 1200),
+    for what, cmd in (
+        ('board box', [py, 'case/source/board_box.py', DATA + '/board_box.npz']),
+        ('footprints', [py, 'pcb/lib/footprints/make_footprints.py']),
+        ('box models', [py, 'pcb/lib/box_models.py']),
     ):
         say('  ' + what)
-        run(cmd, log, timeout, bld.env, folder)
+        run(cmd, log, 120, bld.env)
     with open(LAYOUT_USED, 'w') as f:  # `build` compares [layout] with it
         json.dump(env, f, indent=1)
         f.write('\n')

@@ -5,6 +5,7 @@
 Stages:
   case      the case: files to print (about 5 min, up to 6 GB of memory)
   pcb       the circuit boards: files to order, and 3D models (about 2 h; --no-route: a few minutes)
+  assembly  the parts lists for JLCPCB to solder the parts, from the boards in pcb/ (`pcb` makes them too)
   firmware  the firmware files to copy onto the keyboard (needs Docker or Podman)
   renders   pictures of the keyboard, from the case files in the output folder
   all       all of these
@@ -31,9 +32,17 @@ import zipfile
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(REPO, 'out')  # logs and intermediate files
-STAGES = ['case', 'pcb', 'firmware', 'renders']
+STAGES = ['case', 'pcb', 'assembly', 'firmware', 'renders']
 FORMATS = ('3mf', 'stl', 'obj', 'ply')
 HALVES = ('L', 'R')  # the right half is the left one mirrored in x
+BOARDS = [
+    'pcb/well/well_L.kicad_pcb',
+    'pcb/well/well_R.kicad_pcb',
+    'pcb/thumbs/thumbs_L.kicad_pcb',
+    'pcb/thumbs/thumbs_R.kicad_pcb',
+    'pcb/controller/left/controller_L.kicad_pcb',
+    'pcb/controller/right/controller_R.kicad_pcb',
+]
 
 # [case] in odyssey.toml: its name -> the generator's setting, setting('NAME', default) in
 # case/generator/stages
@@ -1015,9 +1024,10 @@ def missing_requirements(stages, py, low_memory):
         need(not missing_modules(['PIL']), hint)
     if 'models' in stages:
         need(has_flatpak('org.blender.Blender'), BLENDER)
-    if 'pcb' in stages:
+    if {'pcb', 'assembly'} & set(stages):
         need(has_flatpak('org.kicad.KiCad'), 'KiCad 10 flatpak (flatpak install flathub org.kicad.KiCad)')
         need(has('flock'), 'flock (util-linux)')
+    if 'pcb' in stages:
         need(has('gcc'), 'gcc (the board routers compile router/astar.c)')
         need(has('convert'), 'ImageMagick convert (controller board PNGs)')
         need(has('zip'), 'zip')
@@ -1171,9 +1181,24 @@ class Builder:
             say('  fab files -> %s' % os.path.relpath(target))
             env = dict(self.env, OUT=target, WORK=os.path.join(WORK, 'gerbers'))
             run(['sh', 'pcb/export_gerbers.sh'], log, 3600, env)
+            self.write_assembly(replace=True)
         say('  board models -> %s (log %s)' % (os.path.relpath(target), os.path.relpath(log)))
         boards = ['well_L', 'thumbs_L', 'controller_L', 'controller_R']
         run(['sh', 'pcb/render3d/render.sh', *boards], log, 3600, dict(self.env, OUT=target))
+
+    # ------------------------------------------------ assembly
+    def stage_assembly(self):
+        self.write_assembly(self.args.replace)
+
+    def write_assembly(self, replace):
+        target = make_folder(self.out, 'pcb')
+        log = make_empty(os.path.join(make_folder(WORK, 'pcb'), 'assembly.log'))
+        say('  parts lists for JLCPCB -> %s' % os.path.relpath(target))
+        options = ['--replace'] if replace else []
+        boards = [os.path.join(REPO, board) for board in BOARDS]
+        script = os.path.join(REPO, 'pcb', 'assembly.py')
+        job = ['sh', 'pcb/kicad.sh', 'python3', '-I', script, *options, target, *boards]
+        run(job, log, 900, dict(self.env, KICAD_DIR=target))
 
     # ------------------------------------------------ models
     def stage_models(self):
@@ -1290,6 +1315,11 @@ def parse_args(argv):
         help='pcb: leave out the copper tracks, which take long; replaces the finished boards in pcb/',
     )
     build.add_argument(
+        '--replace',
+        action='store_true',
+        help='assembly: write the parts lists again if they are already there',
+    )
+    build.add_argument(
         '--low-memory',
         action='store_true',
         help='stop a job that uses too much memory (10 GB for the case); needs Linux with systemd',
@@ -1309,6 +1339,8 @@ def build_stages(args):
     case_settings(cfg)
     layout_env(cfg)
     stages = [stage for stage in STAGES if stage in args.stages or 'all' in args.stages]
+    if 'pcb' in stages and 'assembly' in stages:  # pcb makes the lists for its new boards itself
+        stages.remove('assembly')
     if {'case', 'pcb', 'renders'} & set(stages):  # what the 3D models are made from; the pictures come last
         stages.insert(len(stages) - ('renders' in stages), 'models')
     builder = Builder(args, cfg)

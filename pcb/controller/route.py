@@ -277,7 +277,7 @@ class Router:
         self.fixed[:, dilate(outside, disk(EDGE_KEEPOUT))] = BLOCKED
 
     def block_keepout_areas(self):
-        """The footprints' rule areas, such as the one under the SKQG's dome."""
+        """The areas that a footprint keeps free of copper, if it has any."""
         for footprint in self.board.GetFootprints():
             for zone in footprint.Zones():
                 bars_copper = zone.GetDoNotAllowTracks() or zone.GetDoNotAllowVias()

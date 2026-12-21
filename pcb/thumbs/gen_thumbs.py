@@ -6,7 +6,7 @@ It places the parts where layout_<side>.json, made by geom.py, has the keys. In 
 faces the keycaps, and all parts are on the back (B). Each key gets the same parts as in
 well/gen_well.py. On U2 and U3 they are turned by 180 degrees (geom.TURN180).
 
-Behind U2 and U3 are the flat-cable connector J1 (HDGC 1.0-B-10P) and a pin header J2 with the same
+Behind U2 and U3 are the flat-cable connector J1 (HDGC 1.0-B-10PB) and a pin header J2 with the same
 connections, listed in THUMB_PINS.
 
 The LEDs are in a chain: J1 pin 1 -> U2 -> U3 -> N -> T2 -> T3 -> J1 pin 4. Lips, where clips in the
@@ -25,9 +25,9 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', 'lib'))
 import flex_board as fb  # noqa: E402
 import geom  # noqa: E402
+import parts  # noqa: E402
 import silkmarks  # noqa: E402
 
-THUMB_LIB = os.path.join(HERE, 'lib', 'thumbs.pretty')
 ZONE_KEY = 'U2'  # the key whose island the connectors are on
 
 # What each pin of J1 and J2 is for: a key's name is the line of its column, "T" and "U" are the
@@ -69,11 +69,11 @@ def add_key(board, flat_map, key, number):
         flat_map,
         key,
         number,
-        library=THUMB_LIB,
-        socket='Kailh_MX_Hotswap_CPG151101S11',
+        folder=HERE,
         label=f'{key} {column}/{row}',
         places=flat_map.keys[key]['parts'],
         row_net=row,
+        socket_pads=('1', '2'),
         column_net=column,
         led=fb.led_nets(LED_CHAIN.index(key), len(LED_CHAIN), 'DOUT_RET'),
     )
@@ -82,8 +82,7 @@ def add_key(board, flat_map, key, number):
 # ---------------------------------------------------------------- connectors
 def add_j1(board, flat_map):
     position = flat_map.key_point(ZONE_KEY, *flat_map.layout['zone']['molex'])
-    j1 = fb.load_footprint(fb.HDGC_LIB, 'FPC-TH_10P-P1.00_HDGC_1.0-B-10P')
-    j1.SetValue('HDGC 1.0-B-10P')
+    j1 = parts.load('cable_10', HERE)
     fb.place(board, j1, 'J1', position, flat_map.key_angle(ZONE_KEY) + 180)
     fb.set_nets(board, j1, pin_nets())
     return fb.pad_positions(j1)
@@ -103,10 +102,7 @@ def add_j2(board, flat_map, j1_pads):
     position = flat_map.key_point(ZONE_KEY, *flat_map.layout['zone']['header'])
     angle = flat_map.key_angle(ZONE_KEY)
     for turn in (0, 90, 180, 270):
-        j2 = fb.load_footprint(
-            f'{fb.KICAD_LIB}/Connector_PinHeader_2.54mm.pretty', 'PinHeader_2x05_P2.54mm_Vertical'
-        )
-        j2.SetValue('2x5 2.54')
+        j2 = parts.load_header(len(THUMB_PINS))
         fb.place(board, j2, 'J2', position, angle + turn)
         fb.centre_on_pins(j2)
         pads = fb.pad_positions(j2)
