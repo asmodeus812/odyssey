@@ -50,7 +50,8 @@ well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of 
 thumb_distance = 0.0      # mm   how much further the thumb keys sit from the key well. 0 is as close as they fit
 thumb_turn = 0.0          # deg  how far the thumb keys turn, seen from above, about the back corner of T3 beside the
                           #      key well: -8 to 15. Above 0 the inner end of the row comes towards you (clockwise on
-                          #      the left half), below 0 it moves back. The case's side beside them turns with them
+                          #      the left half), below 0 it moves back. The case's side beside them stays straight
+                          #      and moves out as far as they need: the case and palm rest get a little wider
 thumb_curve = 0.0         # deg  how much more each of them slopes down to the inner side than the one before
 thumb_spacing = 0.3       # mm   least gap between the caps of neighbouring thumb keys, all five, pressed or not, as they
                           #      are curved and tilted: 0.3 to 4. Where the parts below hold two caps farther apart, they

@@ -386,7 +386,16 @@ def solve_u_keys(row):
     if u3_slacks(u2_behind, u3_free, U_LIFT)[1] < 0:
         least = least_lift(u_places(least_lift((u2_behind, u3_free))))
         sys.exit(U_TOO_LOW % (U_LIFT, MIN_SOCKET_GAP, least))
-    u3_behind = first_feasible(lambda behind: min(u3_slacks(u2_behind, behind, U_LIFT)), MIN_BEHIND, 40.0)
+    u3_behind = first_feasible(lambda behind: min(u3_slacks(u2_behind, behind, U_LIFT)), LEAST_BEHIND, 40.0)
+
+    def way_in(extra):
+        """With U2 and U3 extra farther back: way_in_room."""
+        return way_in_room(u_keys(u2_behind + extra, u3_behind + extra, U_LIFT))
+
+    # farther back, the upper row only comes farther from the lower one: only the places found are checked
+    if way_in(0.0) < 0:
+        extra = bisect(way_in, 0.0, 10.0, 14)
+        u2_behind, u3_behind = u2_behind + extra, u3_behind + extra
     return u2_behind, u3_behind
 
 
