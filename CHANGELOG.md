@@ -1,5 +1,74 @@
 # Changelog
 
+## 1.2.0 - 2026-12-21
+
+### Added
+
+- `inner_column` and `outer_column`: build the case and the key-well boards with or without the 3 keys beside 5, T and
+  G, and the keys outside the Q column. The wiring, the connectors and the firmware stay the same.
+- DSA keycaps for the key well (`well_keycap_profile = "dsa"`). The profile sets the default and the least
+  `well_column_gap`.
+- The boards use parts that JLCPCB can solder, and `build assembly` writes the parts and placement lists to order them
+  with.
+- The display glass sits under a lip, so no light from inside the case shows around it.
+- `build firmware` makes the files for both controllers, the nice!nano and the Puchi-BLE. `controllers` in `[output]`
+  picks one.
+
+### Changed
+
+- The inner column is left out by default: 34 keys per half. Set `inner_column = true` for the old layout, and run
+  `build pcb`. The default keymap still has the bootloader keys there: without the column, move them before you close
+  the case.
+- In the default keymap the lower inner thumb keys are the number pad key (left) and the Mod key (right), in place of
+  Home and Page Up, so both work without the inner column. They stay in the inner column too.
+- New default key angles: steeper curls, and a flat row of lower thumb keys (`thumb_curve` is 0).
+- New boards: those of 1.1.0 don't fit this case, nor do the new ones fit the old case.
+- Strips under the key-well plates hold the board, 0.15 mm lower outside the home row, so that it no longer pushes the
+  switches up.
+- The pictures and 3D models show the real keycaps of `well_keycap_profile`.
+- `build pcb` makes the boards at the same time, and routes the key-well boards several connections at a time on the
+  computer's cores: it takes about half an hour, not two hours. Every computer still makes the same boards.
+- The key-well and thumb boards share one router. The thumb boards now keep track crossings off the parts that bend, as
+  the key-well boards do, and both merge vias of one net that end up too close together.
+
+### Fixed
+
+- The 3D model of the bent boards bends the strips between the keys along their curve, as the bend checks measure it,
+  and twists them: they no longer look torn in two between the keys.
+- In the pictures, the two upper thumb keys have number-row caps.
+- The edge behind the upper thumb keys is one arch, and the top behind it no longer waves.
+- The joint to the inner column bends and twists less, and has no vias.
+- The walls of the switch holes have no thin films, and a pressed keycap doesn't touch the floor between the keys.
+- The switch holders keep clear of the way the upper thumb board goes in.
+- The step behind the number row hangs from the edge of the key opening, so it leaves no wall beside the 2 key.
+- Beside the thumb keys the top falls all the way to the outline around the outer corner, with no second lip.
+- The key-well boards come out the same on a slow computer.
+- No track end hangs loose where it meets the middle of another track of its net: KiCad sees them joined.
+- The strips of board between the keys have the length that bends them the least. The switches hold each key's piece of
+  board flat, so a strip a little too long bows, and the boards had strips up to 0.07 mm too long, bent about twice as
+  tightly as the checks said.
+- A step between two key columns that only just fits no longer comes out a different shape, or is refused, by rounding:
+  the case build and the key layout now agree on it.
+- After the keys move, the build checks the steps between the columns against the new boards, trimmed where a step needs
+  it, not the old ones: `build pcb` no longer stops before it has made them.
+- The board bend checks measure how a strip held flat at both ends really bends, with its twist, on both boards. The key
+  layout keeps every strip within the limit, and stops with what to change if the settings would bend one more.
+
+### Settings
+
+| Setting               | Default                      | Range                          | Note                                                  |
+| --------------------- | ---------------------------- | ------------------------------ | ----------------------------------------------------- |
+| `inner_column`        | false                        | true or false                  | Added. 1.1.0 had the column                           |
+| `outer_column`        | true                         | true or false                  | Added                                                 |
+| `controllers`         | `["nice_nano", "puchi_ble"]` | either or both                 | Added, in `[output]`                                  |
+| `well_keycap_profile` | `"oem"`                      | `"oem"`, `"cherry"` or `"dsa"` | `"dsa"` added                                         |
+| `well_column_gap`     | 0.6                          | 0, or 0.3 to 2.2               | From the profile: 0.6 for OEM and Cherry, 0.9 for DSA |
+| `curl_c0_c1`          | 10 → 12.5                    | 5 to 20                        |                                                       |
+| `curl_c2_c3`          | 0 → 5                        | 0 to 10                        |                                                       |
+| `curl_c4`             | 5 → 7.5                      | 0 to 14                        |                                                       |
+| `curl_c5`             | 10 → 12.5                    | 0 to 14                        |                                                       |
+| `thumb_curve`         | 5 → 0                        | 0 to 8                         |                                                       |
+
 ## 1.1.0 - 2026-12-20
 
 ### Added
