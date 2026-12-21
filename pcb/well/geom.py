@@ -96,8 +96,9 @@ BRIDGES = {
     ('c2r4', 'c1r3'): (-0.5, BRIDGE_WIDTH),
     ('c1r2', 'c0r2'): (4.0, BRIDGE_WIDTH),
 }
-ARM_WIDTH = 7.0  # leaves room for c6's front lip
-ARM_Y = 3.5  # where the arm leaves c5r3
+ARM_WIDTH = 3.8  # for 8 tracks, as the thumb board's arm: narrow bends and twists easily
+# The arm leaves c5r3 as near its front as the ear allows: a slot between them
+ARM_Y = EAR_NORTH + SLOT_BUFFER + ARM_WIDTH / 2
 LOOP_DEPTH = 5.5  # from the bottom row's islands to the middle of the loop
 # a loop's leg is this far from the middle of its key
 LOOP_LEG_X = {
@@ -689,11 +690,14 @@ def shape_loop(tree, joint):
 
 
 def shape_arm(tree, joint):
-    """An L: out of the side of c5r3, then back into the front of c6r2."""
+    """An L: out of the side of c5r3, then back into the front of c6r2, as far out as c6's front lip allows (a slot
+    between them): the longer its legs, the less it bends.
+    """
     pose_a, pose_b = tree.poses[joint.a], tree.poses[joint.b]
     sign = tree.x_sign(joint.a, joint.b)
+    outer, lip_x = c6_lip_x(tree, joint.b)
     start = pose_a([(island_edge(sign) - OVERLAP * sign, ARM_Y)])[0]
-    end = pose_b([(0.0, ISLAND_SOUTH + OVERLAP)])[0]
+    end = pose_b([(lip_x - outer * (LIP_W / 2 + SLOT_BUFFER + ARM_WIDTH / 2), ISLAND_SOUTH + OVERLAP)])[0]
     out_of_a = pose_a([(sign, 0.0)])[0] - pose_a([(0.0, 0.0)])[0]
     out_of_b = pose_b([(0.0, -1.0)])[0] - pose_b([(0.0, 0.0)])[0]
     distance, _ = np.linalg.solve(np.array([out_of_a, -out_of_b]).T, end - start)
@@ -797,9 +801,16 @@ def bottom_lip_position(tree, strip, column):
         y = ISLAND_SOUTH - LOOP_DEPTH - BRIDGE_WIDTH / 2
     elif column == 6:
         # beside the arm
-        outer = -tree.x_sign(key, 'c5r3')
-        x = (outer * ARM_WIDTH / 2 + island_edge(outer)) / 2
+        x = c6_lip_x(tree, key)[1]
     return key, x, y
+
+
+def c6_lip_x(tree, key):
+    """c6's front lip, at the outer corner of key's island, its keep-out flush with the island's side: the side away
+    from c5 (+1 or -1 in key's x), and the lip's middle.
+    """
+    outer = -tree.x_sign(key, ROOT_KEY)
+    return outer, island_edge(outer) - outer * (LIP_W / 2 + LIP_KEEP)
 
 
 def make_lip(tree, column, end, key, x, y):
