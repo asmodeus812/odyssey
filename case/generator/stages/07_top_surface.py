@@ -95,15 +95,17 @@ def key_point(key_id, local_x, local_y):
 
 # ---------------------------------------------------------------- the rim along c6's inner side
 # The rim's height follows the keys one by one there, which would leave a dent beside c6r2. From
-# c6r2's front corner to the middle of c6r1, one even curve replaces it.
-c6r2_front_inner = key_point('c6r2', 9.0, -9.0)
+# c6r2's front corner to the middle of c6r1, one even curve replaces it. Without the inner column, the same along c5:
+# from the front corner of c5r2 (G), the key behind B, to the middle of c5r1.
+INNER_R2 = 'c%dr2' % INNER_COL
+c6r2_front_inner = key_point(INNER_R2, 9.0, -9.0)
 
 
 def even_out_c6_rim(ring_z):
     """The rim's heights with that curve."""
     corner_x = c6r2_front_inner[0]
     y_start = c6r2_front_inner[1] + setting('C6R0', -0.3)
-    y_end = key_point('c6r1', 9.0, 0.0)[1]
+    y_end = key_point('c%dr1' % INNER_COL, 9.0, 0.0)[1]
     beside_c6 = (rim_points[:, 0] > corner_x - 3) & (rim_points[:, 0] < corner_x + 8)
     rim = np.where(beside_c6 & (rim_points[:, 1] > y_start - 2) & (rim_points[:, 1] < y_end + 2))[0]
     rim = rim[np.argsort(rim_points[rim, 1])]
@@ -179,7 +181,10 @@ def bevel_profile(s, round_share):
 
 def find_c6_lip():
     """c6's inner lip: its segments, and the part of the opening's edge that they cover."""
-    segments = [s for s in main_segments if 6 in s['own'] and s['normal'][0] > 0.3]
+    segments = [s for s in main_segments if INNER_COL in s['own'] and s['normal'][0] > 0.3]
+    if not INNER_COLUMN:  # c5's inner side goes on into the thumbs' opening, where it is no lip
+        on_rim = joined_opening.exterior.buffer(1e-3)
+        segments = [s for s in segments if on_rim.covers(LineString([s['start'], s['end']]).centroid)]
     well_edge = orient(main_opening, 1.0).exterior
     start = well_edge.project(Point(segments[0]['start']))
     end = well_edge.project(Point(segments[-1]['end']))
@@ -196,6 +201,53 @@ c6_segments, c6_lip = find_c6_lip()
 MAX_EXTENSION = setting('BVEXT', 6.0)
 WINDOW_CLEARANCE = setting('BVWIN', 3.8)
 EXTENSION_TAPER = setting('BVTAPER', 10.0)
+
+
+CORNER_BLEND = setting('BVEND', 1.0)  # mm of height over which the bevel's slope hands over to the thumbs' lip
+# mm of wall that stays above U2's plate at the corner of its opening beside B. Just before it, where the floor climbs to
+# the plate, the wall is lowest: about 0.7 less
+CORNER_WALL = setting('BVWALL', 1.7)
+
+
+def carry_bevel_to_thumbs(ring_z):
+    """Without the inner column the lip goes on past G and B and turns the corner to the thumbs, whose lip is higher. It
+    must not climb to them before the corner, or the top behind it rises there. So the rim turns the corner on the
+    bevel, as it is beside B and carried straight on, until that meets the thumbs' own lip. Its height is the least
+    that leaves CORNER_WALL at the corner of U2's opening, and from the middle of T the lip comes to it in one
+    curve, with no dip beside B.
+    """
+    count = len(rim_points)
+    first = rim_tree.query(key_point('c%dr1' % INNER_COL, 9.0, 0.0)[:2])[1]
+    step = 1 if rim_points[(first + 1) % count, 1] < rim_points[first, 1] else -1
+    to_thumbs = (first + step * np.arange(count)) % count
+    run = to_thumbs[: int(np.argmax(thumb_share[to_thumbs] >= 1))]
+    (x, y), rule = rim_points[run].T, ring_z[run]
+    width = BEVEL_WIDTH + MAX_EXTENSION
+    round_share = (BEVEL_WIDTH * BEVEL_ROUND_SHARE + 2 * MAX_EXTENSION) / width
+    beside_b = int(np.argmin(rule))
+    shelf_z = shelf(x[beside_b] + width, y[beside_b])
+    out = (x - x[beside_b]) / width
+    share = np.where(out > 0, bevel_profile(out, round_share), out / (1 - round_share / 2))
+    opening = np.array(CAP_OUTLINES['U2'].exterior.coords)
+    local = np.linalg.inv(KEY['U2']['M']) @ np.c_[opening, plate_z(KEY['U2'], opening.T), np.ones(len(opening))].T
+    u2_corner = opening[np.argmax(local[1] - local[0])]  # its corner beside B
+    corner = int(np.argmin(np.hypot(*(rim_points[run] - u2_corner).T)))
+    least = plate_z(KEY['U2'], u2_corner) + OPENING_ROUND + CORNER_WALL
+    lip_z = max((least - shelf_z * share[corner]) / (1 - share[corner]), rule[beside_b])
+    carried = lip_z + (shelf_z - lip_z) * share
+    turn = beside_b + int(np.argmin(x[beside_b:]))  # where the lip leaves B's side for the corner
+    over = turn + int(np.argmax(rule[turn:] - carried[turn:]))  # past it the thumbs' lip takes over
+    along = np.arange(turn + 1) * rim_step
+    slopes = np.gradient(rule, rim_step)[0], np.gradient(carried, rim_step)[turn]
+    new_z = np.array(ring_z, float)
+    new_z[run[: turn + 1]] = CubicHermiteSpline(along[[0, -1]], [rule[0], carried[turn]], slopes)(along)
+    new_z[run[turn:over]] = carried[turn:over]
+    new_z[run[over:]] = cubic_soft_min(carried[over:], rule[over:], CORNER_BLEND)
+    return new_z
+
+
+if not INNER_COLUMN:
+    rim_z = carry_bevel_to_thumbs(rim_z)
 
 
 # ---------------------------------------------------------------- where the display window goes
@@ -266,7 +318,9 @@ def bevel_extension():
     extension = np.clip(room, 0, MAX_EXTENSION)
     extension = minimum_filter1d(extension, 33, mode='nearest')
     extension = gaussian_filter1d(extension, 8.0, mode='nearest')
-    from_end = np.minimum(along, c6_lip.length - along)
+    from_end = c6_lip.length - along
+    if INNER_COLUMN:  # without it, the lip goes on around the corner behind the thumbs
+        from_end = np.minimum(along, from_end)
     extension *= smoothstep(np.clip(from_end / EXTENSION_TAPER, 0, 1))
     return along, extension
 
@@ -535,6 +589,40 @@ held_z = np.where(
 held_z[on_shelf] = shelf(nodes[on_shelf, 0], nodes[on_shelf, 1])
 held_z[on_bevel] = bevel_z
 held_z[on_palm] = palm_height(nodes[on_palm, 0], nodes[on_palm, 1])
+
+
+THUMB_LIP_LEVEL = setting('PFALLA', 2 / 3)  # how level the top leaves the thumbs' lip (thumb_fall)
+
+
+def fall_to_thumbs():
+    """How much the bevel and the shelf come down to the upper thumbs' lip, at each node of them, without the inner
+    column. Carried straight on to that lip they end above it, and the free top had to make up for that within a few
+    millimetres. So the shelf comes down to it over the bevel's whole width, in the curve of the fall in front of the
+    thumbs (thumb_fall), and the bevel with it, by the shelf's share in its height: the inner lip keeps its own.
+    """
+    width = BEVEL_WIDTH + MAX_EXTENSION
+    # the first row of nodes that lies on them all the way from the inner lip; from it they are carried straight on
+    bevel_front_y = c6_lip.coords[0][1] + max(width * c6_segments[0]['normal'][1], 0)
+    front = int(np.searchsorted(grid_y, max(shelf_front_y, bevel_front_y), side='right'))
+    row_nodes = (on_bevel | on_shelf).reshape(len(grid_y), len(grid_x))
+    columns = np.flatnonzero(row_nodes[front] & row_nodes[front + 1])
+    first, second = held_z.reshape(row_nodes.shape)[front : front + 2][:, columns]
+    shelf_share = np.ones(len(nodes))
+    shelf_share[on_bevel] = bevel_profile(bevel_dist / bevel_width, bevel_round_share)
+    lip = np.flatnonzero(on_thumb_edge)
+    x, y = rim_points[lip].T
+    ahead = (grid_y[front] - y) / COARSE_STEP
+    carried_on = np.interp(x, grid_x[columns], first) - ahead * np.interp(x, grid_x[columns], second - first)
+    lift = (rim_z[lip] - carried_on) / np.interp(x, grid_x[columns], shelf_share.reshape(row_nodes.shape)[front, columns])
+    which = np.flatnonzero(on_bevel | on_shelf)
+    out, nearest = cKDTree(rim_points[lip]).query(nodes[which])
+    q, a = np.minimum(out / width, 1), 3 * THUMB_LIP_LEVEL
+    return which, shelf_share[which] * lift[nearest] * (1 - q) ** 3 * (1 + a * q + (3 * a - 3) * q**2)
+
+
+if not INNER_COLUMN:
+    falling, fall = fall_to_thumbs()
+    held_z[falling] += fall
 if PINKY_BRIDGE is not None:  # the bridge's top is held at its height (stage 06), as its lips are
     on_bridge_top = on_top & shapely.contains_xy(PINKY_BRIDGE, nodes[:, 0], nodes[:, 1])
     held |= on_bridge_top
@@ -593,7 +681,6 @@ def soften_palm_edge():
 # the fall leaves the lip, so that the crest is no sharper than the lip's round makes it. THUMB_LIP_LEVEL is a / 3.
 # The lip's round (below) then rounds the edge. The top is pulled to this fall as firmly as the palm is held where the
 # fall ends, so that at the ends of the lip it passes into the free top.
-THUMB_LIP_LEVEL = setting('PFALLA', 2 / 3)
 PALM_LINE_STEP = 0.25  # the palm's slope at the palm line, over this step
 
 
@@ -657,7 +744,8 @@ def thumb_fall():
 # pull at once, which would show as a line across the slope down to the thumbs. It also fades out
 # toward the inner side.
 SHELF_RAMP = setting('SRAMP', 12.0)
-SHELF_RAMP_POWER = setting('SRPOW', 4.0)
+# Without the inner column the shelf comes down to the thumbs' lip by itself (fall_to_thumbs), and needs less of that.
+SHELF_RAMP_POWER = setting('SRPOW', 4.0 if INNER_COLUMN else 2.0)
 
 
 def distance_share(geometry, points, width, if_empty):
@@ -686,11 +774,20 @@ BEVEL_END_POWER = setting('BVENDPOW', 2.0)
 
 
 def soften_bevel_ends():
-    """The two ends of the bevel, where the round would otherwise end in a small bump."""
-    from_end = np.minimum(node_lip_pos, c6_lip.length - node_lip_pos)
+    """The two ends of the bevel, where the round would otherwise end in a small bump.
+
+    Without the inner column its front end is the shelf's: the top in front of both comes down from the thumbs' lip.
+    So the pull grows there as the shelf's does (soften_shelf_edge).
+    """
+    from_end = c6_lip.length - node_lip_pos
+    if INNER_COLUMN:
+        from_end = np.minimum(node_lip_pos, from_end)
+        front_share = np.ones(len(nodes))
+    else:
+        front_share = smoothstep(np.clip((nodes[:, 1] - shelf_front_y) / SHELF_RAMP, 0, 1)) ** SHELF_RAMP_POWER
     ramp = np.clip(from_end / BEVEL_END_RAMP, 0, 1)
-    released = on_bevel & (ramp < 1)
-    release(released, FULL_PULL * smoothstep(ramp[released]) ** BEVEL_END_POWER)
+    released = on_bevel & ((ramp < 1) | (front_share < 1))
+    release(released, FULL_PULL * smoothstep(ramp[released]) ** BEVEL_END_POWER * front_share[released])
 
 
 soften_palm_edge()
@@ -793,11 +890,10 @@ def find_free_reach():
     return reach
 
 
-def find_lip_radius():
-    """The radius of the lip's round at each rim point."""
+def round_radius(share, reach):
+    """The radius of the lip's round, from the thumbs' share in it and how far the free top reaches."""
     depth = max(OPENING_ROUND, 1e-6)
-    bend = 1 / depth + thumb_share * (1 / THUMB_LIP_ROUND - 1 / depth)
-    reach = find_free_reach()
+    bend = 1 / depth + share * (1 / THUMB_LIP_ROUND - 1 / depth)
     widest = (reach**2 + depth**2) / (2 * depth)  # the round of this depth that reaches that far
     # the tighter of the two, as one smooth bend (a 4-norm of the two bends: never wider than either allows, and no
     # crease along the rim where the free reach takes over from the thumbs' round)
@@ -805,7 +901,24 @@ def find_lip_radius():
     return np.maximum(1 / bend, depth)
 
 
-rim_lip_radius = find_lip_radius()
+rim_free_reach = find_free_reach()
+rim_lip_radius = round_radius(thumb_share, rim_free_reach)
+
+
+def lip_radius(xy):
+    """The radius of the lip's round near some points: the nearest rim point's. Without the inner column the rim turns
+    the corner behind B while its round widens: around the corner's middle the nearest rim points change so fast that
+    the round came out as a fan of ribs. There the thumbs' share is taken at the point itself.
+    """
+    nearest = rim_tree.query(xy)[1]
+    if INNER_COLUMN:
+        radius = rim_lip_radius[nearest]
+    else:
+        points = shapely.points(xy)
+        nearer = shapely.distance(main_opening, points) - shapely.distance(thumb_hull_opening, points)
+        share = smoothstep(np.clip(0.5 + nearer / (2 * JOIN_FADE), 0, 1))
+        radius = round_radius(share, rim_free_reach[nearest])
+    return radius
 
 
 # ---------------------------------------------------------------- over the boards
@@ -1052,7 +1165,7 @@ def u2_plate_z(Q):
 
 u2_back_corner = key_to_world(SLOPE_U2, np.array([[-9.0, -9.0, 0.0], [-9.0, 9.0, 0.0]]))[1]
 u2_back_inner = key_to_world(SLOPE_U2, np.array([[9.0, 9.0, 0.0]]))[0]
-c6r2_front_y = float(key_point('c6r2', -9.0, -9.0)[1])
+c6r2_front_y = float(key_point(INNER_R2, -9.0, -9.0)[1])
 
 # the edge: x and z as functions of y (thumb_slope.slope_edge)
 SLOPE_EDGE = thumb_slope.slope_edge(SLOPE_U2['M'], setting('BSKO', 1.0), setting('BSZO', 0.0885), setting('BSZY', 0.036))
@@ -1239,18 +1352,23 @@ def slope_flat(Q, z):
 
 
 # ---- the corner between B, c5r2 and c6r2
-# past c6r2's front edge, the plate's plane falls by slope * t + curve * t^2
+# past c6r2's front edge, the plate's plane falls by slope * t + curve * t^2. Without the inner column there is no
+# such corner: B and c5r2 are then the well's inner side, with a wall beside them (see "without the inner column").
 COLUMN_END_CURVE = setting('BSC2', 0.16)
 COLUMN_END_SLOPE = setting('BSC1', 0.0)
 COLUMN_MELT = setting('BSCK', 1.3)  # round between the column's end and the slope
 CORNER_RADIUS = setting('BSHR', 3.4)
-corner_x, corner_y = (plate_corners('c5r3')[2] + plate_corners('c6r2')[0]) / 2
+if INNER_COLUMN:
+    corner_x, corner_y = (plate_corners('c5r3')[2] + plate_corners('c6r2')[0]) / 2
 
 
 def corner_weight(Q):
-    """1 in the middle of the corner, falling to 0 at CORNER_RADIUS."""
-    distance = np.hypot(Q[:, 0] - corner_x, Q[:, 1] - corner_y)
-    return 1 - smootherstep((distance - CORNER_RADIUS * 0.5) / (CORNER_RADIUS * 0.5))
+    """1 in the middle of the corner, falling to 0 at CORNER_RADIUS (0 everywhere without the inner column)."""
+    weight = np.zeros(len(Q))
+    if INNER_COLUMN:
+        distance = np.hypot(Q[:, 0] - corner_x, Q[:, 1] - corner_y)
+        weight = 1 - smootherstep((distance - CORNER_RADIUS * 0.5) / (CORNER_RADIUS * 0.5))
+    return weight
 
 
 def column_end(Q):
@@ -1290,7 +1408,6 @@ END_FALL_ROUND = setting('BSER', 0.3)
 END_FALL_WIDTH = setting('BSEW', 3.0)
 GUIDE_MELT = setting('BSEK', 0.9)
 FAIR_LENGTH = setting('BSFL', 0.2)  # the larger, the more the sheet smooths its rough shape
-c6r2_front_left = plate_corners('c6r2')[0]
 
 
 def find_c6r2_lip_y():
@@ -1311,7 +1428,9 @@ def find_c6r2_lip_y():
     return np.median(rim_points[beside, 1])
 
 
-c6r2_lip_y = find_c6r2_lip_y()
+if INNER_COLUMN:
+    c6r2_front_left = plate_corners('c6r2')[0]
+    c6r2_lip_y = find_c6r2_lip_y()
 
 
 def falling_column(Q):
@@ -1368,7 +1487,8 @@ def corner_plates(Q):
     return on_plate, z
 
 
-corner_sheet = fair_corner(lambda Q: corner_guide(Q, step_share(Q)), corner_plates)
+if INNER_COLUMN:
+    corner_sheet = fair_corner(lambda Q: corner_guide(Q, step_share(Q)), corner_plates)
 
 
 # ---- the surface as a whole
@@ -1404,6 +1524,16 @@ def b_slope_top(Q, z):
     return top
 
 
+# ---- without the inner column
+# Then no plate stands between B and the thumbs that the top would have to come down to: the lip runs as one line beside
+# T, G and B, around the corner and on behind the thumbs, and the solved top fills the surface from that line.
+if not INNER_COLUMN:
+
+    def b_slope_top(Q, z):
+        """The top near B, at the points Q: the solved top."""
+        return np.array(z, float)
+
+
 # a little smaller, so that points exactly on the opening's edge count as outside
 opening_inside = joined_opening.buffer(-0.02)
 shapely.prepare(opening_inside)
@@ -1423,7 +1553,7 @@ def in_b_slope(Q):
 
 # ---------------------------------------------------------------- the lip in front of c6r2
 # A small correction that lets the lip in front of c6r2 and the top behind it run into each other
-# evenly.
+# evenly. Without the inner column there is no such lip, and no correction.
 EASE_BACK = setting('C6EB', 8.6)
 EASE_STIFFNESS = setting('C6EL', 5.0)
 EASE_EDGE = setting('C6ES', 5.0)
@@ -1473,16 +1603,18 @@ def build_c6_ease(step=0.25):
     return RectBivariateSpline(axis_y, axis_x, correction.reshape(I.shape)), box
 
 
-c6_ease_sheet, c6_ease_box = build_c6_ease()
+if INNER_COLUMN:
+    c6_ease_sheet, c6_ease_box = build_c6_ease()
 
 
 def c6_lip_ease(Q):
     """The correction at the points Q. It is 0 inside the opening."""
-    left, right, front, back = c6_ease_box
-    covered = (Q[:, 0] > left) & (Q[:, 0] < right) & (Q[:, 1] > front) & (Q[:, 1] < back)
-    covered[covered] = ~shapely.contains_xy(opening_inside, *Q[covered].T)
     correction = np.zeros(len(Q))
-    correction[covered] = c6_ease_sheet.ev(Q[covered, 1], Q[covered, 0])
+    if INNER_COLUMN:
+        left, right, front, back = c6_ease_box
+        covered = (Q[:, 0] > left) & (Q[:, 0] < right) & (Q[:, 1] > front) & (Q[:, 1] < back)
+        covered[covered] = ~shapely.contains_xy(opening_inside, *Q[covered].T)
+        correction[covered] = c6_ease_sheet.ev(Q[covered, 1], Q[covered, 0])
     return correction
 
 
@@ -1516,12 +1648,17 @@ def find_ring_roll_share():
     floor = b_slope_floor(rim_points)
     wall_by_u2 = np.maximum(top - floor, 0)
     full_by_u2 = np.maximum(slope_flat(rim_points, solved) - floor, max(OPENING_ROUND, 1e-6))
-    floor_by_b = np.maximum(column_end(rim_points), b_plate_z(rim_points))
-    wall_by_c6 = smootherstep((rim_points[:, 1] - 16.5) / 2.0) * (top - floor_by_b - 0.2)
-    full_wall = 9.0  # high enough for any round
-    by_u2 = rim_points[:, 1] < 12
-    wall = np.where(by_u2, wall_by_u2, np.where(offset > 0, full_wall, wall_by_c6))
-    full = np.where(by_u2, full_by_u2, max(OPENING_ROUND, 1e-6))
+    if INNER_COLUMN:
+        floor_by_b = np.maximum(column_end(rim_points), b_plate_z(rim_points))
+        wall_by_c6 = smootherstep((rim_points[:, 1] - 16.5) / 2.0) * (top - floor_by_b - 0.2)
+        full_wall = 9.0  # high enough for any round
+        by_u2 = rim_points[:, 1] < 12
+        wall = np.where(by_u2, wall_by_u2, np.where(offset > 0, full_wall, wall_by_c6))
+        full = np.where(by_u2, full_by_u2, max(OPENING_ROUND, 1e-6))
+    else:
+        # the wall below the lip is high enough for the whole round all along
+        by_u2 = np.full(len(rim_points), True)
+        wall, full = wall_by_u2, max(OPENING_ROUND, 1e-6)
     share = np.where(rim_at_b_slope, np.clip(wall / full, 0, 1), 1.0)
     fade = smootherstep((SLOPE_RING_REACH + 1 - offset) / 2.0)
     share = 1 - (1 - share) * np.where(rim_at_b_slope, fade, 0)
@@ -1542,7 +1679,7 @@ cell_roll_share = rim_lip_share[rim_tree.query(fine_xy)[1]].reshape(fine_grid_x.
 cell_roll_share[slope_cells] = np.minimum(
     cell_roll_share[slope_cells], rim_round_share[rim_tree.query(slope_cell_xy)[1]]
 )
-cell_lip_radius = rim_lip_radius[rim_tree.query(fine_xy)[1]].reshape(fine_grid_x.shape)
+cell_lip_radius = lip_radius(fine_xy).reshape(fine_grid_x.shape)
 top_z = np.maximum(
     top_z - roll(outline_dist, OUTER_ROUND) - roll(opening_dist, cell_lip_radius, OPENING_ROUND) * cell_roll_share,
     1.0,

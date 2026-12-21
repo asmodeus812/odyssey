@@ -711,21 +711,24 @@ def find_shared_ring():
 
 
 def refine_b_corner(xy):
-    """Make room for those points, and add a finer grid in the corner between B, c5r2 and c6r2."""
+    """Make room for those points, and add a finer grid in the corner between B, c5r2 and c6r2 (none without the inner
+    column)."""
     ring_tree = cKDTree(shared_xy)
     xy = xy[ring_tree.query(xy)[0] > 0.1]
-    fine = grid_points(
-        np.arange(corner_x - CORNER_RADIUS, corner_x + CORNER_RADIUS, CORNER_GRID),
-        np.arange(corner_y - CORNER_RADIUS, corner_y + CORNER_RADIUS, CORNER_GRID),
-    )
-    fine = fine[
-        (corner_weight(fine) > 0)
-        & in_region(floor_domain.buffer(-0.12), fine)
-        & (shapely.distance(all_plates, shapely.points(fine)) > 0.08)
-        & ~in_region(step_zone.buffer(0.08), fine)
-        & (ring_tree.query(fine)[0] > 0.1)
-    ]
-    return np.r_[xy[(corner_weight(xy) == 0) & (cKDTree(fine).query(xy)[0] > 0.1)], fine]
+    if INNER_COLUMN:
+        fine = grid_points(
+            np.arange(corner_x - CORNER_RADIUS, corner_x + CORNER_RADIUS, CORNER_GRID),
+            np.arange(corner_y - CORNER_RADIUS, corner_y + CORNER_RADIUS, CORNER_GRID),
+        )
+        fine = fine[
+            (corner_weight(fine) > 0)
+            & in_region(floor_domain.buffer(-0.12), fine)
+            & (shapely.distance(all_plates, shapely.points(fine)) > 0.08)
+            & ~in_region(step_zone.buffer(0.08), fine)
+            & (ring_tree.query(fine)[0] > 0.1)
+        ]
+        xy = np.r_[xy[(corner_weight(xy) == 0) & (cKDTree(fine).query(xy)[0] > 0.1)], fine]
+    return xy
 
 
 # ---- where the shell's wall runs through a step's zone, the floor uses the shell's own points along it, so that
@@ -1161,7 +1164,6 @@ x_v, y_v = floor_xy.T
 edge_offset = slope_edge_offset(floor_xy)  # distance in x from the slope's edge, positive toward the thumbs
 by_opening = shapely.distance(joined_opening, vertex_points) < 1.6
 inside_opening = in_region(joined_opening, floor_xy)
-corner_distance = np.hypot(x_v - corner_x, y_v - corner_y)
 plain_z = floor_heights.copy()
 mesh = mtri.Triangulation(floor_xy[:, 0], floor_xy[:, 1], floor_triangles)
 
@@ -1217,20 +1219,13 @@ lay_slope()
 
 # ---- the corner of B, c5r2 and c6r2
 # The step between c5 and c6 ends here. It runs on under the rounded end of column c6, and the whole
-# corner is smoothed as one sheet (fair_corner, stage 07).
+# corner is smoothed as one sheet (fair_corner, stage 07). Without the inner column there is no such corner.
 CORNER_SOFTNESS = setting('BSFS', 0.35)
 STEP_SOFTENS = setting('BSTP', 1.7)  # the step gets softer from this far before its end
 # next to the shell the corner is softer, so that no crease shows there
 JOIN_WIDTH = setting('BSJW', 1.2)
 JOIN_SOFTNESS = setting('BSJL', 0.6)
 
-step_end = on_step & (corner_distance < CORNER_RADIUS + 1.0)
-if not step_end.any():
-    sys.exit(
-        'there is no step left between c5r2 and c6r2, which the case needs: use a larger c6_counter_roll in [layout]'
-    )
-step_end_y = y_v[step_end].min()
-c5_edge_x = plate_corners('c5r2')[1][0]
 
 
 def step_cross_section():
@@ -1249,9 +1244,6 @@ def step_cross_section():
     return lambda x: share(np.clip(x, table[0, 0], table[-1, 0]))
 
 
-step_share_at = step_cross_section()
-plain_floor = mesh_interpolator(plain_z)
-sloped_floor = mesh_interpolator(floor_heights)
 
 
 def carried_step(Q):
@@ -1327,7 +1319,20 @@ def lay_corner():
     floor_heights[area] += share[area] * (sheet.ev(y_v[area], x_v[area]) - floor_heights[area])
 
 
-lay_corner()
+if INNER_COLUMN:
+    corner_distance = np.hypot(x_v - corner_x, y_v - corner_y)
+    step_end = on_step & (corner_distance < CORNER_RADIUS + 1.0)
+    if not step_end.any():
+        sys.exit(
+            'there is no step left between c5r2 and c6r2, which the case needs: use a larger c6_counter_roll in'
+            ' [layout]'
+        )
+    step_end_y = y_v[step_end].min()
+    c5_edge_x = plate_corners('c5r2')[1][0]
+    step_share_at = step_cross_section()
+    plain_floor = mesh_interpolator(plain_z)
+    sloped_floor = mesh_interpolator(floor_heights)
+    lay_corner()
 
 # ---- meeting the shell
 # the change that makes the floor meet the shell fades out over this width
@@ -1397,9 +1402,11 @@ def meet_wall_start():
     )
 
 
-match_ring()
-flatten_c6r2_strip()
-meet_wall_start()
+if is_shared.any():  # else some wall is left below the lip all around (the wall beside B without the inner column)
+    match_ring()
+if INNER_COLUMN:
+    flatten_c6r2_strip()
+    meet_wall_start()
 
 
 # ---------------------------------------------------------------- the floor as a solid
@@ -1447,15 +1454,20 @@ def switch_cavity(index):
 
 
 def load_holders():
-    """Read the switch holders from the CAD file."""
+    """Read the switch holders of the keys from the CAD file: each under its key's plate. It has one for every key of
+    the layout; without the inner column, those of c6 are left out."""
     holders = []
     for solid in bd.import_step(data_path('holders_L.step')).solids():
+        # the solid's own bounding_box() would change how it is cut into triangles: the mesh's bounds instead
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, 'h.stl')
             bd.export_stl(solid, path, tolerance=0.01, angular_tolerance=0.2)
             holder = trimesh.load(path)
-        holder.merge_vertices()
-        holders.append(solid_from_mesh(holder.vertices, holder.faces))
+        if any(plate.contains(Point(holder.bounds[:, :2].mean(0))) for plate in plate_footprints):
+            holder.merge_vertices()
+            holders.append(solid_from_mesh(holder.vertices, holder.faces))
+    if len(holders) != len(KEYS):
+        sys.exit('%d switch holders under the %d keys: run python tools/assets.py inputs' % (len(holders), len(KEYS)))
     return holders
 
 

@@ -104,6 +104,21 @@ def page_offset(layout_path):
     return PAGE_MARGIN - left, PAGE_MARGIN + back
 
 
+def without_cut_off(triangles, cut, to_flat, pieces):
+    """The triangles of a flat model without what is cut off the board, as each triangle goes with its nearest piece:
+    a corner nearer the cut-off part than any piece is cut off, and a triangle with some of its corners cut off is cut
+    along the cut, the board's side kept."""
+    corners = shapely.points(to_flat(triangles.reshape(-1, 3)))
+    board = shapely.union_all(pieces)
+    off = (shapely.distance(cut['region'], corners) < shapely.distance(board, corners)).reshape(-1, 3)
+    crossing = triangles[off.any(1) & ~off.all(1)]
+    origin = np.r_[np.asarray(cut['origin']) - to_flat(np.zeros((1, 3)))[0], 0.0]  # the cut's point, in the model
+    vertices, faces, _ = trimesh.intersections.slice_faces_plane(
+        crossing.reshape(-1, 3), np.arange(3 * len(crossing)).reshape(-1, 3), np.r_[cut['inward'], 0.0], origin
+    )
+    return np.r_[triangles[~off.any(1)], vertices[faces]]
+
+
 def fold_board(board, glb, layout_path, fold):
     """Bend a flat model: each triangle moves with the nearest piece of board."""
     keys, pieces = fold['FXK'], fold['FLATP']
@@ -113,8 +128,11 @@ def fold_board(board, glb, layout_path, fold):
     def to_flat(points):
         return np.c_[points[:, 0] - offset_x, offset_y + points[:, 1]]
 
+    cut = fold.get('CUT') if board == 'well' else None  # the inner column's strip, cut off without it (stage 02)
     parts = {}
     for colour, flat in triangles_by_colour(glb).items():
+        if cut is not None:
+            flat = without_cut_off(flat, cut, to_flat, [pieces[key] for key in ids])
         nearest, distance = nearest_piece(to_flat(flat.mean(1)), [pieces[key] for key in ids])
         folded, owners = np.zeros_like(flat), np.empty(len(flat), object)
         for i in np.unique(nearest):

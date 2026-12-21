@@ -110,7 +110,8 @@ def check_board(board, side):
     mirror = np.array([-1.0 if side == 'R' else 1.0, 1.0, 1.0])
     # the well's are in the key layout's heights, the thumbs' in the case's before the keys were lifted
     heights = np.array([0.0, 0.0, (floor_z if board == 'well' else 0.0) - KEY_LIFT])
-    for kid, key in layout['keys'].items():
+    for kid in [kid for kid in layout['keys'] if kid in KEY]:  # without the inner column, no c6 keys
+        key = layout['keys'][kid]
         board_frame, key_matrix = np.asarray(key['M'], float)[:3], KEY[kid]['M'][:3]
         normal, place = key_matrix[:, 2], key_matrix[:, 3] + BOARD_MID_Z * key_matrix[:, 2]
         moved = np.abs(board_frame[:, 3] * mirror - heights - place).max()
@@ -160,6 +161,43 @@ def local_to_world(kid, layout_matrix):
 # ---------------------------------------------------------------- keys on the boards
 def island_of(layout, kid):
     return Polygon(layout['keys'][kid].get('island', layout.get('island')))
+
+
+def without_inner_column(layout):
+    """A well board's layout with its c6 strip cut off, as the build note says without the inner column: the arm from
+    c5r3 to the strip is cut along the side of c5r3's island, and the strip goes with it."""
+    arm = next(joint for joint in layout['joints'] if joint['kind'] == 'arm')
+    pose = layout['keys'][arm['A']]['pose']
+    island = island_of(layout, arm['A'])
+    x0, y0, x1, y1 = island.bounds
+    start, turn = flat_to_local(pose, arm['path'][:2])
+    # the arm leaves the island's side straight out, along y = start[1]: cut where it leaves
+    across = island.intersection(LineString([(x0, start[1]), (x1, start[1])])).bounds
+    out = 1.0 if turn[0] > start[0] else -1.0
+    edge, far = (across[2], x1 + 1e3) if out > 0 else (x0 - 1e3, across[0])
+    beside = Polygon(local_to_flat(pose, shapely.box(edge, y0, far, y1).exterior.coords)).difference(
+        Polygon(local_to_flat(pose, island.exterior.coords))
+    )
+    outline = Polygon(layout['outline'][0], layout['outline'][1:]).buffer(0).difference(beside)
+    middle = Point(local_to_flat(pose, island.centroid.coords)[0])
+    board = next(q for q in shapely.get_parts(outline) if q.contains(middle))
+    # what is cut off, and the cut: a point on it and the direction from it into the board, flat
+    origin, inward = local_to_flat(pose, [(edge, 0.0), (edge - out, 0.0)])
+    region = Polygon(layout['outline'][0], layout['outline'][1:]).buffer(0).difference(board)
+    return dict(
+        layout,
+        cut_off=dict(region=region, origin=origin, inward=inward - origin),
+        keys={kid: key for kid, key in layout['keys'].items() if kid in KEY},
+        joints=[joint for joint in layout['joints'] if joint['A'] in KEY and joint['B'] in KEY],
+        lips=[lip for lip in layout['lips'] if lip['key'] in KEY],
+        outline=[np.asarray(ring.coords, float).tolist() for ring in [board.exterior, *board.interiors]],
+    )
+
+
+if not INNER_COLUMN:
+    well_layout = without_inner_column(well_layout)
+    if BOARD_UNION:
+        right_well_layout = mirror_layout(without_inner_column(load_layout('well', 'R')))
 
 
 def board_keys(layout, right_layout, board):

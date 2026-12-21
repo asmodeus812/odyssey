@@ -42,6 +42,10 @@ Provides: setting(name, default)       a setting as a number
           THUMB_IDS, NUMBER_ROW_IDS, FRONT_IDS
                                        ids of the thumb keys, the number row, the front key of each
                                        column
+          INNER_COLUMN, INNER_COL      whether there is an inner column (c6, case.inner_column); the innermost
+                                       column, c6 or else c5
+          INNER_IDS, INNER_TOP, INNER_FRONT
+                                       the innermost column's keys; its number-row key and its front key
           CAP_OUTLINES                 by key id: plan outline of the key's cap with clearance
           CAP_TOP                      height of a thumb key's cap above its plate (keycap_height)
           WELL_PROFILE                 the keycaps of the key well (layout.well_keycap_profile)
@@ -234,8 +238,6 @@ if CAP_TOP < 2:
 THUMB_IDS = case_keys.THUMB_IDS
 with open(data_path('layout.json')) as f:
     WELL_PROFILE = json.load(f)['WELL_KEYCAP_PROFILE']
-NUMBER_ROW_IDS = [f'c{i}r0' for i in range(7)]
-FRONT_IDS = {'c0r4', 'c1r4', 'c2r4', 'c3r4', 'c4r4', 'c5r3', 'c6r2'}
 
 with open(data_path('holders_L.meta.json')) as f:
     holders_meta = json.load(f)
@@ -247,6 +249,16 @@ if holders_meta['cover_thickness'] != COVER_T:
         % (COVER_T, holders_meta['cover_thickness'])
     )
 KEYS = case_keys.load_keys(data_path('keyframes.json'), holders_meta)
+# The inner column (c6: its number, Q and A rows beside T) can be left out (case.inner_column). Then c5, the T column,
+# is the innermost column: the case is built as if the layout had no c6 keys, and the board's c6 strip is cut off.
+INNER_COLUMN = setting('INNER', 1.0) > 0
+if not INNER_COLUMN:
+    KEYS = [k for k in KEYS if not k['id'].startswith('c6')]
+INNER_COL = 6 if INNER_COLUMN else 5  # the innermost column; 'c6' in the names of later stages means this column
+INNER_IDS = sorted(k['id'] for k in KEYS if k['id'].startswith('c%d' % INNER_COL))  # its keys, number row first
+INNER_TOP, INNER_FRONT = INNER_IDS[0], INNER_IDS[-1]
+NUMBER_ROW_IDS = [f'c{i}r0' for i in range(INNER_COL + 1)]
+FRONT_IDS = {'c0r4', 'c1r4', 'c2r4', 'c3r4', 'c4r4', 'c5r3', 'c6r2'} & {k['id'] for k in KEYS}
 KEY = {k['id']: k for k in KEYS}
 CAP_OUTLINES = {k['id']: cap_outline(k) for k in KEYS}
 

@@ -92,11 +92,6 @@ def top_height(xy):
     return z + roll(lip_dist, lip_radius(xy), OPENING_ROUND) * (1 - kept_share) + c6_lip_ease(xy)
 
 
-def lip_radius(xy):
-    """The radius of the lip's round near some points (stage 07)."""
-    return rim_lip_radius[rim_tree.query(xy)[1]]
-
-
 # ---------------------------------------------------------------- mesh points
 # Where the top curves by more than FACETDEG degrees from one grid point to the next, extra points
 # are added in between, so that no flat facets show.
@@ -136,14 +131,13 @@ def curvature_midpoints():
     return np.c_[fine_x[0] + col * FINE_STEP / 2, fine_y[0] + row * FINE_STEP / 2]
 
 
-# The area near B gets a finer grid, and two spots in it with small details get the finest.
+# The area near B gets a finer grid, and two spots in it with small details get the finest: the corner between B, c5r2
+# and c6r2 (none without the inner column), and U2's back corner.
 SLOPE_GRID = setting('BSRES', 0.1)
 FINEST_GRID = setting('BSRF', 0.05)
 SLOPE_GRID_OFFSET = 3.0  # the finer grid starts this far behind the edge of the slope
-finest_spots = (  # x, y, radius
-    (corner_x + 0.8, corner_y - 0.8, 2.2),
-    (u2_back_corner[0] - 0.3, u2_back_corner[1] + 0.9, 1.8),
-)
+finest_spots = ((corner_x + 0.8, corner_y - 0.8, 2.2),) if INNER_COLUMN else ()  # x, y, radius
+finest_spots += ((u2_back_corner[0] - 0.3, u2_back_corner[1] + 0.9, 1.8),)
 
 
 def in_finest_spot(Q):

@@ -53,8 +53,9 @@ Provides: STEPS, step_walls             the steps; their walls behind the number
           thumb_hull_opening            the thumbs' opening with the part inside the main well
           SLOPE_U2, U2_EXTENSION        U2, moved next to B if it is farther out; how far it was moved
           joined_opening                both openings, joined into one
-          straight_c6_opening           column c6's opening with its straight edges
-          straight_c6_main_opening      the main opening with those edges
+          straight_inner_opening        the innermost column's opening (c6, or c5 without the inner column)
+                                        with its straight edges
+          straight_inner_main_opening   the main opening with those edges
           number_row_back_y(x)          a curve just behind the number row
           number_row_x0, number_row_x1  where it starts and ends
           past_c1_x                     x just past column c1
@@ -681,7 +682,7 @@ def make_step(column):
 
 # All steps are measured on the same openings, so the order in which they are made doesn't matter.
 hull_openings = dict(column_openings)
-STEPS = [S for S in map(make_step, range(6)) if S]
+STEPS = [S for S in map(make_step, range(INNER_COL)) if S]
 
 # ---------------------------------------------------------------- step walls behind the number row
 # Where the low column reaches farther back than the high one, the step goes on as a wall of the
@@ -772,7 +773,7 @@ def add_step_wall(S):
 for S in STEPS:
     add_step_wall(S)
 
-# ---------------------------------------------------------------- c6's inner edge
+# ---------------------------------------------------------------- the innermost column's inner edge
 # The edge between the main well and the shelf is one smooth curve instead of a straight edge per
 # key. It is the straight line between its ends plus (y - y0)(y - y1)(c0 + c1 y): the flattest such
 # curve that stays outside the keys' corners and never bends back.
@@ -795,7 +796,7 @@ def inner_run(corners):
 
 
 def with_fair_inner_edge(hull):
-    """Column c6's opening with its inner edge, a run of short straight pieces, replaced by one
+    """The innermost column's opening with its inner edge, a run of short straight pieces, replaced by one
     smooth curve just outside it.
 
     The curve is x over y: the straight chord between the edge's ends plus a "bulge", a cubic that is
@@ -853,8 +854,8 @@ def with_fair_inner_edge(hull):
     return fair
 
 
-straight_c6_opening = column_openings[6]
-column_openings[6] = with_fair_inner_edge(straight_c6_opening)
+straight_inner_opening = column_openings[INNER_COL]
+column_openings[INNER_COL] = with_fair_inner_edge(straight_inner_opening)
 
 
 # ---------------------------------------------------------------- the main well
@@ -893,7 +894,7 @@ def build_main_opening(columns, cut=None):
 
 
 # stages 05 and 06 work out heights on the straight edges
-straight_c6_main_opening = build_main_opening({**column_openings, 6: straight_c6_opening})
+straight_inner_main_opening = build_main_opening({**column_openings, INNER_COL: straight_inner_opening})
 main_opening = build_main_opening(column_openings)
 
 # ---------------------------------------------------------------- the pinky bridge's outline
@@ -926,7 +927,9 @@ def pinky_bridge(arcs):
 # new corners are rounded, and the step walls' corners sharpened, as all others are.
 PINKY_BRIDGE, pinky_strip = pinky_bridge(PINKY_ARCS)
 if PINKY_BRIDGE is not None:
-    straight_c6_main_opening = build_main_opening({**column_openings, 6: straight_c6_opening}, pinky_strip)
+    straight_inner_main_opening = build_main_opening(
+        {**column_openings, INNER_COL: straight_inner_opening}, pinky_strip
+    )
     main_opening = build_main_opening(column_openings, pinky_strip)
 
 # ---------------------------------------------------------------- the back of the number row

@@ -1,7 +1,7 @@
 """Make pictures and 3D models of the keyboard. Runs in Blender.
 
     flatpak run org.blender.Blender -b --factory-startup --python tools/render/render.py --
-        SHOT [--out DIR] [--case DIR] [--samples N] [--width PX] [--preview]
+        SHOT [--out DIR] [--case DIR] [--samples N] [--width PX] [--preview] [--no-inner-column]
 
 SHOT:
   hero           both halves -> hero.png
@@ -14,6 +14,7 @@ SHOT:
 
 It uses the case parts in --case (default bin/case/), the models of the boards and bought parts in
 components/ and pcb/render3d/, and the key positions in case/generator/data/keyframes.json.
+--no-inner-column leaves out the inner column's switches and caps (inner_column = false).
 
 Blender's scene is in metres, but the parts are in mm.
 """
@@ -406,8 +407,8 @@ def load_cap_meshes(collection):
     return meshes
 
 
-def add_keys(collection, with_switches):
-    """Put a switch and a keycap on every key."""
+def add_keys(collection, with_switches, inner_column):
+    """Put a switch and a keycap on every key (on those of the inner column, c6, only with inner_column)."""
     switch_mesh = load_switch_mesh(collection)
     cap_meshes = load_cap_meshes(collection)
     with open(KEY_FRAMES) as f:
@@ -416,7 +417,7 @@ def add_keys(collection, with_switches):
         meta = json.load(f)
     floor_z = meta['floorZ'] - meta['lift']  # the height that is z = 0 in the case, with the keys lifted
     switches, caps = [], []
-    for key in keys:
+    for key in [key for key in keys if inner_column or not key['id'].startswith('c6')]:
         frame = Matrix.Translation((0, 0, -floor_z * MM)) @ to_metres(key['matrix'])
         if with_switches:
             switch = add_object('switch_' + key['id'], switch_mesh, collection)
@@ -460,10 +461,11 @@ def explode(groups):
                 obj.matrix_world = move @ obj.matrix_world
 
 
-def build_half(collection, case_dir, exploded=False):
+def build_half(collection, args, exploded=False):
     """Load the left half. Returns {group: [objects]}. The exploded view has no switches, as they
     would hide the boards.
     """
+    case_dir = args.case
     groups = load_case(collection, case_dir)
     groups['ctrl'] = load_controller(collection, case_dir)
     groups['pcb_well'] = load_board(collection, 'well')
@@ -472,7 +474,7 @@ def build_half(collection, case_dir, exploded=False):
         groups['display'] = [load_display(collection, case_dir)]
     else:  # a case without the display window
         groups['display'] = []
-    groups.update(add_keys(collection, with_switches=not exploded))
+    groups.update(add_keys(collection, not exploded, not args.no_inner_column))
     if exploded:
         bpy.context.view_layer.update()
         explode(groups)
@@ -679,7 +681,7 @@ def write_anchors(groups, camera, path):
 def shoot_hero(args, half):
     """Both halves side by side."""
     scene = bpy.context.scene
-    displays = build_half(half, args.case)['display']
+    displays = build_half(half, args)['display']
     yaw = math.radians(7.0)
     left = (
         Matrix.Translation((-0.118, 0.012, 0))
@@ -714,7 +716,7 @@ def shoot_hero(args, half):
 
 def set_left_half(args, half):
     bpy.context.scene.collection.children.link(half)
-    for display in build_half(half, args.case)['display']:
+    for display in build_half(half, args)['display']:
         add_display_text(bpy.context.scene.collection, display_frame(display))
     build_studio()
 
@@ -737,7 +739,7 @@ def shoot_closeup(args, half):
 def shoot_exploded(args, half):
     scene = bpy.context.scene
     scene.collection.children.link(half)
-    groups = build_half(half, args.case, exploded=True)
+    groups = build_half(half, args, exploded=True)
     for display in groups['display']:
         add_display_text(scene.collection, display_frame(display, display.matrix_world))
     low, high = bounds([obj for group in groups.values() for obj in group])
@@ -808,7 +810,7 @@ def write_glbs(args, half):
     for name, exploded in (('odyssey_assembled_L.glb', False), ('odyssey_exploded_L.glb', True)):
         for obj in list(half.objects):
             bpy.data.objects.remove(obj)
-        groups = build_half(half, args.case, exploded)
+        groups = build_half(half, args, exploded)
         for display in groups['display']:
             for text in add_display_text(half, display_frame(display, display.matrix_world)):
                 text_to_mesh(text)
@@ -833,6 +835,7 @@ def parse_args():
         default=os.path.join(REPO, 'bin', 'case'),
         help='folder of the case parts (default: bin/case)',
     )
+    parser.add_argument('--no-inner-column', action='store_true', help='without the keys of the inner column')
     parser.add_argument('--samples', type=int, default=192)
     parser.add_argument('--width', type=int, default=2400)
     parser.add_argument(

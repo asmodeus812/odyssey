@@ -44,6 +44,7 @@ CASE = {
     'rim_front': 'RIM_F',
     'rim_back': 'RIM_B',
     'rim_thumb': 'RIM_T',
+    'inner_column': 'INNER',
     'back_margin': 'BACKM',
     'pinky_margin': 'WALL',
     'thumb_margin': 'THOFF',
@@ -139,7 +140,7 @@ RANGES = {
     # less: the finer grid needs more than 20 GB of memory (stage 20's check that the boards can be reached)
     'surface_resolution': (0.15, 0.5),
 }
-SWITCHES = {'J2_ON', 'OLED', 'SKINMAP', 'FLEXRENDER'}  # true / false; all others are numbers
+SWITCHES = {'J2_ON', 'OLED', 'INNER', 'SKINMAP', 'FLEXRENDER'}  # true / false; all others are numbers
 TEXT_SWITCHES = {'SKINMAP', 'FLEXRENDER'}  # the generator wants these as text, '1' or '0'
 # [layout]: its name -> the environment variable of case/source/layout/shape.py, and its default
 THUMB_KEY_SIZES = (1, 1.25, 1.5)
@@ -474,7 +475,8 @@ def check_steps(v):
             least, greatest = (middle, greatest) if refused(c, middle / 100)[0] is None else (least, middle)
         return least / 100 if works else None
 
-    found = [(c,) + refused(c, cover) for c in range(6)]
+    columns = 7 if v['INNER'] else 6  # without the inner column (c6), no step beside it
+    found = [(c,) + refused(c, cover) for c in range(columns - 1)]
     found = [(most(c), c, what, S) for c, what, S in found if what is not None]
     if found:
         fits = [step for step in found if step[0] is not None]
@@ -1059,6 +1061,8 @@ class Builder:
         # without the exit code, Blender ignores an error in the script
         script = ['--python-exit-code', '1', '--python', os.path.join(REPO, 'tools', 'render', 'render.py')]
         options = ['--', shot, '--out', work, '--case', case_dir]
+        if not self.cfg.get('case', {}).get('inner_column', True):
+            options.append('--no-inner-column')
         run(self.heavy(blender + script + options), log, 1800, self.env)
 
     # ------------------------------------------------ case

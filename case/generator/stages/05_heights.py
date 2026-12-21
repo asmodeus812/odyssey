@@ -6,9 +6,10 @@ rounded at the knots.
 
 The lip behind the number row is a single curve instead, back_lip_z.
 
-The shelf is a plane, tilted by fixed amounts and as low as column c6 allows. The thumb keys don't
-affect it, so moving one doesn't move the display. But stage 06 makes it a little flatter, to raise
-the case's side beside the thumbs.
+The shelf is a plane, tilted by fixed amounts and as low as the innermost column allows. The thumb
+keys don't affect it, so moving one doesn't move the display. But stage 06 makes it a little flatter,
+to raise the case's side beside the thumbs. Without the inner column, stage 06 lays it from the flank
+instead.
 
 A segment is one straight edge of an opening. It is a dict:
   a, b, d, n, L    its ends, direction, outward normal and length
@@ -18,8 +19,8 @@ A segment is one straight edge of an opening. It is a dict:
   kt, kz, kw       its knots: position along the segment, height, half the length of the rounding
   ktag             which rule set each knot's height
 
-Takes:    the openings, also with the straight c6 edges, the step walls and the back of the number row (03); the
-          keys.
+Takes:    the openings, also with the innermost column's straight edges, the step walls and the back of the number
+          row (03); the keys.
 Provides: nearest                            the key nearest to a point
           back_lip_z(x)                      the back lip's height
           back_lip_end_x, back_lip_end_z, back_lip_end_slope
@@ -59,7 +60,6 @@ CAP_SKIRT = 6.5  # height of a keycap's lower edge above the plate
 DECK_SKIRT_GAP = setting('DECKCAP', 1.0)  # the deck around the thumbs stays this far below that edge
 DECK_BLEND = setting('DECKSMAX', 1.5)
 MAIN_IDS = [i for i in CAP_OUTLINES if i not in THUMB_IDS]
-C6_IDS = [i for i in CAP_OUTLINES if i.startswith('c6')]
 THUMB_KEYS = [KEY[i] for i in sorted(THUMB_IDS)]
 
 
@@ -97,7 +97,7 @@ def back_lip(i):
 
 
 _, back_lip_start_z = back_lip('c0r0')
-back_lip_end_x, back_lip_end_z = back_lip('c6r0')
+back_lip_end_x, back_lip_end_z = back_lip(INNER_TOP)
 c1_left, c1_right = back_corner('c1r0', -1), back_corner('c1r0', 1)
 c1_slope = (c1_right[1] - c1_left[1]) / (c1_right[0] - c1_left[0])
 c0_c1_x = 0.5 * (back_corner('c0r0', 1)[0] + c1_left[0])
@@ -157,7 +157,7 @@ def on_back_edge(p):
 # go level and then climb again. Instead it runs straight from there to the end of the edge.
 def c6_back_edge_end():
     """x of the far end of the opening's edge that crosses back_lip_end_x behind c6r0."""
-    boundary = np.asarray(straight_c6_main_opening.exterior.coords)
+    boundary = np.asarray(straight_inner_main_opening.exterior.coords)
     # the edges that cross x = back_lip_end_x, with the y where they cross it
     crossings = [
         (a[1] + (b[1] - a[1]) * (back_lip_end_x - a[0]) / (b[0] - a[0]), a, b)
@@ -171,13 +171,13 @@ def c6_back_edge_end():
     return float(max(a[0], b[0]))
 
 
-c6_back_y = float(back_edge_point('c6r0', 0)[1])
+c6_back_y = float(back_edge_point(INNER_TOP, 0)[1])
 c6_back_end_x = c6_back_edge_end()
 
 
 def c6_back_slope(y):
     """Slope of that straight line."""
-    z = plate_z(KEY['c6r0'], (c6_back_end_x, y)) + MIN_RIM_HIGHER
+    z = plate_z(KEY[INNER_TOP], (c6_back_end_x, y)) + MIN_RIM_HIGHER
     return (z - back_lip_end_z) / (c6_back_end_x - back_lip_end_x)
 
 
@@ -401,7 +401,7 @@ def smooth_c6_lip(points, heights, segments, corners):
     beside it.
     """
     n = len(segments)
-    inner = [j for j, s in enumerate(segments) if 6 in s['own'] and s['normal'][0] > 0.3]
+    inner = [j for j, s in enumerate(segments) if INNER_COL in s['own'] and s['normal'][0] > 0.3]
     travelled = np.r_[0, np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))]
     reach, step = 4 * C6_LIP_SMOOTHING, 0.05
     for j in inner:
@@ -529,20 +529,20 @@ if RIM_BACK < RIM_BACK_LEAST - 1e-9:
 # ---------------------------------------------------------------- the shelf
 def build_hull_ring(**options):
     """The main well's lip, with a straight edge per key along c6 instead of the curve of stage 03."""
-    curved = column_openings[6]
-    column_openings[6] = straight_c6_opening
+    curved = column_openings[INNER_COL]
+    column_openings[INNER_COL] = straight_inner_opening
     try:
-        hull_ring = build_ring(straight_c6_main_opening, True, **options)
+        hull_ring = build_ring(straight_inner_main_opening, True, **options)
     finally:
-        column_openings[6] = curved
+        column_openings[INNER_COL] = curved
     return hull_ring
 
 
 def is_on_c6_inner_lip(p):
-    beside = nearest([KEY[i] for i in MAIN_IDS], p)['id'] in C6_IDS
-    key = nearest([KEY[i] for i in C6_IDS], p)
+    beside = nearest([KEY[i] for i in MAIN_IDS], p)['id'] in INNER_IDS
+    key = nearest([KEY[i] for i in INNER_IDS], p)
     on_inner_side = (p - key['M'][:2, 3]) @ unit(key['M'][:2, 0]) > 0
-    return p[1] > KEY['c6r2']['M'][1, 3] - 12 and beside and on_inner_side
+    return p[1] > KEY[INNER_FRONT]['M'][1, 3] - 12 and beside and on_inner_side
 
 
 hull_points, hull_heights, *_ = build_hull_ring()
@@ -572,7 +572,7 @@ def shelf_level():
     return max(
         z - proud - SHELF_SLOPE_X * p[0] - SHELF_SLOPE_Y * float(levelling_y(p[1]))
         for p, z in c6_lip_points
-        if local_y(KEY['c6r2'], p) > 0
+        if local_y(KEY[INNER_FRONT], p) > 0
     )
 
 

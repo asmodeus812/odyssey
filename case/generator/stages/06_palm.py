@@ -20,6 +20,10 @@ other, it dips to the level of the keys.
 The flank is the strip of the top beside the thumbs. It is one straight slope that runs out into the
 palm.
 
+Without the inner column (inner_column = false), the shelf is not the one stage 05 lays from the keys:
+it slopes up from the flank's top behind the upper thumbs, just steep enough to stay on or above the
+T column's inner lip.
+
 Last, the left and right sides are raised to RIM_SIDES as smooth curves, and the shelf is tilted up to match. The lip
 in front of the bottom row is raised to RIM_FRONT, and runs onto the thumbs' lip as one curve. Behind the thumbs the
 edge becomes one arch.
@@ -302,9 +306,35 @@ def lowest_flank_top(slope):
     return float(np.max(edge_floor[k] + FLANK_ROUND / 2 + slope * forward[k]))
 
 
-shelf_raise = lowest_flank_top(0) - FLANK_ABOVE_SHELF - float(
-    shelf((outer_edge - flank_back_y * thumb_side_normal[1]) / thumb_side_normal[0], flank_back_y)
-)
+flank_back_x = (outer_edge - flank_back_y * thumb_side_normal[1]) / thumb_side_normal[0]
+# The flank's top is at most FLANK_CAP_GAP below the keycaps at its back (thumb_cap_limit).
+FLANK_CAP_GAP = setting('FLANKM', 0.3)
+edge_cap_limit = thumb_cap_limit(edge_points)
+back_cap_limit = float(edge_cap_limit[np.argmax(edge_points[:, 1])])
+
+
+def shelf_from_flank():
+    """Without the inner column: the shelf's plane through the flank's top at its back, and as low behind it as the
+    inner lip of the T column allows (the lip points that stage 05's shelf_level takes). Its slope follows from those,
+    gentler than the fixed one, which the inner column's high lip needs.
+    """
+    front_z = back_cap_limit - FLANK_CAP_GAP
+    front_y = float(levelling_y(flank_back_y))
+    proud = setting('SHELFPROUD', 0.0)
+    slopes = [
+        (z - proud - front_z - SHELF_SLOPE_X * (p[0] - flank_back_x)) / (float(levelling_y(p[1])) - front_y)
+        for p, z in c6_lip_points
+        if local_y(KEY[INNER_FRONT], p) > 0 and levelling_y(p[1]) > front_y
+    ]
+    slope = max(slopes)
+    return np.array([front_z - SHELF_SLOPE_X * flank_back_x - slope * front_y, SHELF_SLOPE_X, slope])
+
+
+if not INNER_COLUMN:
+    SHELF_PLANE = shelf_from_flank()
+    SHELF_SLOPE_Y = float(SHELF_PLANE[2])
+    print('without the inner column, the shelf slopes %.1f deg' % np.degrees(np.arctan(SHELF_SLOPE_Y)), flush=True)
+shelf_raise = lowest_flank_top(0) - FLANK_ABOVE_SHELF - float(shelf(flank_back_x, flank_back_y))
 if shelf_raise > 0:
     print('the upper thumb keys stand high beside the display shelf: the shelf is raised %.1f mm' % shelf_raise)
     SHELF_PLANE = SHELF_PLANE + np.array([shelf_raise, 0, 0])
@@ -359,7 +389,7 @@ def fair_c6_lip(heights):
     """The main lip's heights, with the smooth curve along c6."""
     n_segments = len(main_segments)
     # the run: c6's inner segments; before and behind it, the front and the back lip
-    run = [j for j, s in enumerate(main_segments) if 6 in s['own'] and s['normal'][0] > 0.3]
+    run = [j for j, s in enumerate(main_segments) if INNER_COL in s['own'] and s['normal'][0] > 0.3]
     before, behind = (run[0] - 1) % n_segments, (run[-1] + 1) % n_segments
 
     def point_ranges(segments):
@@ -626,16 +656,11 @@ extra_fall = missing_fall()
 # The flank starts at the back of the thumbs, at the shelf's height or a little below the keycaps.
 # It falls forward as steeply as it can without going below the least height of the edge. It can
 # only raise the surface, and that raise fades out in front of the thumbs and inside their opening.
-FLANK_CAP_GAP = setting('FLANKM', 0.3)
 FLANK_LEAST_SLOPE = 0.08
 FLANK_FADE_FRONT = setting('FLANKF', 30.0)
 FLANK_FADE_INSIDE = setting('FLANKX', 12.0)
 FLANK_FADE_START = setting('FLTR', 0.25)  # share of FLANK_FADE_FRONT in which the fade begins
-edge_cap_limit = thumb_cap_limit(edge_points)
-back_cap_limit = float(edge_cap_limit[np.argmax(edge_points[:, 1])])
-back_shelf_z = shelf(
-    (outer_edge - flank_back_y * thumb_side_normal[1]) / thumb_side_normal[0], flank_back_y
-)
+back_shelf_z = shelf(flank_back_x, flank_back_y)
 
 
 # Upper keys far above the lower ones need a higher start, or the flank would not fall enough to pass the lower ones.
