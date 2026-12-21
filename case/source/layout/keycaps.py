@@ -8,7 +8,8 @@ in mm: its rings, sections of the cap from the bottom of its skirt up, each as i
 it reaches back and forward from the middle; and the corners of its top: half its width, how far its back edge is
 behind the middle and how high, how far its front edge is in front of the middle and how high. The cap is the hull of
 these. A skirt rounds in at its bottom edge, OEM's up to about 0.9 mm high, so an OEM cap has a second ring where its
-straight walls start. The numbers are fitted to every point of the maker's 3D model of the cap and rounded outward:
+straight walls start; a wall that bows out has rings up it, as DSA's. The numbers are fitted to every point of the
+3D model of the cap (the maker's, if it has one) and rounded outward:
 the hull holds all of the real cap, and is at most about 0.1 mm larger where the caps of two keys are nearest.
 
 The cap stands on the switch's slider. A Cherry MX switch (its datasheet) is 11.6 mm tall from the bottom of its
@@ -64,6 +65,28 @@ PROFILES = {
         },
         'well_rows': ('R1', 'R2', 'R3', 'R4', 'R4'),
         'model': {'solids': {'R1': 2, 'R2': 6, 'R3': 34, 'R4': 17}, 'turn': 0},
+    },
+    # Signature Plastics' DSA: the same cap on every row. SP publishes no 3D model, so the model is built from its DSA
+    # Family drawing: 0.725 in (18.415) square at the bottom, 0.5 in (12.7) at the top, 0.291 in (7.39) high at the
+    # top's edge, with a spherical dish. Not on the drawing as numbers, so estimated: the corners' radii (0.61 at the
+    # bottom, 1.9 at the top), the straight skirt 0.72 high and the wall that bows out above it, traced from the drawing;
+    # the dish 1.0 deep; and the stem, level with the bottom of the skirt (both as in hobby models of it)
+    'dsa': {
+        'stem_inset': 0.0,
+        'least_gap': 0.3,
+        'rows': {
+            'R3': {
+                'rings': (
+                    (0, 9.21, 9.21, 9.21),
+                    (0.72, 9.21, 9.21, 9.21),
+                    (2.39, 8.71, 8.71, 8.71),
+                    (5.72, 7.28, 7.28, 7.28),
+                ),
+                'top': (6.35, 6.35, 7.4, 6.35, 7.4),
+            },
+        },
+        'well_rows': ('R3', 'R3', 'R3', 'R3', 'R3'),
+        'model': {'solids': {'R3': 0}, 'turn': 0},
     },
 }
 DEFAULT = 'oem'
