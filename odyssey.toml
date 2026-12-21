@@ -126,10 +126,10 @@ flex_renders = true       # write flexcav_sections.png and flexcav_bottom.png, p
 #   3. python -m odyssey build case
 # If keys get too close or the boards can't be made, these stop: try values nearer to the default. To go back, undo the
 # change here, then: git restore case/generator/data pcb bin/pcb
-curl_c0_c1 = 10.0         # deg  how far the top keys of c0 and c1 curl up towards you
-curl_c2_c3 = 0.0          # deg  the same for c2 and c3
-curl_c4 = 5.0             # deg  the same for c4
-curl_c5 = 10.0            # deg  the same for c5 and c6
+curl_c0_c1 = 12.5         # deg  how far the top keys of c0 and c1 curl up towards you
+curl_c2_c3 = 5.0          # deg  the same for c2 and c3
+curl_c4 = 7.5             # deg  the same for c4
+curl_c5 = 12.5            # deg  the same for c5 and c6
 roll_c4 = 5.0             # deg  sideways tilt of column c4 into the well
 roll_c5 = 10.0            # deg  the same for c5
 c6_counter_roll = 10.0    # deg  how much of c5's tilt is taken back for c6
@@ -157,8 +157,8 @@ thumb_spacing = 0.3       # mm   least gap between the caps of neighbouring thum
                           #      are curved and tilted: 0.3 to 4. Where the parts below hold two caps farther apart, they
                           #      stay farther apart. N stays; T2, T3 and the upper keys move to it (the cluster moves
                           #      away from the key well only where T3 would come too close)
-thumb_curve = 5.0         # deg  how much more each of them slopes down to the inner side than the one before
+thumb_curve = 0.0         # deg  how much more each of them slopes down to the inner side than the one before
 upper_thumb_tilt = 4.0    # deg  how much the two upper thumb keys tilt towards you
 upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front of them: 0 to 4. The least that
-                          #      builds depends on thumb_spacing and thumb_curve: 2.7 at the defaults, the layout says it
+                          #      builds depends on thumb_spacing and thumb_curve: 2.6 at the defaults, the layout says it
 thumb_distance = 0.0      # mm   how much further the thumb keys sit from the key well. 0 is as close as they fit

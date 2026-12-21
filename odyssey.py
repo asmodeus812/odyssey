@@ -145,10 +145,12 @@ TEXT_SWITCHES = {'SKINMAP', 'FLEXRENDER'}  # the generator wants these as text, 
 THUMB_KEY_SIZES = (1, 1.25, 1.5)
 LAYOUT = {
     # name: variable of the layout scripts, default, range
-    'curl_c0_c1': ('CURL_C0C1', 10.0, (5, 20)),
-    'curl_c2_c3': ('CURL_C2C3', 0.0, (0, 10)),
-    'curl_c4': ('CURL_C4', 5.0, (0, 5)),
-    'curl_c5': ('CURL_C5', 10.0, (0, 14)),
+    'curl_c0_c1': ('CURL_C0C1', 12.5, (5, 20)),
+    'curl_c2_c3': ('CURL_C2C3', 5.0, (0, 10)),
+    # more tips c4's number-row key back over c3's: where the step down to c3 then has too little room, the layout moves
+    # c4 away from c3 until it has (as roll_c4); check_steps refuses what it can't
+    'curl_c4': ('CURL_C4', 7.5, (0, 14)),
+    'curl_c5': ('CURL_C5', 12.5, (0, 14)),
     # with too little roll, c3's keycaps can hold the step to c3 back, closer than skin_min over c4's board: check_steps
     # refuses those
     'roll_c4': ('ROLL_C4', 5.0, (0, 8)),
@@ -166,7 +168,7 @@ LAYOUT = {
     # the least gap between the caps of two neighbouring thumb keys, in 3D as they end up (curve, tilt); N stays where
     # the measured layout puts it (thumbs.py ANCHOR_HOLDER_GAP)
     'thumb_spacing': ('THUMB_SPACING', 0.3, (0.3, 4)),
-    'thumb_curve': ('THUMB_CURVE', 5.0, (0, 8)),
+    'thumb_curve': ('THUMB_CURVE', 0.0, (0, 8)),
     'upper_thumb_tilt': ('UPPER_THUMB_TILT', 4.0, (0, 15)),
     'upper_thumb_height': ('UPPER_THUMB_HEIGHT', 3.0, (0, 4)),
     'thumb_distance': ('THUMB_DISTANCE', 0.0, (0, 10)),
