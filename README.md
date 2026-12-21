@@ -172,10 +172,12 @@ Do each step for both halves.
    Gently squeeze the two rows together, with the narrow bridge between them bowed down toward you; forced flat, it can
    crack. Push the back corners up past the hooks and let go: the board springs back over them. Push the switches in
    from the top, through the case and into the sockets. Hold the board from behind as you press.
-5. Optional: fit the display. The glass goes up into the window in the flat shelf next to the inner keys, with the
-   module board in the pocket under it. Wire the module to controller header J2 with four jumpers: GND to pin 2, VCC to
-   pin 3, SDA to pin 7, SCL to pin 6. Pin 1 has the square pad and a printed "1". Go by the labels on the module. No
-   display? Glue the logo plate, `bin/case/display_plate_L.3mf` or `_R.3mf`, into the window from below instead.
+5. Optional: fit the display. The glass goes up into the window in the flat shelf next to the inner keys, under the lip
+   around the window, with the module board in the pocket under it. Hold the glass against the lip and put a drop of
+   glue at each end of the board, where it meets the pocket's wall. Wire the module to controller header J2 with four
+   jumpers: GND to pin 2, VCC to pin 3, SDA to pin 7, SCL to pin 6. Pin 1 has the square pad and a printed "1". Go by
+   the labels on the module. No display? Glue the logo plate, `bin/case/display_plate_L.3mf` or `_R.3mf`, into the
+   window from below instead.
 6. Push the USB-C extender through the slot in the back wall. Fix it with the two #4-40 screws from outside, nuts on the
    inside.
 7. Put the back-wall power switch in its recess on the inside of the back wall, lever through the slot. Solder the
@@ -462,19 +464,19 @@ These are under `[case]` and change only the printed parts. Lengths are in mm.
 
 #### Display
 
-| Setting               | Default | Range         | What it does                                                                       | Usage                              |
-| --------------------- | ------- | ------------- | ---------------------------------------------------------------------------------- | ---------------------------------- |
-| `display_window`      | true    | true or false | A window for the 0.91 in 128x32 OLED display. `false`: no window and no logo plate | Builds without a display           |
-| `display_wall_margin` | 12.6    | 6 to 14       | Distance from the outer face of the inner side wall to the window                  | Where the display sits on the case |
+| Setting               | Default | Range         | What it does                                                                                                                                                     | Usage                              |
+| --------------------- | ------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `display_window`      | true    | true or false | A window for the 0.91 in 128x32 OLED display. Its glass sits under a lip, so no light from inside the case shows around it. `false`: no window and no logo plate | Builds without a display           |
+| `display_wall_margin` | 12.6    | 6 to 14       | Distance from the outer face of the inner side wall to the window                                                                                                | Where the display sits on the case |
 
 #### Shell
 
-| Setting           | Default | Range      | What it does                                                                                                                                  | Usage                                           |
-| ----------------- | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| `top_skin`        | 3.0     | 2 to 3.5   | Thickness of the top of the case                                                                                                              | Weaker or stiffer resins, or saving resin       |
-| `wall_thickness`  | 3.0     | 2 to 3     | Thickness of the outer wall                                                                                                                   | Weaker resins, or saving resin and weight       |
-| `skin_min`        | 1.2     | 0.8 to 1.3 | Least thickness of the top where it thins over the boards. Plus `board_clearance`, at most 1.4 at the default layout; the build says the most | Brittle resins that crack where the top is thin |
-| `board_clearance` | 0.2     | 0 to 1     | Gap between the boards and the inside of the top                                                                                              | Boards that don't fit under the top             |
+| Setting           | Default | Range      | What it does                                                                                                                                                                           | Usage                                           |
+| ----------------- | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `top_skin`        | 3.0     | 2 to 3.5   | Thickness of the top of the case                                                                                                                                                       | Weaker or stiffer resins, or saving resin       |
+| `wall_thickness`  | 3.0     | 2 to 3     | Thickness of the outer wall                                                                                                                                                            | Weaker resins, or saving resin and weight       |
+| `skin_min`        | 1.2     | 0.8 to 1.3 | Least thickness of the top where it thins over the boards, and of the lip over the display's glass. Plus `board_clearance`, at most 1.4 at the default layout; the build says the most | Brittle resins that crack where the top is thin |
+| `board_clearance` | 0.2     | 0 to 1     | Gap between the boards and the inside of the top                                                                                                                                       | Boards that don't fit under the top             |
 
 #### Output
 
