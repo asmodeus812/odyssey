@@ -293,6 +293,8 @@ class KeyTree:
         }
         if bends_both_ways(bend):
             info['curve'] = neck_curve(bend, a_frame)[0]
+        front = a if np.array_equal(a_frame, np.eye(4)) else b  # neck_bend measures from the front key
+        info['strip'] = strip_record(bend, front, (0.0, ISLAND_NORTH), (0.0, 1.0))
         self.joints.append(Joint('neck', a, b, info))
 
     def add_column(self, column, start_row):
@@ -335,6 +337,7 @@ class KeyTree:
             'kappa': bend.surface_kappa(),
             'bend_kappa': bend.kappa,
             'twist': math.degrees(bend.twist),
+            'strip': strip_record(bend, a, (island_edge(sign) - sign * RELIEF_DEPTH, y_a), (sign, 0.0)),
         }
         self.joints.append(Joint('bridge', a, b, info))
 
@@ -387,6 +390,20 @@ def neck_bend(frame_a, frame_b):
             NECK_BENDS.clear()
         NECK_BENDS[key] = strip_bend(back, (0.0, ISLAND_NORTH), (0.0, ISLAND_SOUTH), (0.0, 1.0), NECK_WIDTH)
     return NECK_BENDS[key], (np.eye(4) if a_in_front else back)
+
+
+def strip_record(bend, key, start, along):
+    """How a strip bends, for the 3D model of the bent board (case/scripts/place_pcb.py): it leaves `key`'s island at
+    `start`, heading `along` (x, y in that key's axes), and bends as `bend` (a StripBend) says."""
+    return {
+        'key': key,
+        'start': [float(v) for v in start],
+        'along': [float(v) for v in along],
+        'length': float(bend.length),
+        'bend_start': [float(v) for v in bend.start],
+        'twist': float(bend.twist),
+        'width': float(bend.width),
+    }
 
 
 def neck_curve(bend, frame):

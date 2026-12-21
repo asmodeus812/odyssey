@@ -6,6 +6,10 @@ Writes OUTPREFIX_{well,thumbs,ctrl}.glb and lists where a board touches the case
 FOLD.pkl says where each piece of board goes. The case generator writes it if FLEXDUMP is set. The
 flat models are in the folder GLBDIR (default bin/pcb), made by pcb/render3d/render.sh. This also
 reads bin/case/mocks/controller_L.stl.
+
+Each piece moves with its key. A strip between two keys that the board's layout says how it bends
+(its joints' `strip`: pcb/well/geom.py strip_record) bends along that curve, as the board's checks
+measure it, from one key's piece to the other's.
 """
 
 import json
@@ -23,7 +27,9 @@ from trimesh.visual.material import PBRMaterial
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 sys.path.insert(0, os.path.join(REPO, 'tools', 'render'))
+sys.path.insert(0, os.path.join(REPO, 'pcb', 'lib'))
 from ctrl_pose import ctrl_pose  # noqa: E402
+from flex_layout import elastica_run  # noqa: E402
 
 GLB_DIR = os.environ.get('GLBDIR', os.path.join(REPO, 'bin', 'pcb'))
 BOARD_MID_Z = 0.255  # height of the middle of the board in its model
@@ -86,6 +92,96 @@ def to_key(pose, points):
     return (np.asarray(points, float) - [x, y]) @ np.array([[c, -s], [s, c]])
 
 
+def from_key(pose, points):
+    """Points in the axes of a key, on the flat board."""
+    angle, x, y = pose
+    c, s = np.cos(angle), np.sin(angle)
+    return np.asarray(points, float) @ np.array([[c, s], [-s, c]]) + [x, y]
+
+
+@dataclass
+class Strip:
+    """A strip of board that bends between two keys (a joint's `strip` in the layout): it leaves `key`'s island at
+    `start` and runs `along` (in that key's axes) for `length` to `other`'s, bending and twisting as the layout
+    measured it (pcb/well/geom.py strip_record)."""
+
+    key: str
+    other: str
+    start: np.ndarray
+    along: np.ndarray
+    length: float
+    width: float
+    bend_start: np.ndarray
+    twist: float
+
+    @property
+    def side(self):
+        return np.array([-self.along[1], self.along[0]])
+
+    def flat(self, pose):
+        """Its outline on the flat board."""
+        half = self.width / 2
+        corners = [(0, -half), (self.length, -half), (self.length, half), (0, half)]
+        local = [self.start + u * self.along + w * self.side for u, w in corners]
+        return shapely.Polygon(from_key(pose, local))
+
+    def bend(self, u, w, z):
+        """Points of it, u along it, w across and z up from the middle of the board, where they are once it bends, in
+        its key's axes: along its curve (flex_layout's elastica), twisted about it evenly along its length."""
+        curve, _, _ = elastica_run(u, np.repeat(self.bend_start[None, :], len(u), axis=0))
+        along3, side3, up = np.r_[self.along, 0.0], np.r_[self.side, 0.0], np.array([0.0, 0.0, 1.0])
+        heading, twist = curve[:, 2:3], (self.twist * u / self.length)[:, None]
+        normal = -np.sin(heading) * along3 + np.cos(heading) * up
+        side = np.cos(twist) * side3 + np.sin(twist) * normal
+        normal = np.cos(twist) * normal - np.sin(twist) * side3
+        middle = np.r_[self.start, 0.0] + curve[:, :1] * along3 + curve[:, 1:2] * up
+        return middle + w[:, None] * side + z[:, None] * normal
+
+    def place(self, local, keys):
+        """Points of it in its key's axes as they lie flat (x, y, z from the middle of the board), in the case (keys:
+        FXK). The layout measures the strip as if it ran straight ahead, and the case holds some pieces a little lower
+        (stage 02), so its far end misses the other key's piece by a few tenths of a mm: that is spread along it, so
+        that it meets both pieces."""
+        flat = local[:, :2] - self.start
+        u, w, z = flat @ self.along, flat @ self.side, local[:, 2]
+        key, other = keys[self.key], keys[self.other]
+        bent = to_world(key, self.bend(u, w, z))
+        far = self.start + self.length * self.along + w[:, None] * self.side
+        far_flat = from_key(key['pose'], far)
+        meets = to_world(other, np.c_[to_key(other['pose'], far_flat), z])
+        misses = meets - to_world(key, self.bend(np.full(len(u), self.length), w, z))
+        share = np.clip(u / self.length, 0.0, 1.0)
+        share = share * share * (3 - 2 * share)  # 0 at its start, 1 at its end, level at both
+        return bent + share[:, None] * misses, np.linalg.norm(misses, axis=1).max(initial=0.0)
+
+
+def to_world(key, local):
+    """Points in a key's axes (z from the middle of the board), in the case. key: its FXK entry."""
+    return (np.c_[local, np.ones(len(local))] @ key['T'].T)[:, :3]
+
+
+def read_strips(layout_path):
+    """The strips that bend, as the layout measured them."""
+    with open(layout_path) as f:
+        joints = json.load(f)['joints']
+    strips = []
+    for joint in (j for j in joints if 'strip' in j):
+        record = joint['strip']
+        strips.append(
+            Strip(
+                record['key'],
+                joint['B'] if record['key'] == joint['A'] else joint['A'],
+                np.array(record['start']),
+                np.array(record['along']),
+                record['length'],
+                record['width'],
+                np.array(record['bend_start']),
+                record['twist'],
+            )
+        )
+    return strips
+
+
 def nearest_piece(points, pieces):
     """For each point on the flat board, the nearest piece and its distance."""
     points = shapely.points(points[:, 0], points[:, 1])
@@ -114,15 +210,20 @@ def on_many_pieces(triangles, pieces):
     return (owner != owner[:, :1]).any(1) | (np.bincount(touching, minlength=len(triangles)) > 1)
 
 
-def split_at_bends(triangles, to_flat, pieces):
-    """Halve the triangles that lie on more than one piece of board, until they are small. The board bends between
-    its pieces, and a long track has triangles that go over several of them.
+def split_at_bends(triangles, to_flat, pieces, strips):
+    """Halve the triangles that lie on more than one piece of board, or on a strip that bends, until they are small.
+    The board bends between its pieces and along its strips, and a long track has triangles that go over several of
+    them.
     """
+    strip_tree = shapely.STRtree(strips)
     done = []
     while len(triangles):
         sides = np.linalg.norm(np.roll(triangles, -1, axis=1) - triangles, axis=2)
         split = sides.max(1) > SMALL
-        split[split] = on_many_pieces(to_flat(triangles[split].reshape(-1, 3)).reshape(-1, 3, 2), pieces)
+        flat = to_flat(triangles[split].reshape(-1, 3)).reshape(-1, 3, 2)
+        on_strip = np.zeros(len(flat), bool)
+        on_strip[strip_tree.query(shapely.polygons(flat), predicate='intersects')[0]] = True
+        split[split] = on_many_pieces(flat, pieces) | on_strip
         done.append(triangles[~split])
         # corners a, b, c with the longest side from a to b, which is halved
         order = (sides[split].argmax(1)[:, None] + np.arange(3)) % 3
@@ -138,29 +239,43 @@ def fold_board(board, glb, layout_path, fold):
     offset_x, offset_y = page_offset(layout_path)
     ids = [key for key in fold['FLATP'] if keys[key]['board'] == board]
     pieces = [fold['FLATP'][key] for key in ids]
+    strips = read_strips(layout_path)
+    strip_outlines = [strip.flat(keys[strip.key]['pose']) for strip in strips]
 
     def to_flat(points):
         return np.c_[points[:, 0] - offset_x, offset_y + points[:, 1]]
 
+    def to_local(key, points):
+        return np.c_[to_key(keys[key]['pose'], to_flat(points)), points[:, 2] - BOARD_MID_Z]
+
     parts = {}
+    most_missed = 0.0
     for colour, flat in triangles_by_colour(glb).items():
-        flat = split_at_bends(flat, to_flat, pieces)
-        owner, distance = nearest_piece(to_flat(flat.mean(1)), pieces)
+        flat = split_at_bends(flat, to_flat, pieces, strip_outlines)
+        middles = to_flat(flat.mean(1))
+        owner, distance = nearest_piece(middles, pieces)
+        on_strip = np.full(len(flat), -1)
+        found, strip = shapely.STRtree(strip_outlines).query(shapely.points(middles), predicate='within')
+        on_strip[found] = strip
         folded, owners = np.zeros_like(flat), np.empty(len(flat), object)
         for i in np.unique(owner):
-            key = keys[ids[i]]
-            own = owner == i
-            points = flat[own].reshape(-1, 3)
-            local = to_key(key['pose'], to_flat(points))
-            local = np.c_[local, points[:, 2] - BOARD_MID_Z, np.ones(len(points))]
-            folded[own] = (local @ key['T'].T)[:, :3].reshape(-1, 3, 3)
+            own = (owner == i) & (on_strip < 0)
+            folded[own] = to_world(keys[ids[i]], to_local(ids[i], flat[own].reshape(-1, 3))).reshape(-1, 3, 3)
             owners[own] = ids[i]
+        for i in np.unique(on_strip[on_strip >= 0]):
+            own, key = on_strip == i, strips[i].key
+            placed, missed = strips[i].place(to_local(key, flat[own].reshape(-1, 3)), keys)
+            folded[own] = placed.reshape(-1, 3, 3)
+            owners[own] = key
+            most_missed = max(most_missed, missed)
         parts[colour] = Part(folded, owners)
         z = flat[:, :, 2]
         print(
             '  %s colour %s: %d faces, kicad z %.2f..%.2f, max distance to its piece %.2f mm'
             % (board, colour, len(flat), z.min(), z.max(), distance.max())
         )
+    if strips:
+        print('  %s: %d strips bend; their far ends met the next piece within %.2f mm' % (board, len(strips), most_missed))
     return parts
 
 
