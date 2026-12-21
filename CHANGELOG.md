@@ -6,6 +6,9 @@
 
 - With `thumb_key_size = 1` the three lower thumb keys' switches, sockets and LEDs sit as on every other key, LED to the
   back. 1.25 and 1.5 keep theirs along the long keycap, as before.
+- `U2` and `U3` sit as close behind the lower thumb keys as the case between their keycap openings and the thumb board
+  allow. With `thumb_key_size = 1` they are 2.2 mm closer than before, with about the same gap between the keycaps as at
+  1.25 and 1.5, which stay as they were.
 
 ### Fixed
 

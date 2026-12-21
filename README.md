@@ -144,7 +144,8 @@ column.
 
 #### Thumb keys
 
-The lower row is `T3`, `T2` and `N`, from the key well inwards; `U2` and `U3` sit behind `T2` and `N`.
+The lower row is `T3`, `T2` and `N`, from the key well inwards; `U2` and `U3` sit behind `T2` and `N`, as close as the
+case between their keycap openings and the thumb board below them allow, at every `thumb_key_size`.
 
 | Setting              | Default | Range    | What it does                                                                                                             | Usage                                                                 |
 | -------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------- |
