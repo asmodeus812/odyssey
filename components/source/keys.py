@@ -5,13 +5,11 @@
   keycap_r0.stl ... r4    the key well's keycaps, by row: r0 is the number row, r4 the bottom row
   keycap_thumb_1u.stl, keycap_thumb_1.25u.stl, keycap_thumb_1.5u.stl
                           the thumb keys' keycaps, by size
-  keycap_thumb_upper.stl  the upper thumb keys' keycap
 
 The keycaps are of the profile of the layout (well_keycap_profile): the real outside of each row's cap
 (case/source/layout/keycaps.py), with the profile's dish cut back in. A thumb key has the bottom row's
 cap, as in the case (case_keys.py): the longer caps of a set are that row's. It lies along the key,
-turned a quarter, its low back toward the key well. The upper thumb keys have the number row's cap,
-turned the same way: the case leaves room for the bottom row's, so this is only how they look.
+turned a quarter, its low back toward the key well.
 
 In mm. Not for printing.
 """
@@ -30,7 +28,6 @@ sys.path.insert(0, GENERATOR)
 from case_keys import THUMB_ROW, keycaps  # noqa: E402
 
 THUMB_SIZES = ('1u', '1.25u', '1.5u')
-UPPER_THUMB_ROW = 0  # the number row's cap
 QUARTER_TURN = np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]])  # of points: x to the back, y to the left
 INSIDE = (0.87, 0.87, 0.8)  # the hollow inside a keycap, as a share of its outside
 
@@ -141,7 +138,6 @@ def main():
         profile = json.load(f)['WELL_KEYCAP_PROFILE']
     caps = {'r%d' % row: make_keycap(profile, row) for row in range(5)}
     caps |= {'thumb_' + u: make_keycap(profile, THUMB_ROW, float(u[:-1])) for u in THUMB_SIZES}
-    caps['thumb_upper'] = make_keycap(profile, UPPER_THUMB_ROW, 1.0)
     for name, cap in caps.items():
         to_trimesh(cap).export(os.path.join(out, 'keycap_%s.stl' % name))
     print('wrote', out)
