@@ -455,9 +455,10 @@ def check_steps(v):
     """Refuse a [layout], key_clearance and cover over the boards where the face of a step between two columns can't be
     placed: the low column's keycaps keep it from going out far enough to keep skin_min and board_clearance over the
     high column's boards, or case_steps.MIN_WALL around its switches, or no face that far out turns little enough. The
-    step is placed as stage 03 places it (case/generator/case_steps.py), on the same boards: their islands as made (cut
-    back beside the steps for the default settings, geom.island_cuts), so a cover thicker than the defaults' may not
-    fit. Where a thinner cover lets every step be placed, the message says the most it may be.
+    step is placed as stage 03 places it (case/generator/case_steps.py), on the boards made for this layout: their
+    islands cut back beside the steps for the default settings (geom.planned_boards; the boards in pcb/ once build pcb
+    has made them for it), so a cover thicker than the defaults' may not fit. Where a thinner cover lets every step be
+    placed, the message says the most it may be.
     """
     sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
     import geom
@@ -474,7 +475,7 @@ def check_steps(v):
         """
         left, right = ([key for key in keys if key['id'][:2] == 'c%d' % n] for n in (c, c + 1))
         rule = steps.rule({**v, 'SKIN_CLR': board_cover - v['SKIN_MIN']})
-        step = steps.layout_rooms(rule, left, right, profile, geom.made_boards, cut=False)
+        step = steps.layout_rooms(rule, left, right, profile, geom.planned_boards, cut=False)
         return (None, None) if step is None else (step[3]['refused'], step[1])
 
     def most(c):

@@ -926,11 +926,31 @@ def island_cuts(plates=None):
 
 def made_boards(key):
     """key_boards, with the islands as the boards were made (layout_<side>.json: cut back by island_cuts)."""
+    found = {}
+    for side in ('L', 'R'):
+        with open(os.path.join(HERE, f'layout_{side}.json')) as f:
+            found[side] = {kid: v['rectangles'] for kid, v in json.load(f)['keys'].items() if v.get('rectangles')}
+    return boards_cut(key, found)
+
+
+PLANNED_CUTS = {}  # planned_boards' cut islands, by side
+
+
+def planned_boards(key):
+    """key_boards, with the islands as the boards are made for the applied layout (island_cuts): made_boards once
+    the boards are made again for it."""
+    if not PLANNED_CUTS:
+        cuts = island_cuts()[0]
+        PLANNED_CUTS.update({side: cut_rectangles(cuts, side) for side in ('L', 'R')})
+    return boards_cut(key, PLANNED_CUTS)
+
+
+def boards_cut(key, cut):
+    """key_boards, with a key's islands cut back where cut has them: {side: {key: rectangles in its board's axes}}."""
     (left, right), z_mid, half, copper = key_boards(key)
     made = []
     for side, rectangles in (('L', left), ('R', right)):
-        with open(os.path.join(HERE, f'layout_{side}.json')) as f:
-            found = json.load(f)['keys'].get(key['id'], {}).get('rectangles')
+        found = cut[side].get(key['id'])
         if found is not None and side == 'R':  # under the left half's key
             found = [(-x1, y0, -x0, y1) for x0, y0, x1, y1 in found]
         made.append(rectangles if found is None else [tuple(r) for r in found])
