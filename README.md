@@ -154,9 +154,9 @@ the `.uf2` file onto it. The half restarts when the copy is done.
 
 The left half connects to the computer. The right half connects only to the left half.
 
-Once the case is closed, use keys instead of the reset button. Hold the top inner key of the right half (the Mod key)
-and press the inner key of the second row, on the half you want to flash. Both halves must be on and connected to each
-other. Both keys are in the inner column: without it, first [give them other places](#keys-of-the-inner-column).
+Once the case is closed, use keys instead of the reset button. Hold the Mod key (the lower inner thumb key of the right
+half) and press the inner key of the second row, on the half you want to flash. Both halves must be on and connected to
+each other. That key is in the inner column: without it, first [give it another place](#keys-of-the-inner-column).
 
 To change the keymap or the display, see [Change the keymap](#change-the-keymap) and
 [Display options](#display-options).
@@ -295,10 +295,10 @@ outer column.
 
 ### Keys of the inner column
 
-The inner column is left out by default (`inner_column`), but the keymap still has keys there: the Mod key, the number
-pad key and the two bootloader keys. Without the column you can't reach the Mod layer, which has Bluetooth, the lighting
-and the bootloader, or the number pad. Before you flash, move those keys to places you have, for example Mod to a thumb
-key: see [Change the keymap](#change-the-keymap).
+The inner column is left out by default (`inner_column`), but the keymap still has keys there. The Mod and number pad
+keys are also on the lower inner thumb keys, so you reach them without the column. The two bootloader keys of the Mod
+layer are only in the column: without it, move them to places you have before you close the case, see
+[Change the keymap](#change-the-keymap).
 
 ### Layers
 
@@ -330,15 +330,15 @@ Thumb keys (the upper row is the one furthest from you, outer means nearest the 
 | upper row, inner  | Alt       | GUI (Windows / Cmd key) |
 | lower row, outer  | Backspace | Space                   |
 | lower row, middle | Delete    | Enter                   |
-| lower row, inner  | Home      | Page Up                 |
+| lower row, inner  | Kp layer  | Mod layer               |
 
 A layer gives the keys another set of functions:
 
-| Layer | How to reach it                                               | Contents                        |
-| ----- | ------------------------------------------------------------- | ------------------------------- |
-| Kp    | tap the top inner key of the left half; tap it again to leave | number pad on the right half    |
-| Fn    | hold the bottom outer key of either half                      | F1 to F12 on the number row     |
-| Mod   | hold the top inner key of the right half                      | Bluetooth, lighting, bootloader |
+| Layer | How to reach it                                                                            | Contents                        |
+| ----- | ------------------------------------------------------------------------------------------ | ------------------------------- |
+| Kp    | tap the top inner key or the lower inner thumb key of the left half; tap it again to leave | number pad on the right half    |
+| Fn    | hold the bottom outer key of either half                                                   | F1 to F12 on the number row     |
+| Mod   | hold the top inner key or the lower inner thumb key of the right half                      | Bluetooth, lighting, bootloader |
 
 Kp layer, right half (Space types 0; the other keys stay as on the base layer):
 
@@ -509,10 +509,11 @@ These are under `[case]` and change only the printed parts. Lengths are in mm.
 
 Under `[output]`.
 
-| Setting  | Default      | Range                       | What it does                                                | Usage                                         |
-| -------- | ------------ | --------------------------- | ----------------------------------------------------------- | --------------------------------------------- |
-| `halves` | `["L", "R"]` | `["L"]`, `["R"]` or both    | Which halves to write                                       | Printing or testing one half at a time        |
-| `format` | `"3mf"`      | `"stl"`, `"obj"` or `"ply"` | Also writes the parts in this format; 3MF is always written | Slicers or print services that don't take 3MF |
+| Setting       | Default                      | Range                                    | What it does                                                | Usage                                               |
+| ------------- | ---------------------------- | ---------------------------------------- | ----------------------------------------------------------- | --------------------------------------------------- |
+| `halves`      | `["L", "R"]`                 | `["L"]`, `["R"]` or both                 | Which halves to write                                       | Printing or testing one half at a time              |
+| `format`      | `"3mf"`                      | `"stl"`, `"obj"` or `"ply"`              | Also writes the parts in this format; 3MF is always written | Slicers or print services that don't take 3MF       |
+| `controllers` | `["nice_nano", "puchi_ble"]` | `["nice_nano"]`, `["puchi_ble"]` or both | Which controllers `build firmware` makes the files for      | A faster firmware build for the controller you have |
 
 #### Build
 
@@ -589,7 +590,7 @@ sizes in [Order the boards](#order-the-boards) are for the default layout. To go
 | `case`     | computes the case's shape, checks it and writes the files to print | `case/generator/`, `case/checks/`     |
 | `pcb`      | makes the circuit boards in KiCad, with their copper tracks        | `pcb/well/`, `thumbs/`, `controller/` |
 | `assembly` | writes the parts lists for JLCPCB; `pcb` does it too               | `pcb/assembly.py`, `pcb/lib/parts.py` |
-| `firmware` | compiles the ZMK firmware in a container                           | `firmware/`                           |
+| `firmware` | compiles the ZMK firmware in a container, for each controller      | `firmware/`                           |
 | `renders`  | makes the pictures at the top of this page, in Blender             | `tools/render/`                       |
 
 You can also run one step, for example `.venv/bin/python -m odyssey build pcb`. The command is in `odyssey.py`. Logs and
