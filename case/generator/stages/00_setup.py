@@ -48,6 +48,8 @@ Provides: setting(name, default)       a setting as a number
           cap_corners, cap_planes, cap_side_view, cap_surface
                                        the space of a key's cap: its corners, its sides as planes, seen from
                                        its side, points on it
+          SKIRT_CLEAR, SKIRT_DEPTH, skirt_corners
+                                       a pressed cap's skirt, as the case keeps clear of it: its corners
           KEY_LIFT                     how much the keys are lifted so that the parts under them clear
                                        the bottom cover (case/source/holders)
           COVER_T                      the bottom cover's thickness, that the keys were placed for
@@ -142,12 +144,25 @@ def cap_corners(key, margin=0.0, low=1.0):
     return case_keys.cap_corners(key, WELL_PROFILE, CAP_TOP, margin, low)
 
 
-def cap_planes(key, margin=0.0):
+# A pressed cap's skirt, as the case keeps clear of it: the bottom of the cap's space, from SKIRT_CLEAR above the plate,
+# SKIRT_DEPTH deep. The fit check tests that the case and the palm stay out of it (stage 19); the free floor stays below
+# the cap's space from SKIRT_CLEAR on, and has a line of its mesh along the skirt's outline (stage 09).
+SKIRT_CLEAR, SKIRT_DEPTH = 0.5, 0.5
+
+
+def skirt_corners(key):
+    """The corners of the space of a pressed cap's skirt, in the key's axes."""
+    corners = cap_corners(key, low=SKIRT_CLEAR)
+    bottom = corners[corners[:, 2] < SKIRT_CLEAR + 1e-9]
+    return np.r_[bottom, bottom + [0.0, 0.0, SKIRT_DEPTH]]
+
+
+def cap_planes(key, margin=0.0, low=1.0):
     """The sides of the space of a key's cap, as planes in its own axes: normals n and offsets d, inside where
     n . p + d <= 0. Each side once. margin (a number, or one for each point the planes are used for) moves each side
-    out by that much times its share that faces sideways, as the margin of cap_corners does.
+    out by that much times its share that faces sideways, as the margin of cap_corners does; low: as cap_corners.
     """
-    equations = np.unique(ConvexHull(cap_corners(key)).equations.round(9), axis=0)
+    equations = np.unique(ConvexHull(cap_corners(key, low=low)).equations.round(9), axis=0)
     normals = equations[:, :3]
     sideways = np.hypot(normals[:, 0], normals[:, 1])
     return normals, [offset - np.asarray(margin) * share for offset, share in zip(equations[:, 3], sideways)]

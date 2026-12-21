@@ -210,8 +210,8 @@ def two_nearest(distances):
 
 
 # ---------------------------------------------------------------- keycap space
-def cap_box_crossing(key, xy, margin):
-    """Where a vertical line through each point crosses the space of a key's cap.
+def cap_box_crossing(key, xy, margin, low=1.0):
+    """Where a vertical line through each point crosses the space of a key's cap (cap_planes: margin, low).
 
     Returns the z where it enters, the z where it leaves (lower if it misses), and the entry z through its
     sides across the key, along it, and its bottom: the sides whose normals point most along the key's x, y and z.
@@ -220,7 +220,7 @@ def cap_box_crossing(key, xy, margin):
     start = (np.c_[xy, np.zeros(len(xy))] - key['M'][:3, 3]) @ axes
     enters, leaves = np.full(len(xy), -np.inf), np.full(len(xy), np.inf)
     side_entries = [np.full(len(xy), -np.inf) for _ in range(3)]
-    for normal, offset in zip(*cap_planes(key, margin)):
+    for normal, offset in zip(*cap_planes(key, margin, low)):
         climb, level = normal @ axes[2], start @ normal + offset  # inside where level + z * climb <= 0
         if abs(climb) < 1e-9:
             enters[level > 0] = np.inf
@@ -234,11 +234,11 @@ def cap_box_crossing(key, xy, margin):
     return enters, leaves, side_entries
 
 
-def cap_bottom(xy, margin):
+def cap_bottom(xy, margin, low=1.0):
     """The lowest z at which a cap is above each point (inf: none)."""
     bottom = np.full(len(xy), np.inf)
     for key in KEYS:
-        enters, leaves, _ = cap_box_crossing(key, xy, margin)
+        enters, leaves, _ = cap_box_crossing(key, xy, margin, low)
         hit = enters <= leaves
         bottom[hit] = np.minimum(bottom[hit], enters[hit])
     return bottom
@@ -802,6 +802,42 @@ shared_xy = shell_ring[is_shared]
 free_xy = refine_b_corner(free_xy)
 free_xy = free_xy[~in_region(step_zone, free_xy)]
 
+
+# ---- a pressed cap's skirt (skirt_corners, as the fit check of stage 19 tests it): the free floor stays below the cap's
+# space from SKIRT_CLEAR on, and the skirt's outline is a line of the mesh, as the opening's wall is in a step's zone,
+# so that no triangle reaches across it from a point outside, that the limit does not hold, to one inside. It stops
+# short of the plates, the steps, the rails and the floor's edge, as a rail does.
+def skirt_lines():
+    """The outline of all skirts, seen from above, where it runs over the free floor: as closed or open lines of points
+    at most MESH_STEP apart."""
+    outline = unary_union([MultiPoint(key_to_world(key, skirt_corners(key))[:, :2]).convex_hull for key in KEYS])
+    others = [LineString(points) for _, points in rails] + [
+        LineString(shell_ring[run]) for run in runs_of(is_shared) if len(run) > 1
+    ]
+    keep_off = unary_union([all_plates, step_zone.buffer(0.12), *rail_strips, *others]).buffer(0.5 * MESH_STEP)
+    lines = outline.boundary.intersection(floor_domain.buffer(-0.5 * MESH_STEP)).difference(keep_off)
+    pieces, used = [], np.zeros((0, 2))
+    for line in shapely.get_parts(shapely.line_merge(lines)):
+        if line.length > MESH_STEP:
+            points = np.asarray(shapely.segmentize(line, MESH_STEP).coords)
+            kind = 'ring' if line.is_closed else 'chain'
+            points = points[:-1] if line.is_closed else points
+            points = points[np.linalg.norm(points - np.roll(points, 1, 0), axis=1) > MERGE_DISTANCE]  # as sampled_ring
+            if kind == 'chain' and len(used):
+                # where outlines meet, two pieces share an end: it is the first one's
+                points = points[cKDTree(used).query(points)[0] > MERGE_DISTANCE]
+            pieces.append((kind, points))
+            used = np.r_[used, points]
+    return [(kind, points) for kind, points in pieces if len(points) > 1]
+
+
+skirt_pieces = skirt_lines()
+if skirt_pieces:
+    near_skirt = shapely.distance(
+        unary_union([LineString(points) for _, points in skirt_pieces]), xy_points(free_xy)
+    )
+    free_xy = free_xy[near_skirt > 0.5 * MESH_STEP]
+
 # the holes for the switches and their holders keep out of the steps too
 lost_strips = [
     cleaned(unary_union([lost, whole.intersection(step_zone)]))
@@ -906,6 +942,8 @@ wall_edge_start = sum(len(group) for group in mesh_input)
 for points, _ in wall_edges:
     add_to_mesh(points, 'chain')
 wall_edge_z = np.concatenate([np.zeros(0)] + [z for _, z in wall_edges])
+for kind, points in skirt_pieces:
+    add_to_mesh(points, kind)
 loose_count = len(mesh_input[0])
 mesh_input = np.vstack(mesh_input)
 plate_of_input = np.concatenate(plate_of_input)
@@ -981,7 +1019,11 @@ def cotangent_laplacian():
 
 laplacian = cotangent_laplacian()
 cap_z = np.full(vertex_count, np.inf)  # the floor stays below this
-cap_z[free] = soft_cap_bottom(floor_xy[free])
+# the space of the caps, with rounded edges; and a pressed cap's skirt, from its outline on (points on it count as
+# under it)
+cap_z[free] = np.minimum(
+    soft_cap_bottom(floor_xy[free]), cap_bottom(floor_xy[free], 1e-6, SKIRT_CLEAR) - CAP_MARGIN
+)
 free_index = np.nonzero(free)[0]
 
 

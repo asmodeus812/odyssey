@@ -132,9 +132,6 @@ def material_above(solid, positions, diameter, z, cylinder):
     return float(least)
 
 
-def skirt_space(key, cap, height):
-    """The space of a pressed keycap's skirt: the bottom of its cap (corners in the key's axes), this high."""
-    low = cap[:, 2].min()
-    bottom = cap[cap[:, 2] < low + 1e-9]
-    block = m3.Manifold.hull_points(np.r_[bottom, bottom + [0.0, 0.0, height]])
-    return block.transform(key['M'][:3, :4])
+def skirt_space(key, corners):
+    """The space of a pressed keycap's skirt: the hull of its corners (in the key's axes), in the world."""
+    return m3.Manifold.hull_points(corners).transform(key['M'][:3, :4])

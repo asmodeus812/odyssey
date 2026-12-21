@@ -103,7 +103,7 @@ for fit_name, fit_part in (
     fit_check.pair(
         'power switch', fit_name, 0.5, fit_check.gap_of(fit_switch, fit_part, 0.5), 'switch_offset, usb_port_offset'
     )
-fit_skirts = fit_check.union([fit_check.skirt_space(key, cap_corners(key, low=0.5), 0.5) for key in KEYS])
+fit_skirts = fit_check.union([fit_check.skirt_space(key, skirt_corners(key)) for key in KEYS])
 for fit_name in ('case', 'palm'):
     fit_check.overlap(
         'pressed keycap skirts',
