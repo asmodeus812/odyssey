@@ -16,9 +16,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from envelopes import (  # noqa: E402
     WELL_COLUMN_GAP,
+    WELL_COLUMN_GAP_SET,
     WELL_LEAST_GAP,
     WELL_PROFILE,
     WELL_ROW_GAP,
+    WELL_ROW_GAP_SET,
     far_enough,
     well_cap_gap,
     well_key,
@@ -59,9 +61,13 @@ def check_conflicts(frames):
             pairs.append((a, b))
     if pairs:
         options = [option for pair in pairs for key in pair for option in OPTIONS[int(key[1])]]
+        # at the measured spacing (a gap of 0) the profile's caps may not fit it: the gap moves them apart
+        apart = {abs(int(a[1]) - int(b[1])) for a, b in pairs}  # columns between the keys of a pair
+        settings = (('well_row_gap', 0, WELL_ROW_GAP_SET), ('well_column_gap', 1, WELL_COLUMN_GAP_SET))
+        gaps = [name for name, columns, value in settings if columns in apart and not value]
         sys.exit(
             'layout: %s would touch (%s keycaps, at least %g mm apart, %g in a column, %g between columns): bring %s'
-            ' closer to the default'
+            ' closer to the default%s'
             % (
                 ', '.join('%s and %s' % pair for pair in pairs),
                 WELL_PROFILE,
@@ -69,6 +75,7 @@ def check_conflicts(frames):
                 WELL_ROW_GAP,
                 WELL_COLUMN_GAP,
                 ' or '.join(dict.fromkeys(options)),
+                ''.join(', or set %s above 0: the keys then move apart to it' % name for name in gaps),
             )
         )
 

@@ -31,8 +31,10 @@ CAP_TOP_INSET = 2.0
 MIN_CAP_GAP, MIN_SOCKET_GAP = 0.5, 0.3  # least gaps between two keys: the blocks of their caps; the parts below
 WELL_PROFILE = os.environ.get('WELL_KEYCAP_PROFILE') or keycaps.DEFAULT
 WELL_LEAST_GAP = keycaps.PROFILES[WELL_PROFILE]['least_gap']
-WELL_ROW_GAP = float(os.environ.get('WELL_ROW_GAP') or 0.0) or WELL_LEAST_GAP
-WELL_COLUMN_GAP = float(os.environ.get('WELL_COLUMN_GAP') or 0.0) or WELL_LEAST_GAP
+WELL_ROW_GAP_SET = float(os.environ.get('WELL_ROW_GAP') or 0.0)  # the settings: 0 keeps the measured spacing,
+WELL_COLUMN_GAP_SET = float(os.environ.get('WELL_COLUMN_GAP') or 0.0)  # where caps stay the least gap apart
+WELL_ROW_GAP = WELL_ROW_GAP_SET or WELL_LEAST_GAP
+WELL_COLUMN_GAP = WELL_COLUMN_GAP_SET or WELL_LEAST_GAP
 CAP_REACH = 1.0  # mm: two caps further apart than the least gap asked and this count as this far (measuring is slow)
 
 

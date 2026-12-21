@@ -25,6 +25,7 @@ import functools
 import json
 import math
 import os
+import re
 import sys
 
 import numpy as np
@@ -498,6 +499,7 @@ def settle(close, frames, moves, gap):
 def close_well(frames, gaps):
     """The rows move first (well_row_gap), then the columns (well_column_gap), each once a round, as the rows decide
     which keys of two columns are nearest; and again, until the columns no longer move (none more than CLOSE_DONE mm).
+    Rows that fell short, held by the next column's, move again before the columns do, as those may have moved since.
     Stops if they still move after CLOSE_PASSES rounds. gaps: the two settings. Returns the moves (add_move).
     """
     moves, rounds, moved = Moves(), 0, True
@@ -509,7 +511,11 @@ def close_well(frames, gaps):
             )
         rounds += 1
         if gaps['well_row_gap'] > NEGLIGIBLE:
-            close_rows(frames, moves, gaps['well_row_gap'])
+            passes, most = 0, np.inf
+            while most > CLOSE_DONE and passes < CLOSE_PASSES:
+                passes, most = passes + 1, close_rows(frames, moves, gaps['well_row_gap'])
+                if not any(gap == 'well_row_gap' for gap, *_ in shortfalls(moves)):
+                    most = 0.0
         moved = gaps['well_column_gap'] > NEGLIGIBLE
         moved = moved and close_columns(frames, moves, gaps['well_column_gap']) > CLOSE_DONE
     return moves
@@ -536,39 +542,36 @@ def shortfalls(moves):
     return [(gap, what, held, caps) for (gap, what), (_, held, apart, caps) in moves.items() if not apart]
 
 
-def most_allowed(gap, reached):
-    """The largest value of a well gap setting (gap) that the keys as measured reach, to 0.01 mm, the rows and columns
-    moved again from there: from how far apart the caps that fell short are (reached), down until one fits, then up
-    while the next fits. None if not even the profile's least gap fits.
+def fits(gap, value):
+    """Whether the keys as measured reach a value of a well gap setting (gap), the rows and columns moved again from
+    there.
     """
-
-    def fits(value):
-        frames = {key: frame.copy() for key, frame in MEASURED.items()}
-        return not shortfalls(close_well(frames, {**GAPS, gap: value}))
-
-    value, least = math.floor(reached * 100 + 1e-6) / 100, envelopes.WELL_LEAST_GAP
-    while value >= least and not fits(value):
-        value = round(value - 0.01, 2)
-    while least <= value and round(value + 0.01, 2) < GAPS[gap] and fits(round(value + 0.01, 2)):
-        value = round(value + 0.01, 2)
-    return value if value >= least else None
+    frames = {key: frame.copy() for key, frame in MEASURED.items()}
+    return not shortfalls(close_well(frames, {**GAPS, gap: value}))
 
 
 def report_well(moves):
     """Say how far each row and column moved, and what holds it; stop if one cannot move as far apart as asked, naming
-    the most that this layout allows.
+    the settings that give it room, and the gap that its caps did reach, if all fit at that. Only that one is tried, as
+    each try takes minutes.
     """
     for (gap, what), (distance, held, _, _) in moves.items():
         print('%s: %s move %+.2f mm toward it: %s' % (gap, what, distance, held))
     short = shortfalls(moves)
     if short:
         gap, what, held, _ = short[0]
-        most = most_allowed(gap, min(caps for name, _, _, caps in short if name == gap))
-        allowed = 'at most %.2f' % most if most is not None else 'none: set it to 0 (the measured spacing)'
+        least = envelopes.WELL_LEAST_GAP
+        reached = math.floor(min(caps for name, _, _, caps in short if name == gap) * 100 + 1e-6) / 100
+        if reached >= least and fits(gap, reached):
+            change = 'set it to %.2f, which fits' % reached
+        else:
+            change = 'set it lower' if GAPS[gap] > least else 'set it to 0 (the measured spacing)'
+        columns = re.findall(r'\bc(\d)r\d', held)
+        if gap == 'well_row_gap' and len(set(columns)) > 1:  # a key of the next column holds the rows
+            change += ', or set a larger well_column_gap: the next column holds these rows'
         sys.exit(
             'layout: %s %g (with well_keycap_profile %s): %s cannot move far enough apart, %s. With the rest of'
-            ' [layout] as it is, %s allows %s'
-            % (gap, GAPS[gap], envelopes.WELL_PROFILE, what, held, gap, allowed)
+            ' [layout] as it is, %s' % (gap, GAPS[gap], envelopes.WELL_PROFILE, what, held, change)
         )
 
 
