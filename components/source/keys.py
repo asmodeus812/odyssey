@@ -1,34 +1,35 @@
 """keys.py [OUT_DIR]: models of the switches and keycaps for the pictures -> components/ (or OUT_DIR)
 
-  switch.stl        a switch, at height 0 where it meets its plate. tools/render/render.py colours
-                    it by height: above 6.0 is the stem, below -5.0 are the pins.
-  keycap.stl        a normal (1u) keycap
-  keycap_1.25u.stl  the longer keycap of the thumb keys T2, T3 and N
-  keycap_1.5u.stl   the same, for thumb_key_size = 1.5
+  switch.stl              a switch, at height 0 where it meets its plate. tools/render/render.py
+                          colours it by height: above 6.0 is the stem, below -5.0 are the pins.
+  keycap_r0.stl ... r4    the key well's keycaps, by row: r0 is the number row, r4 the bottom row
+  keycap_thumb_1u.stl, keycap_thumb_1.25u.stl, keycap_thumb_1.5u.stl
+                          the thumb keys' keycaps, by size
+
+The keycaps are of the profile of the layout (well_keycap_profile): the real outside of each row's cap
+(case/source/layout/keycaps.py), with the profile's dish cut back in. A thumb key has the bottom row's
+cap, as in the case (case_keys.py): the longer caps of a set are that row's. It lies along the key,
+turned a quarter, its low back toward the key well.
 
 In mm. Not for printing.
 """
 
+import json
 import os
 import sys
 
 import manifold3d as m3
+import numpy as np
 import trimesh
 
 COMPONENTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GENERATOR = os.path.join(COMPONENTS, '..', 'case', 'generator')
+sys.path.insert(0, GENERATOR)
+from case_keys import THUMB_ROW, keycaps  # noqa: E402
 
-# heights of the keycap above the plate
-SKIRT_Z = 6.6
-TOP_Z = SKIRT_Z + 7.5
-CEILING_Z = TOP_Z - 1.6  # the inside of its top
-SOCKET_Z = 7.0
-
-CAP_WIDTH = 18.0
-KEY_PITCH = 19.0  # distance between two 1u keys
-CAP_GAP = 1.0  # between neighbouring caps
-TOP_INSET = 1.9  # how much narrower the top is, on each side
-WALL = 1.2
-DISH_DEPTH = 0.9
+THUMB_SIZES = ('1u', '1.25u', '1.5u')
+QUARTER_TURN = np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]])  # of points: x to the back, y to the left
+INSIDE = (0.87, 0.87, 0.8)  # the hollow inside a keycap, as a share of its outside
 
 SLAB = 0.01  # thickness of the thin slabs that the shapes are made from
 
@@ -54,31 +55,55 @@ def frustum(bottom, top, z0, z1):
     return m3.Manifold.batch_hull([lower, upper])
 
 
-def make_dish(width, length):
-    """A cylinder that cuts a hollow into a top of this width."""
-    radius = (width / 2) ** 2 / (2 * DISH_DEPTH) + DISH_DEPTH / 2
-    dish = m3.Manifold.cylinder(length, radius, radius, 256, center=True)
-    return dish.rotate([90, 0, 0]).translate([0, 0, TOP_Z - DISH_DEPTH + radius])
+def make_dish(profile, cap):
+    """The corners of the solid that cuts the dish into the top of a profile's cap."""
+    half_w, back, z_back, front, z_front = cap['top']
+    depth, radius, run = keycaps.PROFILES[profile]['dish']
+    ball = m3.Manifold.sphere(radius, 256).to_mesh().vert_properties[:, :3] + [0, 0, radius - depth]
+    dish = np.r_[ball - (0, run, 0), ball + (0, run, 0)]
+    dish[:, 2] += z_back + (dish[:, 1] - back) * (z_back - z_front) / (back + front)
+    return dish
 
 
-def make_socket():
-    """The post inside a keycap that fits onto the switch."""
-    post = cylinder(CEILING_Z - SOCKET_Z + 0.2, 2.75, 2.75, 48).translate([0, 0, SOCKET_Z])
-    return post - box(4.1, 1.25, 20) - box(1.25, 4.1, 20)
+def unfold_walls(outer):
+    """A cap's hull with its side walls put back as they are: twisted, as the top is tilted and the bottom is not,
+    with straight lines from the lower edge to the upper one. A hull folds such a wall along a diagonal.
+    """
+    outer = outer.simplify(0.01)  # thin triangles along the fold would show
+    mesh = outer.to_mesh()
+    triangles = mesh.vert_properties[:, :3][mesh.tri_verts]
+    facing = np.cross(triangles[:, 1] - triangles[:, 0], triangles[:, 2] - triangles[:, 0])[:, 0]
+    wall = triangles[np.argsort(facing)[-2:]].reshape(-1, 3)  # the right wall: the two largest triangles
+    a, b, c, d = [wall[np.argmax(wall @ [0, y, z])][:, None] for z in (-1, 1) for y in (-1, 1)]  # its corners
+
+    def place(points):
+        x, y, z = points.T
+        up = 0.5
+        for _ in range(10):  # where the point is on the wall, 0 to 1 along it and up it
+            low, high = a + up * (c - a), b + up * (d - b)
+            along = (y - low[1]) / (high[1] - low[1])
+            low, high = a + along * (b - a), c + along * (d - c)
+            up = (z - low[2]) / (high[2] - low[2])
+        wall_x = low[0] + up * (high[0] - low[0])
+        return np.c_[np.clip(x, -wall_x, wall_x), y, z]
+
+    return outer.refine_to_length(2.0).warp_batch(place)
 
 
-def make_keycap(units):
-    """A hollow keycap, dished on top, for a key this many units long."""
-    width, depth = CAP_WIDTH, KEY_PITCH * units - CAP_GAP
-    top_width, top_depth = width - 2 * TOP_INSET, depth - 2 * TOP_INSET
-    outer = frustum((width, depth, 1.5), (top_width, top_depth, 2.2), SKIRT_Z, TOP_Z)
-    inner = frustum(
-        (width - 2 * WALL, depth - 2 * WALL, 0.8),
-        (top_width - 2 * WALL, top_depth - 2 * WALL, 1.4),
-        SKIRT_Z - 0.01,
-        CEILING_Z,
-    )
-    return outer - make_dish(top_width, depth + 10) - inner + make_socket()
+def make_keycap(profile, row, thumb_units=None):
+    """A hollow keycap of a key-well row, on its switch; or a thumb key's, this many units long."""
+    data = keycaps.PROFILES[profile]
+    name = data['well_rows'][row]
+    outside = keycaps.real_caps(profile)[name]
+    corners = [outside, outside * INSIDE, make_dish(profile, data['rows'][name])]
+    outer, inner, dish = [m3.Manifold.hull_points(c) for c in corners]
+    solids = [unfold_walls(outer), inner, dish]
+    if thumb_units:
+        solids = [s.warp_batch(lambda p: keycaps.longer(p @ QUARTER_TURN, thumb_units)) for s in solids]
+    outer, inner, dish = solids
+    post = cylinder(20, 2.75, 2.75, 48).translate([0, 0, data['stem_inset']])
+    post = post - box(4.1, 1.25, 60) - box(1.25, 4.1, 60)  # fits onto the switch
+    return (outer - dish - (inner - post)).translate([0, 0, keycaps.skirt_heights(profile)[0]])
 
 
 def make_switch():
@@ -109,9 +134,12 @@ def main():
     m3.set_circular_segments(48)
     shells = [to_trimesh(shell) for shell in make_switch()]
     trimesh.util.concatenate(shells).export(os.path.join(out, 'switch.stl'))
-    to_trimesh(make_keycap(1.0)).export(os.path.join(out, 'keycap.stl'))
-    for size in (1.25, 1.5):
-        to_trimesh(make_keycap(size)).export(os.path.join(out, 'keycap_%gu.stl' % size))
+    with open(os.path.join(GENERATOR, 'data', 'layout.json')) as f:
+        profile = json.load(f)['WELL_KEYCAP_PROFILE']
+    caps = {'r%d' % row: make_keycap(profile, row) for row in range(5)}
+    caps |= {'thumb_' + u: make_keycap(profile, THUMB_ROW, float(u[:-1])) for u in THUMB_SIZES}
+    for name, cap in caps.items():
+        to_trimesh(cap).export(os.path.join(out, 'keycap_%s.stl' % name))
     print('wrote', out)
 
 

@@ -393,24 +393,18 @@ def load_switch_mesh(collection):
     return mesh
 
 
-def load_cap_meshes(collection):
-    """Load the keycaps, by key size."""
-    meshes = {}
-    for size, file_name in (
-        ('1u', 'keycap.stl'),
-        ('1.25u', 'keycap_1.25u.stl'),
-        ('1.5u', 'keycap_1.5u.stl'),
-    ):
-        path = os.path.join(COMPONENTS, file_name)
-        meshes[size] = take_mesh(load_stl('keycap_' + size, path, collection, 40))
-        meshes[size].materials.append(CAP)
-    return meshes
+def load_cap_mesh(collection, name):
+    """Load a keycap (components/source/keys.py)."""
+    path = os.path.join(COMPONENTS, 'keycap_%s.stl' % name)
+    mesh = take_mesh(load_stl('keycap_' + name, path, collection, 15))
+    mesh.materials.append(CAP)
+    return mesh
 
 
 def add_keys(collection, with_switches, inner_column):
     """Put a switch and a keycap on every key (on those of the inner column, c6, only with inner_column)."""
     switch_mesh = load_switch_mesh(collection)
-    cap_meshes = load_cap_meshes(collection)
+    cap_meshes = {}
     with open(KEY_FRAMES) as f:
         keys = json.load(f)['keys']
     with open(HOLDERS) as f:
@@ -423,7 +417,10 @@ def add_keys(collection, with_switches, inner_column):
             switch = add_object('switch_' + key['id'], switch_mesh, collection)
             switch.matrix_world = frame
             switches.append(switch)
-        cap = add_object('cap_' + key['id'], cap_meshes[key['size']], collection)
+        name = 'thumb_' + key['size'] if key['row'] is None else 'r%d' % key['row']
+        if name not in cap_meshes:
+            cap_meshes[name] = load_cap_mesh(collection, name)
+        cap = add_object('cap_' + key['id'], cap_meshes[name], collection)
         cap.matrix_world = frame
         caps.append(cap)
         if key['id'] in ACCENT_KEYS:

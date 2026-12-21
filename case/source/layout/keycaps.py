@@ -19,6 +19,11 @@ slider's top, where the cap's stem stands, is SLIDER_TOP above the plate's top w
 socket is deeper than the cross is tall, so the cap stands on the slider, not on the cross. The bottom of an OEM cap's
 skirt is then 6.6 - 1.2 = 5.4 above the plate, and 1.4 when pressed.
 
+dish: the hollow in the top, for the pictures (components/source/keys.py): how deep it is in the middle, its radius,
+and how far its round bottom runs front and back of the middle: far for a cylinder across the cap, 0 for a sphere. It
+is as tilted as the top. OEM's and Cherry's are measured on the same models as the rows, one for all rows; DSA's goes
+through the corners of its top.
+
 least_gap: the least gap between two keycaps that the profile allows, for the tolerances of the caps.
 column_gap: (least, default) gap between the keycaps of neighbouring columns (well_column_gap).
 
@@ -43,6 +48,7 @@ PROFILES = {
     # Rows as on any OEM board, from the bottom up: R1 the bottom row and ZXCV, R2 ASDF, R3 QWERTY, R4 the number row
     'oem': {
         'stem_inset': 1.2,
+        'dish': (0.89, 22.0, 15.0),
         'least_gap': 0.3,
         'column_gap': (0.3, 0.6),
         'rows': {
@@ -58,6 +64,7 @@ PROFILES = {
     # R1 the number row, R2 QWERTY, R3 ASDF, R4 ZXCV and the bottom row. Its skirts are straight down to the bottom
     'cherry': {
         'stem_inset': 0.5,
+        'dish': (0.75, 24.5, 15.0),
         'least_gap': 0.3,
         'column_gap': (0.3, 0.6),
         'rows': {
@@ -76,6 +83,7 @@ PROFILES = {
     # the dish 1.0 deep; and the stem, level with the bottom of the skirt (both as in hobby models of it)
     'dsa': {
         'stem_inset': 0.0,
+        'dish': (1.0, 34.0, 0.0),
         'least_gap': 0.3,
         # its caps are wider at the top: closer, the T column would hold the inner one
         'column_gap': (0.9, 0.9),
