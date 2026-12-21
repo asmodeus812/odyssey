@@ -1156,7 +1156,7 @@ class Builder:
         if no_route:
             env['NOROUTE'] = '1'
         for what, script, timeout in (
-            ('key-well boards', 'pcb/well/build.sh', 10800),
+            ('key-well boards', 'pcb/well/build.sh', 24000),
             ('thumb boards', 'pcb/thumbs/build.sh', 7200),
             ('controller boards', 'pcb/controller/build.sh', 3600),
         ):

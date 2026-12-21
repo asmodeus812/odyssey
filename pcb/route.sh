@@ -1,7 +1,8 @@
 #!/bin/sh
 # route.sh well|thumbs L|R: draw the copper tracks of a board that build.sh has made, then run KiCad's
 # checks. If the router leaves tracks that touch, repair.py reroutes those.
-# RESUME=1 goes on from the last tracks. PF_DEADLINE: time for the router, in seconds.
+# RESUME=1 goes on from the last tracks. ITERS: the router's most passes. PF_DEADLINE: its time, in seconds.
+# The key-well boards stop by passes, so that a slow machine makes the same board; their times only end a hang.
 # PY: a python with numpy, shapely, scipy and trimesh
 set -eu
 
@@ -10,9 +11,9 @@ PY=${PY:-python3}
 name=$1
 side=$2
 if [ "$name" = well ]; then
-    deadline=3200 route_timeout=5000 repair_timeout=1700
+    iters=120 deadline=8000 route_timeout=9000 repair_timeout=1700
 else
-    deadline=1500 route_timeout=1800 repair_timeout=1200
+    iters=200 deadline=1500 route_timeout=1800 repair_timeout=1200
 fi
 
 dir=$PCB/$name
@@ -36,7 +37,7 @@ rm -f "$routes_json" # never import the routes of an earlier board
 # the router and its repair need no KiCad, so no lock
 export PF_RES=${PF_RES:-0.05} PF_MARGIN=${PF_MARGIN:-0.02} PF_DEADLINE=${PF_DEADLINE:-$deadline}
 if timeout $route_timeout "$PCB/capped.sh" $PY -u "$router/route_pf.py" "$board_json" "$routes_json" \
-    --iters "${ITERS:-200}" ${RESUME:+--resume} > "$route_log" 2>&1; then
+    --iters "${ITERS:-$iters}" ${RESUME:+--resume} > "$route_log" 2>&1; then
     echo "$side: routed"
 else
     echo "$side: router incomplete"
