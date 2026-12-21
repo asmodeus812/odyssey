@@ -26,6 +26,8 @@ sys.path.insert(0, os.path.join(HERE, '..', 'generator'))
 # the thinnest wall the case may have; how far a face may turn (case_steps.turn_model)
 from case_steps import MAX_TURN, MIN_WALL, TURN_LENGTH, TURN_REACH  # noqa: E402
 from step_profile import section_geometry, step_profile  # noqa: E402
+# how much of the thumb board's rows, and of the case, may be in the way of its upper row on its way in, mm3
+from thumb_way_in import MAX_ROWS_OVERLAP as MAX_TUCK_OVERLAP  # noqa: E402
 
 MIN_ANGLE = 5.0  # degrees: a triangle with a smaller angle is called a sliver
 RIM_DEPTH = 1.5  # the rim is the top part of a step's face, this high
@@ -40,7 +42,6 @@ SOLID_EDGE_DOT = -0.5
 MAX_BOARD_IN_CASE = {'c1r0': 1.10, 'c4r0': 0.09}  # mm3
 MAX_PARTS_IN_CASE = 1.198  # mm3
 MAX_SKIN_MIN_CONFLICTS = 0  # every part keeps its cover (case_steps.rule's BOARD_COVER, BEND_COVER)
-MAX_TUCK_OVERLAP = 0.01  # mm3
 
 
 class Gates:

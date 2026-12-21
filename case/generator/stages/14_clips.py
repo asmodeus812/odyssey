@@ -153,24 +153,29 @@ def piece_with(point, solid):
 
 
 # ---------------------------------------------------------------- the upper thumb row's way in
-def tuck(front_drop, upper, lower, nearby_case):
-    """How much of the upper row is in the way on its way in, at most: volume in the case, and in the lower row."""
-    at_rest = (upper ^ lower).volume()
-    in_case, in_row = 0.0, 0.0
-    for move in tuck_moves(front_drop):
-        moved = upper.transform(move)
-        in_case = max(in_case, (moved ^ nearby_case).volume())
-        in_row = max(in_row, (moved ^ lower).volume() - at_rest)
-    return in_case, in_row
+def tuck(front_drop, upper, nearby_case):
+    """How much of the upper row is in the way on its way in, at most: volume in the case, and in the lower row (of
+    its own board, thumb_way_in)."""
+    in_case = max((upper.transform(move) ^ nearby_case).volume() for move in tuck_moves(front_drop))
+    return in_case, thumb_rows.in_each_other(front_drop)
 
 
-def best_tuck(case):
-    """The way in that is least in the way of a case and of the lower row: (in the case, in the row, front drop)."""
+def tuck_ways(case):
+    """Each way in, by its front drop: (in the case, in the row, front drop)."""
     x0, y0, z0, x1, y1, z1 = upper_row.bounding_box()
     around = m3.Manifold.cube([x1 - x0 + 20, y1 - y0 + 20, z1 - z0 + 20])
     nearby_case = case ^ around.translate([x0 - 10, y0 - 10, z0 - 10])
-    ways = [(*tuck(drop, upper_row, lower_row, nearby_case), drop) for drop in TUCK_FRONT_DROPS]
-    return min(ways, key=lambda way: max(way[:2]))
+    return [(*tuck(drop, upper_row, nearby_case), drop) for drop in TUCK_FRONT_DROPS]
+
+
+def best_way(ways):
+    """The way in that is least in the way of a case and of the lower row, the key layout's (WAY_IN_DROP) if it is as
+    good: (in the case, in the row, front drop)."""
+    return min(ways, key=lambda way: (max(way[:2]), way[2] != WAY_IN_DROP))
+
+
+def best_tuck(case):
+    return best_way(tuck_ways(case))
 
 
 def tuck_room(front_drop):
@@ -195,10 +200,10 @@ def tuck_room(front_drop):
     return (room ^ height_field_solid(np.maximum(limit, -0.5), -1.0)) - all_holders
 
 
-upper_row, lower_row = bare_row(('U2', 'U3')), bare_row(('N', 'T2', 'T3'))
+upper_row = bare_row(UPPER)
 # If the case is in the upper row's way, it makes room for it, on the way in where the rows are least in each other.
 if max(best_tuck(body)[:2]) > MAX_TUCK_OVERLAP:
-    in_row = [tuck(drop, upper_row, lower_row, m3.Manifold())[1] for drop in TUCK_FRONT_DROPS]
+    in_row = [thumb_rows.in_each_other(drop) for drop in TUCK_FRONT_DROPS]
     room_drop = TUCK_FRONT_DROPS[int(np.argmin(in_row))]
     room_cut = tuck_room(room_drop) ^ body
     body = body - room_cut
@@ -295,8 +300,17 @@ def check_tuck():
     The lower row is already in its place. The upper row goes in tilted, and turns up past the hooks. How far down
     its front edge must be, so that it hits neither the case nor the lower row, depends on where the keys are.
     """
-    worst_case, worst_row, front_drop = best_tuck(body)
+    ways = tuck_ways(body)
+    worst_case, worst_row, front_drop = best_way(ways)
     print('thumb tuck: the front edge is %.2f mm below its place' % front_drop)
+    # the key layout keeps the rows clear of each other on one way in (thumb_way_in): the case must leave it as free
+    planned = next(way for way in ways if way[2] == WAY_IN_DROP)
+    if max(planned[:2]) > max(worst_case, worst_row) + 1e-9:
+        sys.exit(
+            'the thumb board\'s upper row goes in best with its front edge %.2f mm down, but the key layout keeps the'
+            ' way with it %g mm down clear of the lower row, and there the case is %.2f mm3 in the way of it (thumb_way_in)'
+            % (front_drop, WAY_IN_DROP, planned[0])
+        )
     print(
         'thumb tuck: rows squeezed by %.2f mm: at most %.3f mm3 in the case, %.3f mm3 more in the lower'
         ' row' % (SQUEEZE, worst_case, worst_row)

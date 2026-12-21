@@ -30,13 +30,30 @@ Provides: well_layout, thumb_layout     the left layouts
           PCB_DIR                       the pcb folder
           SKIN_MIN, SKIN_BOARD_GAP      thinnest skin that may stay over a board; board clearance
           PARTS_DEPTH                   depth of the parts under the board
-          bare_row, tuck_moves, thumb_back_edge, TUCK_*, SQUEEZE, HOOK_REACH, MAX_TUCK_OVERLAP
-                                        the thumb board's rows and the upper row's way in (stage 14)
+          thumb_rows, bare_row, tuck_moves, thumb_back_edge, TUCK_FRONT_DROPS, WAY_IN_DROP, SQUEEZE, HOOK_REACH,
+          MAX_TUCK_OVERLAP              the thumb board's rows and the upper row's way in (thumb_way_in; stage 14)
 Stops:    if a board comes closer than SKIN_MIN to a plate of the other board's keys, or the thumb board's
           rows go into each other on the upper row's way in.
 """
 
 import matplotlib.tri as mtri
+from board_layouts import flat_to_local, local_to_flat, mirror_layout
+from thumb_way_in import (
+    HOOK_REACH,
+    MAX_ROWS_OVERLAP,
+    MAX_TUCK_OVERLAP,
+    PARTS_DEPTH,
+    SQUEEZE,
+    TUCK_FRONT_DROPS,
+    WAY_IN_DROP,
+    LOWER,
+    UPPER,
+    ThumbRows,
+    island_of,
+    polygons_of,
+    slab,
+    union_island,
+)
 
 PCB_DIR = SETTINGS.get('PCBDIR', os.path.join(HERE, '..', '..', 'pcb'))
 BOARD_UNION = setting('BOARD_UNION', 1.0) > 0
@@ -54,48 +71,10 @@ def load_layout(board, side):
         return json.load(f)
 
 
-def mirror_x(points):
-    """Points mirrored in x."""
-    points = np.asarray(points, float)
-    return (points * [-1.0, 1.0, 1.0][: points.shape[-1]]).tolist()
-
-
-def mirror_key(key):
-    angle, tx, ty = key['pose']
-    mirrored = dict(key, pose=[-angle, -tx, ty])
-    if 'island' in key:
-        mirrored['island'] = mirror_x(key['island'])
-    return mirrored
-
-
-def mirror_layout(layout):
-    """A right board's layout, mirrored."""
-    mirrored = dict(layout)
-    mirrored['outline'] = [mirror_x(ring) for ring in layout['outline']]
-    mirrored['keys'] = {kid: mirror_key(key) for kid, key in layout['keys'].items()}
-    if 'island' in layout:
-        mirrored['island'] = mirror_x(layout['island'])
-    if 'strip' in layout:
-        strip = layout['strip']
-        poly, spine = mirror_x(strip['poly']), mirror_x(strip['spine'])
-        mirrored['strip'] = dict(strip, poly=poly, spine=spine)
-    if 'zone' in layout:
-        mirrored['zone'] = dict(layout['zone'], poly=mirror_x(layout['zone']['poly']))
-    if 'owner' in layout:
-        mirrored['owner'] = [
-            (owner, [[mirror_x(ring) for ring in polygon] for polygon in polygons])
-            for owner, polygons in layout['owner']
-        ]
-    mirrored['lips'] = [
-        dict(lip, flat=mirror_x(lip['flat']), out=mirror_x(lip['out'])) for lip in layout['lips']
-    ]
-    return mirrored
-
-
 well_layout, thumb_layout = load_layout('well', 'L'), load_layout('thumbs', 'L')
 if BOARD_UNION:
-    right_well_layout = mirror_layout(load_layout('well', 'R'))
-    right_thumb_layout = mirror_layout(load_layout('thumbs', 'R'))
+    right_well_layout = mirror_layout(load_layout('well', 'R'), well_layout)
+    right_thumb_layout = mirror_layout(load_layout('thumbs', 'R'), thumb_layout)
 else:
     right_well_layout, right_thumb_layout = None, None
 BOARD_THICKNESS = float(well_layout['pcb_t'])
@@ -145,18 +124,6 @@ for board in ('well', 'thumbs'):
 
 
 # ---------------------------------------------------------------- coordinates
-def flat_to_local(pose, points):
-    angle, tx, ty = pose
-    c, s = np.cos(angle), np.sin(angle)
-    return (np.asarray(points, float) - [tx, ty]) @ np.array([[c, -s], [s, c]])
-
-
-def local_to_flat(pose, points):
-    angle, tx, ty = pose
-    c, s = np.cos(angle), np.sin(angle)
-    return np.asarray(points, float) @ np.array([[c, s], [-s, c]]) + [tx, ty]
-
-
 def local_to_world(kid, layout_matrix):
     """The matrix from a key's local coordinates to the world.
 
@@ -173,10 +140,6 @@ def local_to_world(kid, layout_matrix):
 
 
 # ---------------------------------------------------------------- keys on the boards
-def island_of(layout, kid):
-    return Polygon(layout['keys'][kid].get('island', layout.get('island')))
-
-
 def board_keys(layout, right_layout, board):
     """The keys of a board: each key's frame (T), place on the flat board (pose) and island.
 
@@ -184,10 +147,7 @@ def board_keys(layout, right_layout, board):
     """
     keys = {}
     for kid, key in layout['keys'].items():
-        islands = [island_of(layout, kid)]
-        if right_layout:
-            islands.append(island_of(right_layout, kid))
-        island = orient(unary_union(islands).buffer(0), 1.0)
+        island = union_island([layout] + ([right_layout] if right_layout else []), kid)
         keys[kid] = dict(
             T=local_to_world(kid, key['M']),
             pose=key['pose'],
@@ -204,14 +164,6 @@ BOARD_KEYS = {
 
 
 # ---------------------------------------------------------------- pieces of board
-def polygons_of(region):
-    if region.geom_type == 'Polygon':
-        polygons = [region]
-    else:
-        polygons = [q for q in getattr(region, 'geoms', []) if q.geom_type == 'Polygon']
-    return polygons
-
-
 def stiff_regions(well, thumbs):
     """Parts of the boards that belong to one key even where another is nearer: those with the cable
     connectors. Returns them by key, for each board.
@@ -325,19 +277,7 @@ for kid, piece in left_flat_pieces.items():
 # ---------------------------------------------------------------- solids in local coordinates
 def board_slab(kid, region, z0, z1):
     """A region on a key's piece of board as a solid in the world, between two local heights."""
-    slabs = []
-    for polygon in polygons_of(region):
-        if polygon.area > 1e-3:
-            polygon = orient(polygon, 1.0)
-            rings = [polygon.exterior, *polygon.interiors]
-            section = m3.CrossSection([np.asarray(ring.coords[:-1], float) for ring in rings])
-            slabs.append(m3.Manifold.extrude(section, z1 - z0).translate([0, 0, z0]))
-    if slabs:
-        slab = m3.Manifold.batch_boolean(slabs, m3.OpType.Add)
-        slab = slab.transform(BOARD_KEYS[kid]['T'][:3, :4])
-    else:
-        slab = m3.Manifold()
-    return slab
+    return slab(BOARD_KEYS[kid]['T'], region, z0, z1)
 
 
 def board_box(kid, cx, cy, width, depth, z0, z1):
@@ -406,92 +346,18 @@ check_boards_beside_plates()
 
 # ---------------------------------------------------------------- the upper thumb row's way in
 # The thumb board's upper row goes in after the lower one, tilted and squeezed toward it, and turns up past the hooks
-# (stage 14). Whether its rows then go into each other only the thumb keys' layout sets: that is measured here.
-HOOK_REACH = setting('HOOK_REACH', 1.0)  # the hooks reach this far under the thumb board
-
-PARTS_DEPTH = setting('FX_PARTS', 2.7)  # depth of the parts under the board
-
-MAX_TUCK_OVERLAP = 0.5  # mm3 that may be in the way of the thumb board: thin enough to bend past
-SQUEEZE = HOOK_REACH + 0.2  # how far the rows of keys are squeezed together
-
-# The upper row's way in, as (how far its back edge is below its place, how far squeezed). At the first, the back
-# edge is below the hooks.
-TUCK_PATH = [(drop, 1) for drop in (4.5, 3.75, 3, 2.25, 1.5, 0.75)]
-TUCK_PATH += [(0.75, 0.85), (0.75, 0.7), (0.75, 0.4), (0.6, 0.35), (0.45, 0.3), (0.3, 0.2), (0.15, 0.1), (0, 0)]
-TUCK_HOOK_DROP = 0.75  # the back edge is this far below its place when it goes back over the hooks
-TUCK_FRONT_DROPS = np.arange(0, 3.01, 0.25)  # its front edge may be this far below its place until then
-
-
-def thumb_back_edge():
-    """The straight back edge of the thumb board: x of its ends, and y, in U2's local coordinates.
-
-    Only the part that the left and the right board share.
-    """
-    layouts = [thumb_layout] + ([right_thumb_layout] if BOARD_UNION else [])
-    zones = [np.array(layout['zone']['poly']) for layout in layouts]
-    y = max(zone[:, 1].max() for zone in zones)
-    ends = [zone[zone[:, 1] > y - 0.01, 0] for zone in zones]
-    return max(x.min() for x in ends), min(x.max() for x in ends), y
-
-
-def stiff_piece(kid):
-    """The part of a thumb board that moves with a key, in the key's local coordinates. Unlike flat_pieces, it
-    doesn't include the arm, which bends, or the ends of other keys' lips.
-    """
-    polygons = []
-    for layout in [thumb_layout] + ([right_thumb_layout] if BOARD_UNION else []):
-        pose = layout['keys'][kid]['pose']
-        for owner, owned in layout['owner']:
-            if owner == kid:
-                polygons += [Polygon(flat_to_local(pose, outer)) for outer, *_ in owned]
-    return unary_union([polygon.buffer(0) for polygon in polygons])
-
-
-def bare_row(kids):
-    """The pieces of board under a row of thumb keys, and the parts on them, without clearance."""
-    solids = []
-    for kid in kids:
-        solids.append(board_slab(kid, stiff_piece(kid), -BOARD_HALF, BOARD_HALF))
-        island = Polygon(BOARD_KEYS[kid]['island'])
-        solids.append(board_slab(kid, island.buffer(-0.5), -BOARD_HALF - PARTS_DEPTH, 0))
-    return m3.Manifold.batch_boolean(solids, m3.OpType.Add)
-
-
-def tilted_in(front, back, front_drop, back_drop, squeezed):
-    """How the upper row moves from its place if its front and back edges (y in U2's axes) go down by these drops,
-    and the row goes forward.
-    """
-    angle = np.arctan2(back_drop - front_drop, back - front)
-    turn = trimesh.transformations.rotation_matrix(-angle, [1, 0, 0], [0, front, 0])
-    shift = trimesh.transformations.translation_matrix([0, -squeezed, -front_drop])
-    frame = BOARD_KEYS['U2']['T']
-    return frame @ shift @ turn @ np.linalg.inv(frame)
-
-
-def tuck_moves(front_drop):
-    """The upper row's moves from its place on its way in, with its front edge at most front_drop below its place."""
-    front, (_, _, back) = Polygon(BOARD_KEYS['U2']['island']).bounds[1], thumb_back_edge()
-    moves = []
-    for drop, squeezed in TUCK_PATH:
-        front_now = front_drop * min(1.0, drop / TUCK_HOOK_DROP)
-        moves.append(tilted_in(front, back, front_now, drop, SQUEEZE * squeezed)[:3, :4])
-    return moves
-
-
-def rows_in_each_other():
-    """How much the upper row goes into the lower one on its way in, at most, by the best front drop (mm3)."""
-    upper, lower = bare_row(('U2', 'U3')), bare_row(('N', 'T2', 'T3'))
-    at_rest = (upper ^ lower).volume()
-    return min(
-        max((upper.transform(move) ^ lower).volume() - at_rest for move in tuck_moves(drop))
-        for drop in TUCK_FRONT_DROPS
-    )
-
-
-thumb_rows_overlap = rows_in_each_other()
-if thumb_rows_overlap > MAX_TUCK_OVERLAP:
+# (stage 14). Whether its rows then go into each other only the thumb keys' layout sets (thumb_way_in, which the key
+# layout keeps them clear by): that is checked here.
+thumb_rows = ThumbRows(
+    [thumb_layout] + ([right_thumb_layout] if BOARD_UNION else []),
+    {kid: BOARD_KEYS[kid]['T'] for kid in UPPER + LOWER},
+    BOARD_HALF,
+)
+bare_row, tuck_moves, thumb_back_edge = thumb_rows.row, thumb_rows.moves, thumb_rows.back_edge
+thumb_rows_overlap = thumb_rows.in_each_other()
+if thumb_rows_overlap > MAX_ROWS_OVERLAP:
     sys.exit(
-        'the thumb board\'s upper row goes %.1f mm3 into its lower row on its way into the case: set'
-        ' layout.upper_thumb_tilt, upper_thumb_height, thumb_curve and thumb_spacing closer to their defaults'
-        % thumb_rows_overlap
+        'the thumb board\'s upper row goes %.2f mm3 into its lower row on its way into the case (front edge %g mm'
+        ' down): the key layout and the boards are not made for each other. Run python tools/assets.py inputs, then'
+        ' python -m odyssey build pcb' % (thumb_rows_overlap, WAY_IN_DROP)
     )
