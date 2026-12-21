@@ -67,14 +67,6 @@ LED_CHAIN = (
     + [(6, row) for row in (0, 1, 2)]
 )
 
-# key-local x, y (mm) and rotation (degrees) of the parts
-PLACES = {
-    'SW': (0.0, 0.0, 180),
-    'D': (7.0, 2.7, 270),  # right above socket pad 1, anode next to it, for a short track
-    'L': (0.0, 5.08, 0),  # under the switch's LED window
-    'C': (-6.3, 4.8, 90),  # next to the LED's power pads
-}
-
 NOTE = '1 DIN 2 GND 3 VCC 4 RET 5-16 matrix'
 
 
@@ -106,7 +98,7 @@ def add_keys(board, flat_map):
             number=10 * column + row + 1,
             folder=HERE,
             label=f'C{column}R{row}',
-            places=PLACES,
+            places=geom.PLACES,
             row_net=ROW_NETS[row],
             socket_pads=('2', '1'),
             column_net=COLUMN_NETS[column],

@@ -44,6 +44,7 @@ CONTROLLER_GLB = os.path.join(REPO, 'pcb', 'render3d', 'controller_L.glb')
 CASE_DATA = os.path.join(REPO, 'case', 'generator', 'data')
 KEY_FRAMES = os.path.join(CASE_DATA, 'keyframes.json')
 HOLDERS = os.path.join(CASE_DATA, 'holders_L.meta.json')
+BOARD_LAYOUTS = [os.path.join(REPO, 'pcb', board, 'layout_L.json') for board in ('well', 'thumbs')]
 
 MM = 0.001  # metres
 ACCENT_KEYS = {'c0r0', 'T3'}
@@ -404,6 +405,24 @@ def load_cap_mesh(collection, name):
     return mesh
 
 
+def switch_frames(meta):
+    """Each key's switch, in mm: at its holder (holders_L.meta.json), turned as its board's switch footprint (the key's
+    frame in pcb/*/layout_L.json, turned by the footprint's angle), so that its pins meet the board's socket.
+    """
+    holders = {kid: np.array(trsf, float).reshape(4, 4) for kid, trsf in zip(meta['ids'], meta['trsfs'])}
+    frames = {}
+    for path in BOARD_LAYOUTS:
+        with open(path) as f:
+            keys = json.load(f)['keys']
+        for kid, key in keys.items():
+            angle = math.radians(key['parts']['SW'][2])
+            c, s = math.cos(angle), math.sin(angle)
+            frame = holders[kid].copy()
+            frame[:3, :3] = np.array(key['M'], float)[:3, :3] @ np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+            frames[kid] = frame
+    return frames
+
+
 def add_keys(collection, with_switches, left_out):
     """Put a switch and a keycap on every key but those of the columns in left_out."""
     switch_mesh = load_switch_mesh(collection)
@@ -413,12 +432,16 @@ def add_keys(collection, with_switches, left_out):
     with open(HOLDERS) as f:
         meta = json.load(f)
     floor_z = meta['floorZ'] - meta['lift']  # the height that is z = 0 in the case, with the keys lifted
+    lift = Matrix.Translation((0, 0, -floor_z * MM))
+    switch_at = switch_frames(meta)
     switches, caps = [], []
     for key in [key for key in keys if key['id'][:2] not in left_out]:
-        frame = Matrix.Translation((0, 0, -floor_z * MM)) @ to_metres(key['matrix'])
+        frame = lift @ to_metres(key['matrix'])
         if with_switches:
+            if key['id'] not in switch_at:
+                sys.exit('render: the boards have no key %s: run python -m odyssey build pcb' % key['id'])
             switch = add_object('switch_' + key['id'], switch_mesh, collection)
-            switch.matrix_world = frame
+            switch.matrix_world = lift @ to_metres(switch_at[key['id']])
             switches.append(switch)
         if key['id'] in UPPER_THUMB_KEYS:
             name = 'r0'

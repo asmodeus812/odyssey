@@ -85,6 +85,14 @@ LEFT_OUT = {
 ROOT_KEY = 'c5r3'
 STRIP_KEY = 'c3r4'  # the key whose island the strip belongs to
 
+# key-local x, y (mm) and rotation (degrees) of the parts, on every key; in the layout file too, for the pictures
+PLACES = {
+    'SW': (0.0, 0.0, 180),
+    'D': (7.0, 2.7, 270),  # right above socket pad 1, anode next to it, for a short track
+    'L': (0.0, 5.08, 0),  # under the switch's LED window
+    'C': (-6.3, 4.8, 90),  # next to the LED's power pads
+}
+
 # an island, in the key's own axes
 ISLAND_WEST = -8.7
 ISLAND_EAST = 8.4
@@ -866,7 +874,7 @@ def trim_joints(tree, strip, lip_shapes):
 # come nearer than EDGE_GAP to the copper of the key's parts.
 def board_copper(side):
     """The pads of a key's parts on the side's board, in its own axes (shapely): from well_<side>.kicad_pcb. Every key's
-    parts lie alike (gen_well.py PLACES), so those on its first socket's key's island; the socket is at the key's
+    parts lie alike (PLACES), so those on its first socket's key's island; the socket is at the key's
     middle, turned 180 degrees.
     """
     return _board_copper(os.path.join(HERE, f'well_{side}.kicad_pcb'))
@@ -1145,7 +1153,7 @@ def layout_document(side, tree, strip, lips, outline_rings, problems):
         'z_mid': Z_MID,
         'pcb_t': PCB_T,
         'keys': {
-            key: {'pose': tree.poses[key].tolist(), 'M': frame.tolist()}
+            key: {'pose': tree.poses[key].tolist(), 'M': frame.tolist(), 'parts': PLACES}
             | ({'island': list(island_outline(tree.cut[key]).exterior.coords), 'rectangles': tree.cut[key]}
                if key in tree.cut else {})
             for key, frame in tree.frames.items()
