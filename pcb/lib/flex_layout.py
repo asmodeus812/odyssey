@@ -8,6 +8,7 @@ points right, y to the back, z to the keycap.
 import json
 import math
 import os
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -147,6 +148,20 @@ def unfold(a, b, pivot=None):
     return np.linalg.inv(a) @ turn @ b
 
 
+def lay_apart(pose_a, frame_a, frame_b, point_a, point_b, length):
+    """Where piece b goes on the flat board beside piece a (at pose_a), so that a point of each (x, y in its own axes)
+    is `length` apart: unfolded about the middle between them, then moved along the line between them. Returns its
+    Pose and its frame unfolded, seen from a.
+    """
+    point_a, point_b = np.array([*point_a, 0.0, 1.0]), np.array([*point_b, 0.0, 1.0])
+    middle = ((frame_a @ point_a)[:3] + (frame_b @ point_b)[:3]) / 2
+    unfolded = unfold(frame_a, frame_b, middle)
+    reach = (unfolded @ point_b)[:2] - point_a[:2]
+    distance = float(np.linalg.norm(reach))
+    offset = unfolded[:2, 3] + (length - distance) * reach / distance
+    return pose_a.compose(flat_angle(unfolded), offset), unfolded
+
+
 def flat_angle(frame):
     """How far an unfolded frame is turned on the flat board."""
     return math.atan2(frame[1, 0], frame[0, 0])
@@ -182,3 +197,224 @@ def float_points(points):
     """The points of a ring as plain lists, for JSON, without the last one, which repeats the first.
     """
     return [list(map(float, point)) for point in points][:-1]
+
+
+# ---------------------------------------------------------------- how a strip of board bends
+# A switch holds each island flat, so a strip between two islands is clamped at both ends, and the flat board gives it
+# its length. Between its ends it takes the shape that bends it the least for that length, an elastica: with the
+# stiffness 1, its bend kappa changes along it as kappa' = nx sin(theta) - ny cos(theta), theta its heading and
+# (nx, ny) the force that it carries. A strip a little longer than it needs bows, one a little shorter pulls straight:
+# both bend it much more. So neither a sharp fold at the line where the islands' planes meet nor the flattest curve
+# between them is its shape or its bend; least_bend finds the length that bends it the least, and how much it does.
+# In the strip's plane: u along it from its first end, v up from the first island; it starts at (0, 0) heading along u.
+ELASTICA_STEPS = 16  # steps along a strip (Runge-Kutta): within 0.0003 rad/mm of a fine solution
+ELASTICA_GRID = 12  # lengths tried at once, in each narrower round
+LEAST_BEND_CLOSE = 2e-5  # rad/mm: least_bend narrows until the best length's neighbours bend within this of it
+LEAST_BEND_ROUNDS = 24
+STRAIGHT = 1e-6  # rad/mm: a strip that would bend less than this as a slightly bent beam is straight
+
+
+def elastica_run(lengths, start):
+    """Follow elasticas along their lengths. start: per length, its bend at the start and the force (kappa0, nx, ny).
+    Returns where they end (u, v, heading), their tightest bend and the derivatives of the end by the start.
+    """
+    count = len(lengths)
+    step = (lengths / ELASTICA_STEPS)[:, None]
+    nx, ny = start[:, 1], start[:, 2]
+    state = np.zeros((count, 16))  # u, v, heading, kappa, then their derivatives by kappa0, nx and ny
+    state[:, 3] = start[:, 0]
+    state[:, 13] = 1.0
+
+    def rate(state):
+        heading = state[:, 2]
+        cos, sin = np.cos(heading), np.sin(heading)
+        by = state[:, 4:].reshape(count, 4, 3)
+        result = np.empty_like(state)
+        result[:, 0], result[:, 1], result[:, 2] = cos, sin, state[:, 3]
+        result[:, 3] = nx * sin - ny * cos
+        rate_by = result[:, 4:].reshape(count, 4, 3)
+        rate_by[:, 0] = -sin[:, None] * by[:, 2]
+        rate_by[:, 1] = cos[:, None] * by[:, 2]
+        rate_by[:, 2] = by[:, 3]
+        rate_by[:, 3] = (nx * cos + ny * sin)[:, None] * by[:, 2]
+        rate_by[:, 3, 1] += sin
+        rate_by[:, 3, 2] -= cos
+        return result
+
+    tightest = np.abs(start[:, 0])
+    for _ in range(ELASTICA_STEPS):
+        k1 = rate(state)
+        k2 = rate(state + step / 2 * k1)
+        k3 = rate(state + step / 2 * k2)
+        k4 = rate(state + step * k3)
+        state = state + step / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+        tightest = np.maximum(tightest, np.abs(state[:, 3]))
+    return state[:, :3], tightest, state[:, 4:].reshape(count, 4, 3)[:, :3]
+
+
+def elastica_fit(end, turn, lengths, start):
+    """The elasticas of these lengths from (0, 0) to `end`, heading `turn` (radians) there: their tightest bend (inf
+    where none was found) and their start (kappa0, nx, ny), by Newton's method from `start`.
+    """
+    target = np.array([end[0], end[1], turn])
+    for _ in range(30):
+        reached, tightest, by = elastica_run(lengths, start)
+        miss = reached - target
+        if np.abs(miss).max() < 1e-10:
+            break
+        try:
+            change = np.linalg.solve(by, -miss[..., None])[..., 0]
+        except np.linalg.LinAlgError:  # a strip that lies straight: its force does not move its end, at first
+            change = (np.linalg.pinv(by) @ -miss[..., None])[..., 0]
+        # at most half a radian more turn along the strip in one step, so it finds the nearest shape
+        share = np.minimum(1.0, 0.5 / np.maximum(np.abs(change[:, 0]) * lengths, 1e-12))
+        start = start + share[:, None] * change
+    reached, tightest, _ = elastica_run(lengths, start)
+    found = np.abs(reached - target).max(axis=1) < 1e-7
+    return np.where(found, tightest, np.inf), start
+
+
+def least_bend(end, turn):
+    """The length of strip from (0, 0) to `end`, heading `turn` there, that bends the least: its length, its tightest
+    bend (rad/mm) and its start (kappa0, nx, ny), for elastica_points. A slightly bent beam (beam_shape) says about
+    how much longer than the straight line it is: lengths from a quarter to 4 times that are tried, each from that
+    beam's shape; then narrower around the best, each from the shape at the nearest length tried, until the best's
+    neighbours bend within LEAST_BEND_CLOSE of it. A strip may take more than one shape: the one that bends the least
+    counts. The best must lie inside the lengths tried, else they reach further.
+    """
+    end = np.asarray(end, float)
+    straight = float(np.hypot(*end))
+    extra, (bend, change) = beam_shape(end, turn, straight)
+    if max(abs(bend), abs(bend + change * straight)) < STRAIGHT:  # a straight strip: any longer, it would bow
+        return straight, 0.0, np.zeros(3)
+    lengths = straight + extra * np.geomspace(0.25, 4.0, ELASTICA_GRID)
+    tightest, start = elastica_fit(end, turn, lengths, beam_starts(end, turn, lengths))
+    for _ in range(LEAST_BEND_ROUNDS):
+        best = int(np.argmin(tightest))
+        if not np.isfinite(tightest[best]):
+            raise ValueError(f'no strip found to {end} heading {turn}')
+        last = len(lengths) - 1
+        nearer_lost = best == 0 or not np.isfinite(tightest[best - 1])  # no shape found nearer the straight line
+        further_lost = best == last or not np.isfinite(tightest[best + 1])
+        at_straight = best == 0 and lengths[0] - straight < 1e-9 * straight
+        if nearer_lost and not at_straight:  # reach nearer the straight line, from the best shape
+            low, high = straight + (lengths[best] - straight) / 16, lengths[min(best + 1, last)]
+        elif further_lost:  # reach further
+            low, high = lengths[max(best - 1, 0)], straight + 4 * (lengths[best] - straight)
+        elif tightest[best - 1 : best + 2].max() - tightest[best] < LEAST_BEND_CLOSE:
+            break
+        else:
+            low, high = lengths[best - 1], lengths[best + 1]
+        found = np.isfinite(tightest)
+        tried, tried_start = lengths[found], start[found]
+        lengths = np.linspace(low, high, ELASTICA_GRID)
+        nearest = np.abs(lengths[:, None] - tried[None, :]).argmin(axis=1)  # each from the nearest shape found
+        tightest, start = elastica_fit(end, turn, lengths, tried_start[nearest])
+        lost = ~np.isfinite(tightest)
+        if lost.any():
+            tightest[lost], start[lost] = elastica_fit(end, turn, lengths[lost], beam_starts(end, turn, lengths[lost]))
+    best = int(np.argmin(tightest))
+    return float(lengths[best]), float(tightest[best]), start[best]
+
+
+def beam_shape(end, turn, length):
+    """A slightly bent beam from (0, 0), level, to `end`, heading `turn` there: the cubic between them. How much
+    longer than its chord it is, and its bend and its bend's change at the start.
+    """
+    rise, slope = end[1] * length / end[0], math.tan(turn) * length  # as a cubic over the length, along u
+    # y = rise (3t^2 - 2t^3) + slope (t^3 - t^2), t = u / length
+    extra = (1.2 * rise**2 - 0.2 * rise * slope + slope**2 * 2 / 15) / (2 * length)
+    return extra, ((6 * rise - 2 * slope) / length**2, (-12 * rise + 6 * slope) / length**3)
+
+
+def beam_starts(end, turn, lengths):
+    """Starts for elastica_fit: the slightly bent beam's (beam_shape) over these lengths: its bend at the start, no
+    force along it and the force across it that changes its bend as the beam's does."""
+    start = np.zeros((len(lengths), 3))
+    for i, length in enumerate(lengths):
+        _, (bend, change) = beam_shape(end, turn, length)
+        start[i] = (bend, 0.0, -change)
+    return start
+
+
+def elastica_points(length, start, spacing):
+    """Points along an elastica, about `spacing` apart, as [(u, v)], and its bend at each (rad/mm, + up)."""
+    steps = max(int(math.ceil(length / spacing)), 1)
+    parts = length * np.arange(1, steps + 1) / steps  # each point is the end of a part of the strip
+    reached, _, _ = elastica_run(parts, np.repeat(start[None, :], steps, axis=0))
+    points = [(0.0, 0.0)] + [(float(u), float(v)) for u, v, _ in reached]
+    bends = np.gradient(np.r_[0.0, reached[:, 2]], length / steps)
+    return points, [float(bend) for bend in bends]
+
+
+@dataclass
+class StripBend:
+    """How a strip of board between two islands bends and twists (strip_bend)."""
+
+    length: float  # the length that bends it the least, which the flat board gives it
+    kappa: float  # its tightest bend there, rad/mm
+    start: np.ndarray  # its bend and force where it leaves the first island (least_bend)
+    twist: float  # the angle between the islands about it, radians, spread along its length
+    end: tuple  # where it ends, (u, v), and its heading there (radians), as least_bend took them
+    turn: float
+    width: float
+
+    def surface_kappa(self):
+        """The bend that would stretch the board's surface as much as this bend and twist do together (rad/mm): the
+        greatest stretch on its surface, from the bend, from the twist's longer edges (rate^2 width^2 / 12 more than
+        the middle) and from the twist's shear (rate * thickness), as a bend of the board's thickness. Without a
+        twist, its bend.
+        """
+        rate = abs(self.twist) / self.length
+        stretch = self.kappa * PCB_T / 2 + rate**2 * self.width**2 / 12
+        shear = rate * PCB_T
+        greatest = stretch / 2 + math.hypot(stretch / 2, shear / 2)
+        return 2 * greatest / PCB_T
+
+    def points(self, spacing):
+        """Its middle line, about `spacing` apart, as (u, v) from where it leaves the first island, and its bend at
+        each point."""
+        return elastica_points(self.length, self.start, spacing)
+
+    def fit_range(self, limit):
+        """How much shorter and longer it may be before it bends more than `limit` (fit_range)."""
+        return fit_range(self.end, self.turn, self.length, self.start, limit)
+
+
+def fit_range(end, turn, length, start, limit):
+    """How much shorter and longer than `length` the strip may be before it bends more than `limit` (rad/mm), as
+    (shorter, longer) in mm: what the case and the board may be off by. 0 for a side where it bends more already.
+    """
+    room = []
+    for direction in (-1.0, 1.0):
+        near, far = 0.0, 0.3
+        for _ in range(22):
+            middle = (near + far) / 2
+            tightest, _ = elastica_fit(end, turn, np.array([length + direction * middle]), start[None, :])
+            if tightest[0] <= limit:
+                near = middle
+            else:
+                far = middle
+        room.append(near)
+    return tuple(room)
+
+
+def strip_bend(relative, point_a, point_b, along, width, along_b=None):
+    """How a strip from key a's island to key b's bends and twists. relative: b's frame in a's axes; point_a,
+    point_b: where it leaves each island (x, y in its key's axes); along: the way it runs on the flat board, a unit
+    (x, y) in a's axes, and along_b in b's (if not the same). It bends in the plane of `along` and a's z: from point_a,
+    heading along it, to point_b, heading along b's (least_bend); it twists about itself by the angle between the
+    islands about it. width: the strip's, for its twist. Returns a StripBend.
+    """
+    along_b = along if along_b is None else along_b
+    along3, along3_b = np.array([along[0], along[1], 0.0]), np.array([along_b[0], along_b[1], 0.0])
+    side3, side3_b = np.array([-along[1], along[0], 0.0]), np.array([-along_b[1], along_b[0], 0.0])
+    start = np.array([point_a[0], point_a[1], 0.0])
+    end = (relative @ np.array([point_b[0], point_b[1], 0.0, 1.0]))[:3] - start
+    target = (float(end @ along3), float(end[2]))
+    heading = relative[:3, :3] @ along3_b
+    turn = math.atan2(heading[2], heading @ along3)
+    side = relative[:3, :3] @ side3_b
+    twist = math.atan2(side[2], side @ side3)
+    length, kappa, bend_start = least_bend(target, turn)
+    return StripBend(length, kappa, bend_start, twist, target, turn, width)

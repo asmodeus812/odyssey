@@ -16,6 +16,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = 'case/generator/data'
 sys.path.insert(0, REPO)
 from odyssey import (  # noqa: E402
+    LAYOUT,
     LAYOUT_USED,
     WORK,
     Builder,
@@ -39,7 +40,7 @@ def make_layout(bld, work, log, env):
         for line in f:
             if line.startswith(('well_row_gap:', 'well_column_gap:')):
                 say('    ' + line.strip())
-    check_board_bends(os.path.join(target, 'keyframes.json'), env)
+    check_board_bends(os.path.join(target, 'keyframes.json'), bld.cfg, env)
     check_c6_step(os.path.join(target, 'keyframes.json'), bld.cfg)
     moved = moved_boards(os.path.join(DATA, 'keyframes.json'), os.path.join(target, 'keyframes.json'))
     shutil.copy(os.path.join(target, 'keyframes.json'), os.path.join(DATA, 'keyframes.json'))
@@ -78,15 +79,18 @@ def moved_boards(old, new):
     return moved
 
 
-def check_board_bends(keyframes, env):
-    """Stop, in about a second and before anything is replaced, if the key-well board cannot bend to the pinky's
-    number row: pinky_number_row_back takes c0r0 and c1r0 off their column's arc.
+def check_board_bends(keyframes, cfg, env):
+    """Stop, in a few seconds and before anything is replaced, if a neck or a bridge of the key-well boards bends more
+    than the board can (pcb/well/geom.py, KAPPA_MAX).
     """
     sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
     import geom
 
-    settings = [float(env[name]) for name in ('PINKY_NUMBER_ROW_BACK', 'PINKY_STAGGER', 'CURL_C0C1')]
-    problems = geom.number_row_problems(keyframes, *settings)
+    case = cfg.get('case', {})
+    columns = range(0 if case.get('outer_column', True) else 1, 7 if case.get('inner_column', False) else 6)
+    names = ('pinky_number_row_back', 'pinky_stagger', 'curl_c0_c1', 'curl_c2_c3', 'curl_c4', 'curl_c5')
+    settings = {name: float(env[LAYOUT[name][0]]) for name in names}
+    problems = geom.layout_bend_problems(keyframes, columns, settings)
     if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
         problems.append(
             'These values are for well_row_gap %g (well_keycap_profile %s); 0, the measured spacing, or a larger gap'

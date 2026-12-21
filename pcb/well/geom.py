@@ -14,12 +14,12 @@ bending:
 In front of c2 and c3 is a strip for the connectors J1 and J2. It belongs to the island of c3r4, and
 a piece called the spine connects them.
 
-To find the flat shape, the islands are unfolded one after the other, starting from c5r3. At a neck,
-two islands unfold exactly about the line where their planes meet. At the other joints one may end up
-higher than the other, so the joint bends into an S. So does a neck whose line lies outside the gap
-between its islands (pinky_number_row_back moves c0r0 and c1r0 back and below their column's arc):
-it gets the length of its flattest S, two arcs and a straight piece, and the layout file has that
-curve.
+To find the flat shape, the islands are unfolded one after the other, starting from c5r3. A neck gets
+the length that bends it the least (flex_layout.least_bend): the switches hold both its ends flat, and
+a neck a little longer bows, one a little shorter pulls straight. Its bend is the tightest along that
+curve, and where it bends both ways, an S-neck (pinky_number_row_back moves c0r0 and c1r0 back and
+below their column's arc), the layout file has its curve. At the other joints one island may end up
+higher than the other, so the joint bends into an S.
 
 Flat coordinates, in mm: x to the right, y to the back ("north"), seen from the keycaps. KiCad's y
 is the other way round.
@@ -62,7 +62,8 @@ from flex_layout import (  # noqa: E402
     dihedral,
     flat_angle,
     float_points,
-    hinge_point,
+    lay_apart,
+    strip_bend,
     make_outline,
     pcb_frame,
     position_in,
@@ -127,8 +128,7 @@ SPINE_STRIP_HALF_WIDTH = 14.0  # at the strip, fanned out for the routing
 LIP_CLEARANCE = 0.5  # gap from a lip to anything else
 
 KAPPA_MAX = 0.06  # the tightest bend allowed, rad/mm: about 14 degrees over 4.2 mm
-S_ARC_MAX = math.pi / 2  # an arc of an S-neck turns at most this much
-S_STEP = 0.5  # mm between the points of an S-neck's curve in the layout file
+S_STEP = 0.5  # mm between the points of a neck's curve in the layout file
 NUMBER_ROW = ('c0r0', 'c1r0')  # the keys that pinky_number_row_back moves back
 NUMBER_ROW_LEVEL = 'c2r0'  # ... at most until they are level with this one
 
@@ -254,30 +254,32 @@ class KeyTree:
         self.poses[b] = self.poses[a].compose(flat_angle(unfolded), offset)
         return info
 
-    def add_neck(self, a, b):
-        bend = s_neck(self.frames[a], self.frames[b])
-        info = self.attach(a, b) if bend is None else self.attach_s_neck(a, b, bend)
-        info['kappa'] = neck_kappa(self.frames[a], self.frames[b])
-        self.joints.append(Joint('neck', a, b, info))
+    def lay_apart(self, a, b, point_a, point_b, length):
+        """Lay key b flat beside a, so that a point of each is `length` apart (flex_layout.lay_apart). Returns b's
+        frame unfolded, seen from a.
+        """
+        self.poses[b], unfolded = lay_apart(self.poses[a], self.frames[a], self.frames[b], point_a, point_b, length)
+        return unfolded
 
-    def attach_s_neck(self, a, b, bend):
-        """Lay key b flat beside a, so far that the neck between them is as long as its S."""
+    def add_neck(self, a, b):
+        """Lay key b flat beside a, so far that the neck between them has the length that bends it the least."""
         frame_a, frame_b = self.frames[a], self.frames[b]
-        start = frame_a @ np.array([0.0, bend.y_a, 0, 1])
-        end = frame_b @ np.array([0.0, bend.y_b, 0, 1])
-        unfolded = unfold(frame_a, frame_b, (start[:3] + end[:3]) / 2)
-        reach = (unfolded @ np.array([0.0, bend.y_b, 0, 1]))[:2] - (0.0, bend.y_a)
-        distance = float(np.linalg.norm(reach))
-        offset = unfolded[:2, 3] + (bend.length - distance) * reach / distance
-        self.poses[b] = self.poses[a].compose(flat_angle(unfolded), offset)
-        return {
+        bend, a_frame = neck_bend(frame_a, frame_b)
+        north = 1.0 if position_in(frame_a, frame_b)[1] > 0 else -1.0
+        y_a, y_b = (ISLAND_NORTH, ISLAND_SOUTH) if north > 0 else (ISLAND_SOUTH, ISLAND_NORTH)
+        unfolded = self.lay_apart(a, b, (0.0, y_a), (0.0, y_b), bend.length)
+        info = {
             'h': float(unfolded[2, 3]),
             'dihedral': dihedral(frame_a, frame_b),
-            'bend': math.degrees(max(abs(bend.arcs[0]), abs(bend.arcs[2]))),
             'L': bend.length,
+            'kappa': bend.surface_kappa(),
+            'twist': math.degrees(bend.twist),
+            'bend_kappa': bend.kappa,
             'wid': NECK_WIDTH,
-            'curve': bend.points(),
         }
+        if bends_both_ways(bend):
+            info['curve'] = neck_curve(bend, a_frame)[0]
+        self.joints.append(Joint('neck', a, b, info))
 
     def add_column(self, column, start_row):
         """Lay the rest of a column flat, starting from a key that is placed already."""
@@ -303,12 +305,23 @@ class KeyTree:
         y_b = across(y_a)[1]
         missing = max(overhang(y_b, width) - BRIDGE_OVERHANG * width, 0.0)
         y_a -= math.copysign(missing / 2, y_b)
-        end_a, y_b = across(y_a)
-        end_b = self.frames[b] @ np.array([island_edge(-sign), y_b, 0, 1])
-        length = float(np.linalg.norm(end_b[:3] - end_a[:3]))
-        pivot = (end_a[:3] + end_b[:3]) / 2
-        info = self.attach(a, b, pivot, s_bend=(np.array([sign, 0.0]), max(length, 1.0)))
-        info.update(ya=y_a, yb=float(y_b), sx=sign, L=length, wid=width)
+        y_b = float(across(y_a)[1])
+        relative = np.linalg.inv(self.frames[a]) @ self.frames[b]
+        bend = bridge_bend(relative, sign, y_a, y_b, width)
+        edge_a, edge_b = (island_edge(sign), y_a), (island_edge(-sign), y_b)
+        unfolded = self.lay_apart(a, b, edge_a, edge_b, bend.length - 2 * RELIEF_DEPTH)
+        info = {
+            'h': float(unfolded[2, 3]),
+            'dihedral': dihedral(self.frames[a], self.frames[b]),
+            'ya': y_a,
+            'yb': y_b,
+            'sx': sign,
+            'L': bend.length,
+            'wid': width,
+            'kappa': bend.surface_kappa(),
+            'bend_kappa': bend.kappa,
+            'twist': math.degrees(bend.twist),
+        }
         self.joints.append(Joint('bridge', a, b, info))
 
     def c6_gap(self, offset=0.0):
@@ -340,154 +353,69 @@ class KeyTree:
             key_pose.offset = key_pose.offset + most * outwards
 
 
-# ---------------------------------------------------------------- S-necks
-@dataclass
-class SNeck:
-    """The flattest S of a neck, in the cross-section of its column: u along the neck from key a's edge,
-    v up from a's plane. Two arcs of the same radius, with a straight piece between them.
+# ---------------------------------------------------------------- necks
+NECK_BENDS = {}  # neck_bend by where the back key is from the front one: the board and the layout measure the same
+# necks again, and a column that moves as a whole keeps its necks
+
+
+def neck_bend(frame_a, frame_b):
+    """How the neck between two keys of a column bends (flex_layout.strip_bend), and a's frame in the axes of the
+    neck's front key: (StripBend, frame). Measured from the front key, with where the back key is from it rounded to
+    1e-9 mm and rad, so that either key's view, and the same place, always give the same bend to the last digit: the
+    layout's limits and the checks agree.
     """
-
-    north: float  # +1 if key b is behind key a, else -1
-    y_a: float  # the neck's ends, in the y of a and of b
-    y_b: float
-    kappa: float  # 1 / the arcs' radius
-    arcs: tuple  # the first arc's turn (radians, + up), the straight piece's length, the second arc's turn
-
-    @property
-    def length(self):
-        first, straight, second = self.arcs
-        return float((abs(first) + abs(second)) / self.kappa + straight)
-
-    def points(self):
-        """The curve's middle line, every S_STEP mm, as y, z in the axes of key a."""
-        first, straight, second = self.arcs
-        pieces = [(first / self.kappa, math.copysign(self.kappa, first)), (straight, 0.0)]
-        pieces.append((second / self.kappa, math.copysign(self.kappa, second)))
-        u, v, heading = 0.0, 0.0, 0.0
-        points = [(u, v)]
-        for length, kappa in pieces:
-            steps = max(int(math.ceil(abs(length) / S_STEP)), 1)
-            for _ in range(steps):
-                ds = abs(length) / steps
-                turn = kappa * ds
-                chord = ds if turn == 0 else 2 * math.sin(turn / 2) / kappa
-                u += chord * math.cos(heading + turn / 2)
-                v += chord * math.sin(heading + turn / 2)
-                heading += turn
-                points.append((u, v))
-        return [[self.y_a + self.north * u, v] for u, v in points]
+    relative = np.linalg.inv(np.asarray(frame_a, float)) @ np.asarray(frame_b, float)
+    a_in_front = relative[1, 3] > 0
+    back = np.round(relative if a_in_front else np.linalg.inv(relative), 9)
+    key = back.tobytes()
+    if key not in NECK_BENDS:
+        if len(NECK_BENDS) >= 100000:
+            NECK_BENDS.clear()
+        NECK_BENDS[key] = strip_bend(back, (0.0, ISLAND_NORTH), (0.0, ISLAND_SOUTH), (0.0, 1.0), NECK_WIDTH)
+    return NECK_BENDS[key], (np.eye(4) if a_in_front else back)
 
 
-def two_arc_curves(end, turn, radius):
-    """The curves from (0, 0), heading along u, to `end`, heading at the angle `turn`: an arc, a straight
-    piece and an arc, both arcs of this radius and turning at most S_ARC_MAX. As (first arc, straight
-    piece, second arc), the arcs' turns signed.
+def neck_curve(bend, frame):
+    """A neck's middle line, every S_STEP mm, as y and z in the axes of one of its keys (frame: its frame in the axes
+    of the front key, neck_bend), and its bend at each point.
     """
-    curves = []
-    for first in (1.0, -1.0):
-        for second in (1.0, -1.0):
-            centre_a = np.array([0.0, first * radius])
-            centre_b = end + second * radius * np.array([-math.sin(turn), math.cos(turn)])
-            between = centre_b - centre_a
-            distance = float(np.linalg.norm(between))
-            heading = math.atan2(between[1], between[0])
-            if first == second:
-                straight = distance
-            elif distance >= 2 * radius:
-                straight = math.sqrt(distance * distance - 4 * radius * radius)
-                heading += first * math.atan2(2 * radius, straight)
-            else:
-                continue
-            arc_a = (first * heading) % (2 * math.pi)
-            arc_b = (second * (turn - heading)) % (2 * math.pi)
-            if arc_a <= S_ARC_MAX and arc_b <= S_ARC_MAX:
-                curves.append((first * arc_a, straight, second * arc_b))
-    return curves
+    points, bends = bend.points(S_STEP)
+    local = np.linalg.inv(frame) @ np.array([[0.0, ISLAND_NORTH + u, v, 1.0] for u, v in points]).T
+    return local[1:3].T.tolist(), bends
 
 
-def flattest_s(end, turn):
-    """The two-arc curve to `end` and `turn` whose arcs bend the least: kappa, arcs. kappa is inf if even
-    a radius of 1 mm can't get there.
+def bends_both_ways(bend):
+    """Whether a strip bends both ways: then it leaves the corner between the islands (an S-neck), and the case needs
+    its curve."""
+    _, bends = bend.points(S_STEP)
+    return min(bends) < -0.1 * bend.kappa and max(bends) > 0.1 * bend.kappa
+
+
+def bridge_bend(relative, sign, y_a, y_b, width):
+    """How a bridge from key a's side (x sign `sign`, at y_a) to key b's (at y_b) bends and twists; relative: b's frame
+    in a's axes. It bends between the ends of the relief slots beside it (flex_layout.strip_bend).
     """
-    low, high = 0.0, 1.0
-    curves = two_arc_curves(end, turn, 1 / high)
-    if curves:
-        for _ in range(40):
-            middle = (low + high) / 2
-            if two_arc_curves(end, turn, 1 / middle):
-                high = middle
-            else:
-                low = middle
-        radius = 1 / high
-        arcs = min(two_arc_curves(end, turn, radius), key=lambda c: (abs(c[0]) + abs(c[2])) * radius + c[1])
-    else:
-        high, arcs = math.inf, (0.0, 0.0, 0.0)
-    return high, arcs
-
-
-FLATTEST_NECKS = {}  # flattest_neck by its two frames' bytes: the board and the layout measure the same necks again
-
-
-def flattest_neck(frame_a, frame_b):
-    """The flattest S (or C) of the neck between two keys of a column (the same frames: the same SNeck, unchanged)."""
-    frame_a, frame_b = np.asarray(frame_a, float), np.asarray(frame_b, float)
-    key = frame_a.tobytes() + frame_b.tobytes()
-    if key not in FLATTEST_NECKS:
-        if len(FLATTEST_NECKS) >= 100000:
-            FLATTEST_NECKS.clear()
-        FLATTEST_NECKS[key] = measure_flattest_neck(frame_a, frame_b)
-    return FLATTEST_NECKS[key]
-
-
-def measure_flattest_neck(frame_a, frame_b):
-    north = 1.0 if position_in(frame_a, frame_b)[1] > 0 else -1.0
-    y_a, y_b = (ISLAND_NORTH, ISLAND_SOUTH) if north > 0 else (ISLAND_SOUTH, ISLAND_NORTH)
-    to_a = np.linalg.inv(frame_a)
-    end = to_a @ frame_b @ np.array([0.0, y_b, 0, 1])
-    heading = to_a[:3, :3] @ frame_b[:3, 1] * north
-    target = np.array([north * (end[1] - y_a), end[2]])
-    kappa, arcs = flattest_s(target, math.atan2(heading[2], north * heading[1]))
-    return SNeck(north, y_a, y_b, kappa, arcs)
-
-
-def s_neck(frame_a, frame_b):
-    """The flattest S of the neck between two keys of a column, or None if it bends into a C: where
-    the line where the two planes meet lies in the gap between the islands. Else one island lies below
-    the other's plane, and unfolding about that line would make the neck too short, or negative.
-    """
-    bend = flattest_neck(frame_a, frame_b)
-    start = (frame_a @ np.array([0.0, bend.y_a, 0, 1]))[:3]
-    end = (frame_b @ np.array([0.0, bend.y_b, 0, 1]))[:3]
-    hinge = hinge_point(frame_a, frame_b)
-    along_a, along_b = frame_a[:3, 1] * bend.north, frame_b[:3, 1] * bend.north
-    in_gap = (hinge - start) @ along_a >= 0 and (end - hinge) @ along_b >= 0
-    return None if in_gap else bend
+    start = (island_edge(sign) - sign * RELIEF_DEPTH, y_a)
+    end = (island_edge(-sign) + sign * RELIEF_DEPTH, y_b)
+    return strip_bend(relative, start, end, (sign, 0.0), width)
 
 
 def bridge_kappa(frames, a, b):
-    """How tightly the bridge from key a to key b bends (rad/mm), as shape_bridge measures it. frames: the boards'
-    frames of both keys.
+    """How tightly the bridge from key a to key b bends (rad/mm), with its twist, as add_bridge lays it. frames: the
+    boards' frames of both keys.
     """
     tree = KeyTree.__new__(KeyTree)  # only these two keys, a where the flat board starts
     tree.frames, tree.poses, tree.joints = frames, {a: Pose()}, []
     tree.add_bridge(a, b, *BRIDGES[a, b])
-    shape_bridge(tree, tree.joints[-1])
     return tree.joints[-1].info['kappa']
 
 
 def neck_kappa(frame_a, frame_b):
-    """How tightly the neck between two keys of a column bends (rad/mm): an S-neck its flattest S, else the dihedral
-    over the gap between the islands, laid flat. The board (add_neck) and the layout's limit both take it from here.
+    """How tightly the neck between two keys of a column bends (rad/mm), with its twist (StripBend.surface_kappa), at
+    the length the board gives it. The board (add_neck), the layout's limit and the settings' check all take it from
+    here.
     """
-    bend = s_neck(frame_a, frame_b)
-    if bend is None:
-        bend = flattest_neck(frame_a, frame_b)
-        flat = unfold(frame_a, frame_b) @ np.array([0.0, bend.y_b, 0, 1])
-        gap = float(np.linalg.norm(flat[:2] - (0.0, bend.y_a)))
-        kappa = math.radians(dihedral(frame_a, frame_b)) / max(gap, 0.1)
-    else:
-        kappa = bend.kappa
-    return kappa
+    return neck_bend(frame_a, frame_b)[0].surface_kappa()
 
 
 def joint_kappa(a, b, plate_a, plate_b):
@@ -509,9 +437,9 @@ def joint_kappa(a, b, plate_a, plate_b):
 
 # ---------------------------------------------------------------- the number row of the pinky
 def number_row_kappa(frames, key):
-    """How tightly the neck from the key in front of a number-row key bends, at least (rad/mm)."""
+    """How tightly the neck from the key in front of a number-row key bends (rad/mm)."""
     column = int(key[1])
-    return flattest_neck(frames[key_id(column, 1)], frames[key]).kappa
+    return neck_kappa(frames[key_id(column, 1)], frames[key])
 
 
 def back_direction(frames):
@@ -561,39 +489,69 @@ def number_row_ranges(frames, back, limit, step=0.1):
     return ranges
 
 
-def check_number_row(frames):
-    """The necks to c0r0 and c1r0 bend too tightly: pinky_number_row_back takes them off their column's arc."""
-    for key in NUMBER_ROW:
-        kappa = number_row_kappa(frames, key)
-        if kappa > KAPPA_MAX:
+def check_bends(tree):
+    """Necks and bridges that bend more than KAPPA_MAX: the key layout (tools/assets.py inputs) refuses those."""
+    for joint in tree.joints:
+        kappa = joint.info.get('kappa')
+        if kappa is not None and kappa > KAPPA_MAX:
             yield (
-                f'the board between {key_id(int(key[1]), 1)} and {key} bends to a radius of {1 / kappa:.1f} mm, but'
-                f' {1 / KAPPA_MAX:.1f} is the least: change pinky_number_row_back, or raise pinky_stagger or'
-                ' well_row_gap, or lower curl_c0_c1 (python tools/assets.py inputs says which values work)'
+                f'the {joint.kind} between {joint.a} and {joint.b} bends to a radius of {1 / kappa:.1f} mm, but'
+                f' {1 / KAPPA_MAX:.1f} is the least: make the key layout again (python tools/assets.py inputs),'
+                ' which says what to change'
             )
 
 
-def number_row_problems(keyframes, back, stagger, curl):
-    """For tools/assets.py inputs, in about a second, from keyframes.json: what is wrong with the board under
-    the pinky's number row (pinky_number_row_back, pinky_stagger and curl_c0_c1 as they are set).
+CURL_SETTINGS = {  # the [layout] setting that curls each column
+    0: 'curl_c0_c1',
+    1: 'curl_c0_c1',
+    2: 'curl_c2_c3',
+    3: 'curl_c2_c3',
+    4: 'curl_c4',
+    5: 'curl_c5',
+    6: 'curl_c5',
+}
+
+
+def well_joints(keys):
+    """The necks and bridges between these well keys: (a, b), as the board joins them."""
+    joints = []
+    for column in COLUMNS:
+        rows = sorted(int(key[3]) for key in keys if key[1] == str(column))
+        joints += [(key_id(column, row), key_id(column, row + 1)) for row in rows[:-1] if row + 1 in rows]
+    return joints + [pair for pair in BRIDGES if set(pair) <= set(keys)]
+
+
+def layout_bend_problems(keyframes, columns, settings):
+    """For tools/assets.py inputs, in a few seconds, from keyframes.json: the necks and bridges of the key-well boards
+    that bend more than KAPPA_MAX. columns: those the boards have (outer_column, inner_column); settings: [layout]'s.
     """
     with open(keyframes) as f:
-        keys = json.load(f)['keys']
-    plates = {key['id']: np.array(key['matrix'], float) for key in keys}
-    frames = {key: pcb_frame(plate, 'L') for key, plate in plates.items()}
-    worst = max(NUMBER_ROW, key=lambda key: number_row_kappa(frames, key))
-    kappa = number_row_kappa(frames, worst)
+        plates = {key['id']: np.array(key['matrix'], float) for key in json.load(f)['keys']}
+    keys = [key for key in plates if key[0] == 'c' and int(key[1]) in columns]
+    back, stagger = settings['pinky_number_row_back'], settings['pinky_stagger']
     problems = []
-    if kappa > KAPPA_MAX:
-        limit = number_row_limit(plates, back)
-        ranges = number_row_ranges(frames, back, limit)
-        allowed = ' or '.join(f'{a:.1f} to {math.floor(b * 10 + 1e-6) / 10:.1f}' for a, b in ranges) or 'nothing'
-        problems.append(
-            f'pinky_number_row_back {back:g} bends the key-well board between {key_id(int(worst[1]), 1)} and'
-            f' {worst} to a radius of {1 / kappa:.1f} mm, but {1 / KAPPA_MAX:.1f} mm is the least. With'
-            f' pinky_stagger {stagger:g} and curl_c0_c1 {curl:g} it may be {allowed} (at {limit:.2f} the number'
-            ' row is level with c2r0); a higher pinky_stagger or a lower curl_c0_c1 allows more'
-        )
+    for a, b in well_joints(keys):
+        kappa = joint_kappa(a, b, plates[a], plates[b])
+        if kappa > KAPPA_MAX:
+            at = f'the key-well board between {a} and {b} bends to a radius of {1 / kappa:.1f} mm, but'
+            at += f' {1 / KAPPA_MAX:.1f} mm is the least'
+            if {a, b} & set(NUMBER_ROW) and back > 0:
+                frames = {key: pcb_frame(plate, 'L') for key, plate in plates.items()}
+                limit = number_row_limit(plates, back)
+                ranges = number_row_ranges(frames, back, limit)
+                allowed = ' or '.join(f'{x:.1f} to {math.floor(y * 10 + 1e-6) / 10:.1f}' for x, y in ranges)
+                curl = settings['curl_c0_c1']
+                at += (
+                    f'. With pinky_stagger {stagger:g} and curl_c0_c1 {curl:g}, pinky_number_row_back (now {back:g})'
+                    f' may be {allowed or "nothing"} (at {limit:.2f} the number row is level with c2r0); a higher'
+                    ' pinky_stagger or a lower curl_c0_c1 allows more'
+                )
+            elif a[1] == b[1]:
+                curl = CURL_SETTINGS[int(a[1])]
+                at += f': lower {curl} (now {settings[curl]:g}) or set a larger well_row_gap'
+            else:
+                at += ': set a larger well_column_gap'
+            problems.append(at)
     return problems
 
 
@@ -657,14 +615,7 @@ def shape_bridge(tree, joint):
     joint.shape = Polygon(points).convex_hull
 
     gap = float(np.linalg.norm(pose_a([(edge_a, y_a)])[0] - pose_b([(edge_b, y_b)])[0]))
-    gap += 2 * RELIEF_DEPTH
-    step = abs(info['h'])
-    # the S is two equal arcs
-    info.update(
-        gap=gap,
-        bend=math.degrees(math.atan2(2 * step, gap)) + info['dihedral'] / 2,
-        kappa=4 * step / gap**2 + math.radians(info['dihedral']) / gap,
-    )
+    info['gap'] = gap + 2 * RELIEF_DEPTH  # it bends between the ends of the relief slots (add_bridge: bridge_bend)
     return relief_slots(pose_a, sign, y_a, half) + relief_slots(pose_b, -sign, y_b, half)
 
 
@@ -1166,12 +1117,12 @@ def joint_report(joint):
     line = f"{joint.kind:6s} {joint.a}-{joint.b}: dihedral {info['dihedral']:5.1f}"
     if 'gap' in info:
         line += f" gap {info['gap']:5.2f}"
-    if 'bend' in info:
-        line += f" h {info['h']:+5.2f} bend/end {info['bend']:5.1f} deg"
+    if 'twist' in info:
+        line += f" twist {info['twist']:+5.1f} deg, bend alone {info['bend_kappa']:.4f}"
     if 'kappa' in info:
-        line += f" kappa {info['kappa']:.3f}"
-        if info['kappa'] > KAPPA_MAX * 1.35:
-            line += ' HIGH'
+        line += f" kappa {info['kappa']:.4f} (radius {1 / max(info['kappa'], 1e-9):.1f} mm)"
+    if 'fit' in info:
+        line += f" fits {-info['fit'][0]:+.3f}..{info['fit'][1]:+.3f} mm"
     if 'flat_len' in info:
         line += f" flat {info['flat_len']:.1f}"
     return line
@@ -1221,8 +1172,11 @@ def build(side):
         *check_strip(tree, islands, strip),
         *check_connectors(tree, strip, outline),
         *check_outline(outline),
-        *check_number_row(tree.frames),
+        *check_bends(tree),
     ]
+    for joint in tree.joints:  # for the report: how much the case and the board may be off by at each neck
+        if joint.kind == 'neck':
+            joint.info['fit'] = neck_bend(tree.frames[joint.a], tree.frames[joint.b])[0].fit_range(KAPPA_MAX)
     document = layout_document(side, tree, strip, lips, outline_rings, problems)
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)

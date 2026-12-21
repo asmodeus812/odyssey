@@ -54,11 +54,13 @@ from flex_layout import (  # noqa: E402
     float_points,
     hinge_axis,
     hinge_point,
+    lay_apart,
     make_outline,
     pcb_frame,
     position_in,
     read_holders,
     rings,
+    strip_bend,
     unfold,
 )
 
@@ -270,20 +272,51 @@ class Board:
         self.g = self.signs['U2']  # direction of U3 in x
         # in the keys' axes
         self.islands = {key: island_outline(key, self.signs[key], back_strip) for key in KEYS}
+        # where the line where the U2 and U3 planes meet crosses the U2|U3 neck: the middle of the bend
+        self.u_hinge_x = self.hinge_x_at('U2', 'U3', sum(U_NECK_Y) / 2)
         self.poses = {'U2': Pose()}
-        unfolded = unfold(self.frames['U2'], self.frames['U3'])
-        self.poses['U3'] = Pose(flat_angle(unfolded), *unfolded[:2, 3])
-        # the line where the U2 and U3 planes meet runs along y
-        self.u_hinge_x = float(self.hinge_in('U2', 'U3')[0])
+        u2_end, u3_end, along, along_u3 = self.u_neck_ends()
+        self.u_neck = self.strip_bend('U2', 'U3', u2_end, u3_end, along, U_NECK_Y[1] - U_NECK_Y[0], along_u3)
+        self.poses['U3'], _ = lay_apart(self.poses['U2'], self.frames['U2'], self.frames['U3'], u2_end, u3_end,
+                                        self.u_neck.length)
         self.parts = []  # polygons that make up the board
         self.owners = []  # (key, polygon): the key that each part of the board bends along with
         self.no_vias = []
         self.joints = []
 
+    def strip_bend(self, a, b, point_a, point_b, along, width, along_b=None):
+        """How a strip from a's island (at point_a, in a's axes) to b's (point_b) bends (flex_layout.strip_bend)."""
+        relative = np.linalg.inv(self.frames[a]) @ self.frames[b]
+        return strip_bend(relative, point_a, point_b, along, width, along_b)
+
+    def u_neck_ends(self):
+        """Where the U2|U3 neck may start to bend, U_NECK_BEND / 2 to either side of the line where the planes of U2
+        and U3 meet, in U2's axes and, folded over that line, in U3's; and the way it runs in each: (point in U2,
+        point in U3, along in U2, along in U3)."""
+        g, half, middle = self.g, U_NECK_BEND / 2, sum(U_NECK_Y) / 2
+        folded = np.linalg.inv(unfold(self.frames['U2'], self.frames['U3']))  # U2's flat axes to U3's
+        in_u3 = folded @ np.array([self.u_hinge_x + g * half, middle, 0.0, 1.0])
+        return (self.u_hinge_x - g * half, middle), tuple(in_u3[:2]), (g, 0.0), tuple(folded[:2, 0] * g)
+
+    def t_neck_ends(self, a, b):
+        """Where the neck between two lower keys leaves each island, and the way it runs: the middle of the back
+        strip at the edge facing the other key."""
+        side = 1.0 if position_in(self.frames[a], self.frames[b])[1] > 0 else -1.0  # is b behind or in front of a?
+        y_a, y_b = (T_Y1, T_Y0) if side > 0 else (T_Y0, T_Y1)
+        return (np.mean(back_strip(self, a)), y_a), (np.mean(back_strip(self, b)), y_b), (0.0, side)
+
+    def t_neck_bend(self, a, b):
+        return self.strip_bend(a, b, *self.t_neck_ends(a, b), T_NECK_WIDTH)
+
     def hinge_in(self, a, b):
         """A point on the line where the planes of a and b meet, in a's axes."""
         point = hinge_point(self.frames[a], self.frames[b])
         return (np.linalg.inv(self.frames[a]) @ np.r_[point, 1])[:2]
+
+    def hinge_x_at(self, a, b, y):
+        """The x, in a's axes, where the line where the planes of a and b meet crosses y."""
+        point, direction = self.hinge_in(a, b), self.hinge_direction_in(a, b)
+        return float(point[0] + direction[0] * (y - point[1]) / direction[1])
 
     def hinge_direction_in(self, a, b):
         axis, _ = hinge_axis(self.frames[a], self.frames[b])
@@ -408,9 +441,10 @@ def unfold_t_row(board, root, tab_end):
     direction = reach / length
 
     poses = {**board.poses, 'N': Pose(angle, *(offset + excess * direction))}
-    for a, b in T_NECKS:
-        unfolded = unfold(board.frames[a], board.frames[b])
-        poses[b] = poses[a].compose(flat_angle(unfolded), unfolded[:2, 3])
+    for a, b in T_NECKS:  # each neck as long as bends it the least
+        point_a, point_b, _ = board.t_neck_ends(a, b)
+        length = board.t_neck_bend(a, b).length
+        poses[b], _ = lay_apart(poses[a], board.frames[a], board.frames[b], point_a, point_b, length)
     return poses, step, excess
 
 
@@ -553,11 +587,12 @@ def add_u_neck(board):
             'A': 'U2',
             'B': 'U3',
             'dihedral': turn,
-            'gap': U_NECK_BEND,
+            'gap': board.u_neck.length,
             'width': U_NECK_Y[1] - U_NECK_Y[0],
             'where': 'behind the keys, on the hinge line',
             'hinge_x': x,
-            'kappa': math.radians(turn) / U_NECK_BEND,
+            'kappa': board.u_neck.surface_kappa(),
+            'twist': math.degrees(board.u_neck.twist),
         }
     )
 
@@ -632,9 +667,10 @@ def add_t_neck(board, a, b):
 
     middle_a = pose_a([(np.mean(xs_a), y_a)])[0]
     middle_b = pose_b([(np.mean(xs_b), y_b)])[0]
-    gap = float(np.linalg.norm(middle_a - middle_b))
+    gap = float(np.linalg.norm(middle_a - middle_b))  # the length that bends it the least (unfold_t_row)
     hinge_offset = abs((middle_a + middle_b) / 2 - origin) @ normal
     turn = board.dihedral(a, b)
+    bend = board.t_neck_bend(a, b)
     board.joints.append(
         {
             'kind': 'neck',
@@ -643,7 +679,8 @@ def add_t_neck(board, a, b):
             'dihedral': turn,
             'gap': gap,
             'width': T_NECK_WIDTH,
-            'kappa': math.radians(turn) / gap,
+            'kappa': bend.surface_kappa(),
+            'twist': math.degrees(bend.twist),
             'hinge_off': float(abs(hinge_offset)),
             'where': 'back of the gap, on the hinge line',
         }
