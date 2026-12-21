@@ -29,6 +29,7 @@ from step_profile import section_geometry, step_profile  # noqa: E402
 
 MIN_ANGLE = 5.0  # degrees: a triangle with a smaller angle is called a sliver
 RIM_DEPTH = 1.5  # the rim is the top part of a step's face, this high
+ON_FACE = 0.05  # mm: a place this near a face is on it (the most the built face may be off its profile)
 TURN_PIECES = 16  # face_turns weighs a face by its area within TURN_REACH: it cuts it into TURN_PIECES^2 pieces
 # To measure thickness, a ray goes from a face into the material until it comes out. If it comes out
 # through a face that doesn't point roughly the other way, it has passed a solid edge, not a thin
@@ -311,6 +312,7 @@ def face_turns(step, mesh, visible, tree):
     """How much a step's face turns every TURN_LENGTH along it, as (degrees, place): the mean normal of its faces within
     TURN_REACH of each place, each by its area within that reach (case_steps.turn_model holds the face's turns as this
     measures them). A face's area within the reach: its share of TURN_PIECES^2 equal pieces whose centres are within.
+    Only the places on the built face count: where the step runs on into the rim, its end would be all they reach.
     """
     every = int(round(TURN_LENGTH / np.median(np.linalg.norm(np.diff(step['P'], axis=0), axis=1))))
     stations = np.nonzero(step['valid'] & (np.abs(step['lam'] - step['lam0']) < 1e-6))[0][::every]
@@ -335,10 +337,12 @@ def face_turns(step, mesh, visible, tree):
         near = near[np.linalg.norm(mesh.centres[visible[near]] - place, axis=1) - size[near] < TURN_REACH]
         near = visible[near]
         near = near[mesh.normals[near] @ normal > np.cos(np.radians(30))]
+        nearest = trimesh.triangles.closest_point(mesh.corners[near], np.tile(place, (len(near), 1)))
+        on_face = (np.linalg.norm(nearest - place, axis=1) < ON_FACE).any()
         within = np.linalg.norm(np.einsum('pk,fkc->fpc', pieces, mesh.corners[near]) - place, axis=2) < TURN_REACH
         area = mesh.areas[near] * within.mean(1)
         mean = None
-        if area.sum() > 0:
+        if on_face and area.sum() > 0:
             mean = (mesh.normals[near] * area[:, None]).sum(0)
             mean = mean / max(np.linalg.norm(mean), 1e-12)
         return mean
