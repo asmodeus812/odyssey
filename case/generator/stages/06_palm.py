@@ -21,7 +21,8 @@ The flank is the strip of the top beside the thumbs. It is one straight slope th
 palm.
 
 Last, the left and right sides are raised to RIM_SIDES as smooth curves, and the shelf is tilted up to match. The lip
-in front of the bottom row is raised to RIM_FRONT, and runs onto the thumbs' lip as one curve.
+in front of the bottom row is raised to RIM_FRONT, and runs onto the thumbs' lip as one curve. Behind the thumbs the
+edge becomes one arch.
 
 The fill is the part of the palm in front of the thumbs. The rules above all meet there, and adding
 them up would make it bumpy. So it is instead the smoothest surface that joins what is around it.
@@ -48,8 +49,8 @@ Provides: rim_points, rim_z, rim_tree  the rim: points every rim_step, heights, 
           smoothstep                   helper
 """
 
-from scipy.interpolate import BSpline, CubicHermiteSpline
-from scipy.optimize import brentq
+from scipy.interpolate import BPoly, BSpline, CubicHermiteSpline
+from scipy.optimize import brentq, nnls
 
 # ---- the finished palm's heights (the settings). The apex is measured from the edge of the thumb opening in front of
 # it (apex_height). The front heights are from the desk with the keys not lifted, so they rise with the keys by
@@ -1156,8 +1157,44 @@ def raised_front(z):
     return rise
 
 
+# ---------------------------------------------------------------- the edge behind the thumbs
+# The deck, the dip between the openings, the flank and the raised side each run along this edge in their own way, and
+# added up they make it wave. So there, as beside the little finger, the edge is one arch, from the top of the rise
+# beside B to the back corner of the thumbs' outer side. It ends at the rules' heights. In between, and around the
+# corner onto the outer side, it bends one way only, and is otherwise as close to the rules as it can be.
+def arch_behind_thumbs(z):
+    """The rim's heights, with that arch."""
+    n = len(rim_points)
+    outer_side = np.flatnonzero((rim_points @ thumb_side_normal > outer_edge - 1.0) & ~on_main_edge)
+    corner = int(outer_side[np.argmax(rim_points[outer_side, 1])])
+    step = 1 if rim_points[(corner + 1) % n, 1] > rim_points[corner - 1, 1] else -1
+    behind = [corner]
+    while thumb_share[(behind[-1] + step) % n] > 0.5 and len(behind) < n:
+        behind.append((behind[-1] + step) % n)
+    behind = np.array(behind[::-1])
+    rule = z[behind]
+    slopes = np.gradient(rule, rim_step)
+    # the rise ends where it is no steeper than the line from there to the edge's top
+    steepest = int(np.argmax(slopes))
+    top = steepest + int(np.argmax(rule[steepest:]))
+    k = np.arange(steepest, top + 1)
+    start = int(k[np.argmax(slopes[k] * (top - k) * rim_step <= rule[top] - rule[k])])
+    behind, rule = behind[start:], rule[start:]
+    # How far the arch is below the corner's tangent, t from there back: the turn at the corner, then the bend, in
+    # shares that are never negative (nnls), so it bends one way. The start's height is asked for far more strongly than
+    # the others.
+    t = np.linspace(1, 0, len(rule))
+    tangent = rule[-1] - slopes[-1] * (len(rule) - 1) * rim_step * t
+    sinks = np.stack([t] + [BPoly(share[:, None], [0, 1]).antiderivative(2)(t) for share in np.eye(3)], 1)
+    weight = np.where(t == 1, 1e3, 1.0)
+    shares = nnls(sinks * weight[:, None], (tangent - rule) * weight)[0]
+    z = z.copy()
+    z[behind] = tangent - sinks @ shares
+    return z
+
+
 SHELF_PLANE = SHELF_PLANE + np.array([SHELF_TILT * shelf_level_y, 0, -SHELF_TILT])
-rim_z = rim_z + rim_lift(rim_points, rim_z)
+rim_z = arch_behind_thumbs(rim_z + rim_lift(rim_points, rim_z))
 front_rise_z = raised_front(rim_z) if FRONT_RISE else np.zeros(len(rim_points))
 rim_z = rim_z + front_rise_z
 outline_z = outline_z + outline_lift(outline_points)

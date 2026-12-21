@@ -1208,13 +1208,34 @@ def build_flat_sheet(step=0.2):
 flat_sheet = build_flat_sheet()
 
 
+def build_thumb_edge_sheet(step=0.2):
+    """What brings the flat onto the edge behind the thumbs. Past its straight part nothing holds the flat there, and it
+    bulges above the edge. This is the smoothest correction that puts it on the edge and goes back to 0 behind it, over
+    about THUMB_BAND.
+    """
+    corner_x, corner_y = slope_edge_x(u2_back_corner[1]), u2_back_corner[1]
+    axis_x = np.arange(corner_x - 5, corner_x + SOLVED_FROM_RIM + 10, step)
+    axis_y = np.arange(corner_y - 8.9, corner_y + 20, step)
+    Q = grid_points(axis_x, axis_y)
+    x, y = Q.T
+    offset = slope_edge_offset(Q)
+    on_edge = shapely.contains_xy(joined_opening, x, y) & (y < corner_y) & (offset > STRAIGHT_END + 2.5)
+    on_edge &= shapely.distance(joined_opening.exterior, shapely.points(x, y)) < 1.5 * step
+    missing = np.where(on_edge, top_spline.ev(y, x) - flat_sheet.ev(y, x), 0.0)
+    weight = np.full(len(x), (step / THUMB_BAND) ** 4)
+    return thin_plate(axis_x, axis_y, np.zeros(len(x)), weight, on_edge | (offset > SOLVED_FROM_RIM), missing)
+
+
+thumb_edge_sheet = build_thumb_edge_sheet()
+
+
 def slope_flat(Q, z):
     """Height of the flat at the points Q. z is the top's height there."""
     x, y = Q.T
     offset = slope_edge_offset(Q)
     keep = smootherstep((offset - RISE_CHORD + 1.0) / (FLAT_REACH + 2.0 - RISE_CHORD))
     keep = np.maximum(keep, smootherstep((y - rise_full_y - 1.1) / 1.4) * (offset > 5))
-    return flat_sheet.ev(y, x) + (z - top_spline.ev(y, x)) * keep
+    return flat_sheet.ev(y, x) + thumb_edge_sheet.ev(y, x) + (z - top_spline.ev(y, x)) * keep
 
 
 # ---- the corner between B, c5r2 and c6r2
