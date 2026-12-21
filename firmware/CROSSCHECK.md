@@ -67,6 +67,10 @@ halves:
 | 30 to 33 | c5, from r3 to r0        |
 | 34 to 36 | c6, from r0 to r2        |
 
+This is the board with all columns. A board made without the outer or the inner column (`outer_column`, `inner_column`)
+skips its LEDs, and the ones after them move up. The connectors' pins, the rows and the columns stay the same: the pin
+of a column that is left out goes nowhere.
+
 ## Power and the add-on connector
 
 - The LEDs and the add-on connector run on VCC, the nice!nano's 3.3 V output (pad 21). The firmware can switch VCC off

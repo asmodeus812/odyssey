@@ -1169,6 +1169,8 @@ class Builder:
         log = make_empty(os.path.join(make_folder(WORK, 'pcb'), 'pcb.log'))
         target = os.path.join(self.out, 'pcb')
         env = dict(self.env, RENDERS=os.path.join(target, 'renders'))
+        settings = {**generator_defaults(), **case_settings(self.cfg)}
+        env.update({name: '%g' % settings[name] for name in ('OUTER', 'INNER')})  # the columns the key-well board has
         no_route = self.args.no_route
         if no_route:
             env['NOROUTE'] = '1'

@@ -11,6 +11,10 @@ bending:
   loop     a U in front of the bottom row, for columns at different heights: c2 to c3, c3 to c4
   arm      an L from c6 to c5
 
+The outer column (c0) and the inner column (c6) can be left out, as in the case: OUTER=0 and INNER=1 in the environment
+are odyssey.toml's outer_column = false and inner_column = true. The board then has no keys and no joint there; the rest
+of it, and what is on the connectors' pins, stays the same.
+
 In front of c2 and c3 is a strip for the connectors J1 and J2. It belongs to the island of c3r4, and
 a piece called the spine connects them.
 
@@ -73,6 +77,11 @@ from flex_layout import (  # noqa: E402
 )
 
 COLUMNS = range(7)
+LEFT_OUT = {
+    column
+    for column, variable, default in ((0, 'OUTER', 1), (6, 'INNER', 0))
+    if not float(os.environ.get(variable, default))
+}
 ROOT_KEY = 'c5r3'
 STRIP_KEY = 'c3r4'  # the key whose island the strip belongs to
 
@@ -137,12 +146,15 @@ def key_id(column, row):
     return f'c{column}r{row}'
 
 
-def key_frames(side):
+def made_plates():
+    """The frames of the keys that the boards are made for (the left half's): the applied layout's, without the columns
+    that are left out.
+    """
     meta = read_holders()
     return {
-        key: pcb_frame(np.array(matrix, float).reshape(4, 4), side)
+        key: np.array(matrix, float).reshape(4, 4)
         for key, matrix in zip(meta['ids'], meta['trsfs'])
-        if key.startswith('c')
+        if key.startswith('c') and int(key[1]) not in LEFT_OUT
     }
 
 
@@ -200,11 +212,11 @@ class Joint:
 
 class KeyTree:
     """Where every key is on the flat board, and the joints between them. plates: the keys' frames (the left half's,
-    as in keyframes.json), if not those of the applied layout.
+    as in keyframes.json), without c0 or c6 if the board is.
     """
 
-    def __init__(self, side, plates=None, cut=None):
-        self.frames = key_frames(side) if plates is None else {k: pcb_frame(m, side) for k, m in plates.items()}
+    def __init__(self, side, plates, cut=None):
+        self.frames = {k: pcb_frame(m, side) for k, m in plates.items()}
         self.cut = cut or {}  # a key's island's rectangles where it is cut back (island_cuts)
         self.rows = {c: sorted(int(k[3]) for k in self.frames if k[1] == str(c)) for c in COLUMNS}
         self.poses = {ROOT_KEY: Pose()}
@@ -221,14 +233,16 @@ class KeyTree:
         self.add_column(2, 4)
         self.add_bridge('c2r4', 'c1r3', *BRIDGES['c2r4', 'c1r3'])
         self.add_column(1, 3)
-        self.add_bridge('c1r2', 'c0r2', *BRIDGES['c1r2', 'c0r2'])
-        self.add_column(0, 2)
-        # c6 is placed beside c5r1, the key nearest to it; the arm that holds it can bend to suit
-        self.attach('c5r1', 'c6r1', self.midpoint('c5r1', 'c6r1'))
-        self.add_column(6, 1)
-        self.place_c6()
-        turn = dihedral(self.frames['c5r3'], self.frames['c6r2'])
-        self.joints.append(Joint('arm', 'c5r3', 'c6r2', {'h': 0.0, 'dihedral': turn}))
+        if self.rows[0]:
+            self.add_bridge('c1r2', 'c0r2', *BRIDGES['c1r2', 'c0r2'])
+            self.add_column(0, 2)
+        if self.rows[6]:
+            # c6 is placed beside c5r1, the key nearest to it; the arm that holds it can bend to suit
+            self.attach('c5r1', 'c6r1', self.midpoint('c5r1', 'c6r1'))
+            self.add_column(6, 1)
+            self.place_c6()
+            turn = dihedral(self.frames['c5r3'], self.frames['c6r2'])
+            self.joints.append(Joint('arm', 'c5r3', 'c6r2', {'h': 0.0, 'dihedral': turn}))
 
     def midpoint(self, a, b):
         return (self.frames[a][:3, 3] + self.frames[b][:3, 3]) / 2
@@ -795,7 +809,7 @@ def make_lip(tree, column, end, key, x, y):
 
 def make_lips(tree, strip):
     lips = []
-    for column in COLUMNS:
+    for column in (c for c in COLUMNS if tree.rows[c]):
         top_key = key_id(column, tree.rows[column][0])
         lips.append(make_lip(tree, column, 'top', top_key, 0.0, ISLAND_NORTH))
         key, x, y = bottom_lip_position(tree, strip, column)
@@ -893,24 +907,20 @@ def key_boards(key):
 
 
 @functools.lru_cache(maxsize=None)
-def island_cuts(plates=None):
+def island_cuts():
     """case_steps.board_trims at every step of the well (case_steps.layout_step), with the case's default settings:
     {key: [(side, (cuts of the left board's rectangles, of the right's))]}, in the left half's key axes, side +1 or -1
-    in x; and the problems: a cut nearer than EDGE_GAP to copper (case_steps.trim_rooms). plates: the left half's
-    key frames, as a tuple of (key, frame) (default: the applied layout's).
+    in x; and the problems: a cut nearer than EDGE_GAP to copper (case_steps.trim_rooms).
     """
     here = os.path.join(HERE, '..', '..', 'case')
     sys.path[:0] = [os.path.join(here, 'generator'), os.path.join(here, 'source', 'layout')]
     import case_steps  # noqa: E402  the case's steps (and their rule for the boards)
     import envelopes  # noqa: E402
 
-    if plates is None:
-        meta = read_holders()
-        plates = tuple((k, np.array(m, float).reshape(4, 4)) for k, m in zip(meta['ids'], meta['trsfs']) if k[0] == 'c')
-    keys = [{'id': k, 'M': np.asarray(m, float), 'u': 1.0} for k, m in plates]
+    keys = [{'id': k, 'M': np.asarray(m, float), 'u': 1.0} for k, m in made_plates().items()]
     rule = case_steps.rule({})
     cuts, problems = {}, []
-    for column in range(6):
+    for column in range(min(int(key['id'][1]) for key in keys), max(int(key['id'][1]) for key in keys)):
         left, right = ([key for key in keys if key['id'][1] == str(c)] for c in (column, column + 1))
         step = case_steps.layout_step(rule, left, right, envelopes.WELL_PROFILE, key_boards)
         if step is not None:
@@ -1105,9 +1115,11 @@ def strip_document(strip):
 
 def no_via_areas(tree):
     """Where the board bends and no via may be: the arm, between its islands (as the thumb board's joints)."""
-    arm = next(joint for joint in tree.joints if joint.kind == 'arm')
-    free = arm.shape.difference(tree.island(arm.a)).difference(tree.island(arm.b))
-    return [[rings(piece) for piece in shapely.get_parts(free) if piece.area > 1e-6]]
+    areas = []
+    for arm in (joint for joint in tree.joints if joint.kind == 'arm'):  # none without c6
+        free = arm.shape.difference(tree.island(arm.a)).difference(tree.island(arm.b))
+        areas.append([rings(piece) for piece in shapely.get_parts(free) if piece.area > 1e-6])
+    return areas
 
 
 def layout_document(side, tree, strip, lips, outline_rings, problems):
@@ -1181,7 +1193,7 @@ def shape_board(tree):
 
 def build(side):
     cuts, cut_problems = island_cuts()
-    tree = KeyTree(side, cut=cut_rectangles(cuts, side))
+    tree = KeyTree(side, made_plates(), cut_rectangles(cuts, side))
     strip, lips, islands, outline, outline_rings = shape_board(tree)
 
     problems = [

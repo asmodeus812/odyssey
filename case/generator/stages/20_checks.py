@@ -65,7 +65,6 @@ def dump_fold_data(folder):
     fold = dict(
         FXK=keys,
         FLATP=left_flat_pieces,
-        CUT=well_layout.get('cut_off', []),  # what the well board loses with the columns that are left out (stage 02)
         PCB_T=BOARD_THICKNESS,
         BP=controller_box,
         bz=(controller_box_z0, controller_box_z1),

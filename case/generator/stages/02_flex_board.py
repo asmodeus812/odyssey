@@ -114,13 +114,18 @@ def board_mid_z(kid):
 
 # ---------------------------------------------------------------- are they the boards of these keys?
 def check_board(board, side):
-    """Stop if a board was made for keys in other places, or can't be made."""
+    """Stop if a board was made for other keys or for keys in other places, or can't be made."""
     layout = load_layout(board, side)
+    own_keys = {kid for kid in KEY if kid.startswith('c') == (board == 'well')}
+    if set(layout['keys']) != own_keys:
+        sys.exit(
+            'the boards in pcb/ were made with other columns than outer_column and inner_column ask for (pcb/%s, %s).'
+            ' First run: python -m odyssey build pcb' % (board, side)
+        )
     mirror = np.array([-1.0 if side == 'R' else 1.0, 1.0, 1.0])
     # the well's are in the key layout's heights, the thumbs' in the case's before the keys were lifted
     heights = np.array([0.0, 0.0, (floor_z if board == 'well' else 0.0) - KEY_LIFT])
-    for kid in [kid for kid in layout['keys'] if kid in KEY]:  # not those of a column that is left out
-        key = layout['keys'][kid]
+    for kid, key in layout['keys'].items():
         board_frame, key_matrix = np.asarray(key['M'], float)[:3], KEY[kid]['M'][:3]
         normal, place = key_matrix[:, 2], key_matrix[:, 3] + BOARD_MID_Z * key_matrix[:, 2]
         moved = np.abs(board_frame[:, 3] * mirror - heights - place).max()
@@ -170,53 +175,6 @@ def local_to_world(kid, layout_matrix):
 # ---------------------------------------------------------------- keys on the boards
 def island_of(layout, kid):
     return Polygon(layout['keys'][kid].get('island', layout.get('island')))
-
-
-def cut_off(layout, kid, y, out):
-    """What a well board loses when the joint that leaves a key's island at its side `out` (+1 or -1 in the key's x), at
-    y, is cut along that side: the region, and the cut: a point on it and the direction from it into the board, flat."""
-    pose, island = layout['keys'][kid]['pose'], island_of(layout, kid)
-    x0, y0, x1, y1 = island.bounds
-    # the joint leaves the island's side straight out: cut where it leaves
-    across = island.intersection(LineString([(x0, y), (x1, y)])).bounds
-    edge, far = (across[2], x1 + 1e3) if out > 0 else (x0 - 1e3, across[0])
-    beside = Polygon(local_to_flat(pose, shapely.box(edge, y0, far, y1).exterior.coords)).difference(
-        Polygon(local_to_flat(pose, island.exterior.coords))
-    )
-    outline = Polygon(layout['outline'][0], layout['outline'][1:]).buffer(0)
-    middle = Point(local_to_flat(pose, island.centroid.coords)[0])
-    board = next(q for q in shapely.get_parts(outline.difference(beside)) if q.contains(middle))
-    origin, inward = local_to_flat(pose, [(edge, 0.0), (edge - out, 0.0)])
-    return dict(region=outline.difference(board), origin=origin, inward=inward - origin)
-
-
-def without_columns(layout):
-    """A well board's layout without the pieces of the columns that are left out: c6's strip, which hangs on the arm
-    from c5r3, and c0's keys, which hang on the bridge from c1r2."""
-    cuts = []
-    for joint in layout['joints']:
-        if joint['kind'] == 'arm' and not INNER_COLUMN:
-            start, turn = flat_to_local(layout['keys'][joint['A']]['pose'], joint['path'][:2])
-            cuts.append(cut_off(layout, joint['A'], start[1], 1.0 if turn[0] > start[0] else -1.0))
-        elif joint['kind'] == 'bridge' and joint['B'] not in KEY:
-            cuts.append(cut_off(layout, joint['A'], joint['ya'], joint['sx']))
-    outline = Polygon(layout['outline'][0], layout['outline'][1:]).buffer(0)
-    # the largest part: rounding can leave a sliver beside a cut
-    board = max(shapely.get_parts(outline.difference(unary_union([cut['region'] for cut in cuts]))), key=shapely.area)
-    return dict(
-        layout,
-        cut_off=cuts,
-        keys={kid: key for kid, key in layout['keys'].items() if kid in KEY},
-        joints=[joint for joint in layout['joints'] if joint['A'] in KEY and joint['B'] in KEY],
-        lips=[lip for lip in layout['lips'] if lip['key'] in KEY],
-        outline=[np.asarray(ring.coords, float).tolist() for ring in [board.exterior, *board.interiors]],
-    )
-
-
-if not (OUTER_COLUMN and INNER_COLUMN):
-    well_layout = without_columns(well_layout)
-    if BOARD_UNION:
-        right_well_layout = mirror_layout(without_columns(load_layout('well', 'R')))
 
 
 def board_keys(layout, right_layout, board):

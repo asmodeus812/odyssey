@@ -33,10 +33,10 @@ rim_thumb = 4.5           # mm   how high the lip around the thumb keys stands a
                           #      (split_offset), meeting it without a crease. The palm rest stays as it is
 outer_column = true       # the outer column: the keys outside the Q column, in every row (Tab, Shift). false leaves it
                           #      out: the Q column is then the outermost, and the same outer side stands beside it, so
-                          #      the case is narrower. The key-well board must be without it too (README)
+                          #      the case is narrower. `build pcb` makes the key-well board without it too
 inner_column = false      # the inner column: the 3 keys beside 5, T and G. false leaves it out: the shelf behind the
-                          #      thumbs sits lower and slopes less, and the case is lower at its back inner corner. The
-                          #      boards stay the same: cut the inner column's strip off the key-well board (README)
+                          #      thumbs sits lower and slopes less, and the case is lower at its back inner corner.
+                          #      `build pcb` makes the key-well board without it too
 
 # -- outline
 back_margin = 9.0         # mm   case strip behind the middle of the number-row keycaps, where it is thinnest: 7 to 30.

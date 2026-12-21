@@ -56,7 +56,7 @@ COLUMN_NETS = ['COL_0', 'COL_1', 'COL_2', 'COL_3', 'COL_4', 'COL_5', 'COL_6']
 ROW_NETS = ['ROW_0', 'ROW_1', 'ROW_2', 'ROW_3', 'ROW_4']
 
 # The LED chain, as (column, row). It goes along one column after the other, and changes columns
-# only where the board has a joint. No joint carries it more than twice.
+# only where the board has a joint. No joint carries it more than twice. A board without c0 or c6 skips their LEDs.
 LED_CHAIN = (
     [(0, row) for row in (0, 1, 2, 3, 4)]
     + [(1, row) for row in (2, 1, 0, 3, 4)]
@@ -96,7 +96,8 @@ def pin_nets():
 # ---------------------------------------------------------------- keys
 def add_keys(board, flat_map):
     keys = sorted((int(key[1]), int(key[3])) for key in flat_map.keys)
-    assert sorted(LED_CHAIN) == keys, 'LED chain must cover every key'
+    led_chain = [key for key in LED_CHAIN if key in keys]
+    assert sorted(led_chain) == keys, 'LED chain must cover every key'
     for column, row in keys:
         fb.add_key(
             board,
@@ -109,7 +110,7 @@ def add_keys(board, flat_map):
             row_net=ROW_NETS[row],
             socket_pads=('2', '1'),
             column_net=COLUMN_NETS[column],
-            led=fb.led_nets(LED_CHAIN.index((column, row)), len(LED_CHAIN), 'WELL_RET'),
+            led=fb.led_nets(led_chain.index((column, row)), len(led_chain), 'WELL_RET'),
         )
 
 
