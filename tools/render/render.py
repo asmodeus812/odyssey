@@ -47,6 +47,7 @@ HOLDERS = os.path.join(CASE_DATA, 'holders_L.meta.json')
 
 MM = 0.001  # metres
 ACCENT_KEYS = {'c0r0', 'T3'}
+UPPER_THUMB_KEYS = {'U2', 'U3'}  # with the number row's cap (components/source/keys.py)
 PREVIEW_SAMPLES = 32
 PREVIEW_WIDTH = 800  # pixels
 
@@ -419,7 +420,12 @@ def add_keys(collection, with_switches, left_out):
             switch = add_object('switch_' + key['id'], switch_mesh, collection)
             switch.matrix_world = frame
             switches.append(switch)
-        name = 'thumb_' + key['size'] if key['row'] is None else 'r%d' % key['row']
+        if key['id'] in UPPER_THUMB_KEYS:
+            name = 'thumb_upper'
+        elif key['row'] is None:
+            name = 'thumb_' + key['size']
+        else:
+            name = 'r%d' % key['row']
         if name not in cap_meshes:
             cap_meshes[name] = load_cap_mesh(collection, name)
         cap = add_object('cap_' + key['id'], cap_meshes[name], collection)
