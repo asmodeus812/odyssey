@@ -204,14 +204,17 @@ class Grid:
         layers = path // self.size
         return path[np.flatnonzero(layers[1:] != layers[:-1])] % self.size
 
-    def straight_runs(self, path):
-        """Split a path into straight runs of nodes, which meet at bends and break at vias."""
+    def straight_runs(self, path, joints=frozenset()):
+        """Split a path into straight runs of nodes, which meet at bends and break at vias, and also
+        meet at the joints: nodes where another path of the net ends. KiCad joins a track only by its
+        ends, so a path that ends on the middle of another's run would hang loose there."""
         path = path.tolist()
         runs = []
         run = path[:1]
         for node in path[1:]:
             same_layer = node // self.size == run[-1] // self.size
-            if same_layer and (len(run) < 2 or node - run[-1] == run[-1] - run[-2]):
+            straight = len(run) < 2 or node - run[-1] == run[-1] - run[-2]
+            if same_layer and straight and run[-1] not in joints:
                 run.append(node)
             else:
                 runs.append(run)
@@ -613,8 +616,9 @@ class Router:
         for net, paths in self.paths.items():
             name = self.net_name[net]
             width = TRACK_WIDTH[self.track_kind[net]]
+            joints = {int(end) for path in paths for end in (path[0], path[-1])}
             for path in paths:
-                for run in grid.straight_runs(path):
+                for run in grid.straight_runs(path, joints):
                     if len(run) > 1:
                         layer = 'F' if run[0] < grid.size else 'B'
                         start, end = grid.xy(run[0] % grid.size), grid.xy(run[-1] % grid.size)
