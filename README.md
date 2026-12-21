@@ -8,11 +8,11 @@
 
 ![Left half, exploded](bin/renders/exploded_L_labelled.png)
 
-Odyssey is a wireless split keyboard with 37 keys per half: 32 in a curved key well and 5 in a thumb cluster. In the key
-well the columns are staggered, curved and tilted towards your hand. Every key takes an MX-style switch in a hot-swap
-socket (no soldering of switches) and has its own RGB LED. Each half runs [ZMK](https://zmk.dev), an open-source
-keyboard firmware, on a nice!nano controller. It charges through a USB-C port in the back wall and has a window for an
-optional 0.91" OLED display. The case is resin-printed and has a palm rest.
+Odyssey is a wireless split keyboard with 34 keys per half: 29 in a curved key well and 5 in a thumb cluster. A setting
+adds an inner column of 3 more. In the key well the columns are staggered, curved and tilted towards your hand. Every
+key takes an MX-style switch in a hot-swap socket (no soldering of switches) and has its own RGB LED. Each half runs
+[ZMK](https://zmk.dev), an open-source keyboard firmware, on a nice!nano controller. It charges through a USB-C port in
+the back wall and has a window for an optional 0.91" OLED display. The case is resin-printed and has a palm rest.
 
 3D models of the left half, viewable on GitHub:
 
@@ -30,7 +30,7 @@ differ, so you order six designs. See [Order the boards](#order-the-boards).
 
 | Board                            | Qty    | Carries                      | File                                                           |
 | -------------------------------- | ------ | ---------------------------- | -------------------------------------------------------------- |
-| Key-well board, left and right   | 1 each | the 32 key-well keys         | `bin/pcb/well_L_gerbers.zip`, `well_R_gerbers.zip`             |
+| Key-well board, left and right   | 1 each | the 29 key-well keys         | `bin/pcb/well_L_gerbers.zip`, `well_R_gerbers.zip`             |
 | Thumb board, left and right      | 1 each | the 5 thumb keys             | `bin/pcb/thumbs_L_gerbers.zip`, `thumbs_R_gerbers.zip`         |
 | Controller board, left and right | 1 each | nice!nano, power, connectors | `bin/pcb/controller_L_gerbers.zip`, `controller_R_gerbers.zip` |
 
@@ -50,12 +50,12 @@ The flat cables (FFC: flexible flat cable, 1.0 mm pitch) connect the key-well an
 
 | Part                                | Qty                         | Model                                                                | Store                                                                                                                                                                                          | Notes                                                                                   |
 | ----------------------------------- | --------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| MX-compatible switch                | 74 (37 per half)            | any MX, 3-pin or 5-pin                                               | [splitkb](https://splitkb.com/collections/switches)                                                                                                                                            |                                                                                         |
-| Keycap                              | 74: 68 x 1u, 6 x 1.25u      | any MX-stem set                                                      | [splitkb](https://splitkb.com/collections/keycaps); 1.25u: [SP Keyboards](https://spkeyboards.com/products/dsa-1-25-space)                                                                     | The 1.25u caps go on the three lower thumb keys; other sizes: `thumb_key_size`          |
-| Hot-swap socket                     | 74                          | HanElectricity CPG151101S11-16 (MX)                                  | [LCSC](https://www.lcsc.com/product-detail/C41430893.html)                                                                                                                                     | Kailh's CPG151101S11 fits too. Take the MX type, not Choc                               |
-| RGB LED                             | 74                          | Opsco SK6812MINI-E                                                   | [LCSC](https://www.lcsc.com/product-detail/C5149201.html)                                                                                                                                      | Reverse mount: it shines through the board                                              |
-| Diode                               | 74                          | 1N4148W, SOD-123                                                     | [LCSC](https://www.lcsc.com/product-detail/C81598.html)                                                                                                                                        |                                                                                         |
-| Capacitor                           | 74                          | 100 nF, 50 V, X7R, 1206, for example Samsung CL31B104KBCNNNC         | [LCSC](https://www.lcsc.com/product-detail/C24497.html)                                                                                                                                        |                                                                                         |
+| MX-compatible switch                | 68 (34 per half)            | any MX, 3-pin or 5-pin                                               | [splitkb](https://splitkb.com/collections/switches)                                                                                                                                            |                                                                                         |
+| Keycap                              | 68: 62 x 1u, 6 x 1.25u      | any MX-stem set                                                      | [splitkb](https://splitkb.com/collections/keycaps); 1.25u: [SP Keyboards](https://spkeyboards.com/products/dsa-1-25-space)                                                                     | The 1.25u caps go on the three lower thumb keys; other sizes: `thumb_key_size`          |
+| Hot-swap socket                     | 68                          | HanElectricity CPG151101S11-16 (MX)                                  | [LCSC](https://www.lcsc.com/product-detail/C41430893.html)                                                                                                                                     | Kailh's CPG151101S11 fits too. Take the MX type, not Choc                               |
+| RGB LED                             | 68                          | Opsco SK6812MINI-E                                                   | [LCSC](https://www.lcsc.com/product-detail/C5149201.html)                                                                                                                                      | Reverse mount: it shines through the board                                              |
+| Diode                               | 68                          | 1N4148W, SOD-123                                                     | [LCSC](https://www.lcsc.com/product-detail/C81598.html)                                                                                                                                        |                                                                                         |
+| Capacitor                           | 68                          | 100 nF, 50 V, X7R, 1206, for example Samsung CL31B104KBCNNNC         | [LCSC](https://www.lcsc.com/product-detail/C24497.html)                                                                                                                                        |                                                                                         |
 | Flat-cable connector, 16-pin        | 4                           | HDGC 1.0-B-16PB                                                      | [LCSC](https://www.lcsc.com/product-detail/C2914032.html)                                                                                                                                      | Must be the surface-mount type: 1.0-B-16P and -16PWB don't fit                          |
 | Flat-cable connector, 10-pin        | 4                           | HDGC 1.0-B-10PB                                                      | [LCSC](https://www.lcsc.com/product-detail/C2914027.html)                                                                                                                                      |                                                                                         |
 | Flat-cable connector, 8-pin         | 2 (optional)                | HDGC 1.0-B-8PB                                                       | [LCSC](https://www.lcsc.com/product-detail/C2914025.html)                                                                                                                                      | Add-on port; not needed for the keyboard or the display                                 |
@@ -94,8 +94,8 @@ Upload each of the six zip files in `bin/pcb/` to JLCPCB as its own design, with
 
 | Board                   | Size             | Material and thickness |
 | ----------------------- | ---------------- | ---------------------- |
-| Key-well board (L, R)   | 156.8 x 131.6 mm | FR4, 2 layers, 0.6 mm  |
-| Thumb board (L, R)      | 57.0 x 61.5 mm   | FR4, 2 layers, 0.6 mm  |
+| Key-well board (L, R)   | 138.1 x 132.9 mm | FR4, 2 layers, 0.6 mm  |
+| Thumb board (L, R)      | 58.1 x 60.9 mm   | FR4, 2 layers, 0.6 mm  |
 | Controller board (L, R) | 45.1 x 86.1 mm   | FR4, 2 layers, 1.6 mm  |
 
 - Change the thickness to 0.6 mm for the key-well and thumb boards. They are standard FR4, not flex boards. Slots cut
@@ -156,7 +156,7 @@ The left half connects to the computer. The right half connects only to the left
 
 Once the case is closed, use keys instead of the reset button. Hold the top inner key of the right half (the Mod key)
 and press the inner key of the second row, on the half you want to flash. Both halves must be on and connected to each
-other.
+other. Both keys are in the inner column: without it, first [give them other places](#keys-of-the-inner-column).
 
 To change the keymap or the display, see [Change the keymap](#change-the-keymap) and
 [Display options](#display-options).
@@ -281,8 +281,8 @@ never to each other.
    is not fully seated.
 2. Unplug USB. The right half must still type through the left, and both halves must work on battery.
 3. All LEDs on each half light up at start: 34, or 37 with the inner column, and 5 fewer without the outer one. If they
-   stop at one key, check that key's LED. The LEDs of a half switch off after 30 seconds idle. The right half counts only
-   its own keys.
+   stop at one key, check that key's LED. The LEDs of a half switch off after 30 seconds idle. The right half counts
+   only its own keys.
 4. With displays: each half shows its status. Left: connection, battery, layer. Right: battery and link to the left
    half.
 5. Your computer shows the battery level. The keyboard sends that of both halves, but many computers show only the left
@@ -292,6 +292,15 @@ never to each other.
 
 Each table shows one half from above; the first column of the left table and the last column of the right table are the
 outer column.
+
+### Keys of the inner column
+
+The inner column is left out by default (`inner_column`), but the keymap still has keys there: the Mod key, the number
+pad key and the two bootloader keys. Without the column you can't reach the Mod layer, which has Bluetooth, the lighting
+and the bootloader, or the number pad. Before you flash, move those keys to places you have, for example Mod to a thumb
+key: see [Change the keymap](#change-the-keymap).
+
+### Layers
 
 Base layer, left half:
 
@@ -431,16 +440,16 @@ These are under `[case]` and change only the printed parts. Lengths are in mm.
 
 #### Keys and lips
 
-| Setting         | Default | Range                            | What it does                                                                                                                                                                   | Usage                                 |
-| --------------- | ------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
-| `key_clearance` | 1.0     | 0.5 to 1.1                       | Gap between each keycap and the edge of its opening. If the thumb keys must move for it, the build asks you to run `python tools/assets.py inputs`                             | Keycaps wider than OEM or Cherry      |
-| `keycap_height` | 16.0    | 10 to 18                         | Space kept free above each thumb key's plate for its keycap                                                                                                                    | Tall thumb keycaps, such as SA or MT3 |
-| `rim_side`      | 6.5     | 0 to 10.5, below `keycap_height` | Height of the left and right sides of the case above the plates                                                                                                                | Looks                                 |
-| `rim_front`     | 5.0     | 0 to 6.5, below `keycap_height`  | Height of the edge in front of the bottom row above the plates                                                                                                                 | Looks                                 |
-| `rim_back`      | 5.0     | 0 to 8, below `keycap_height`    | Height of the edge behind the number row above the plates. At least 3.15 at the default layout; the build says the least                                                       | Looks                                 |
-| `rim_thumb`     | 4.5     | 0 to 6, below `keycap_height`    | Height of the edge around the thumb keys above their plates                                                                                                                    | Looks                                 |
-| `outer_column`  | true    | true or false                    | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The key-well board must be without them too | Hands that never use the outer column |
-| `inner_column`  | false   | true or false                    | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The key-well board must have them too                                        | More keys for the index finger        |
+| Setting         | Default | Range                            | What it does                                                                                                                                                                                    | Usage                                 |
+| --------------- | ------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `key_clearance` | 1.0     | 0.5 to 1.1                       | Gap between each keycap and the edge of its opening. If the thumb keys must move for it, the build asks you to run `python tools/assets.py inputs`                                              | Keycaps wider than OEM or Cherry      |
+| `keycap_height` | 16.0    | 10 to 18                         | Space kept free above each thumb key's plate for its keycap                                                                                                                                     | Tall thumb keycaps, such as SA or MT3 |
+| `rim_side`      | 6.5     | 0 to 10.5, below `keycap_height` | Height of the left and right sides of the case above the plates                                                                                                                                 | Looks                                 |
+| `rim_front`     | 5.0     | 0 to 6.5, below `keycap_height`  | Height of the edge in front of the bottom row above the plates                                                                                                                                  | Looks                                 |
+| `rim_back`      | 5.0     | 0 to 8, below `keycap_height`    | Height of the edge behind the number row above the plates. At least 3.15 at the default layout; the build says the least                                                                        | Looks                                 |
+| `rim_thumb`     | 4.5     | 0 to 6, below `keycap_height`    | Height of the edge around the thumb keys above their plates                                                                                                                                     | Looks                                 |
+| `outer_column`  | true    | true or false                    | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The key-well board is made without them too: run `build pcb` | Hands that never use the outer column |
+| `inner_column`  | false   | true or false                    | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The key-well board is made with them too: run `build pcb`                                     | More keys for the index finger        |
 
 #### Outline
 
@@ -528,20 +537,20 @@ The settings under `[layout]` move the keys. Moved keys need new boards and a ne
 In the setting names, `c0` is the outer pinky column, `c1` to `c5` are the Q to T columns and `c6` is the short inner
 column.
 
-| Setting                 | Default            | Range                         | What it does                                                                                                                                                                                           | Usage                                                                |
-| ----------------------- | ------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `pinky_stagger`         | 0                  | -2 to 6                       | How much further the outer pinky and Q columns sit towards you. Below 0 they move away                                                                                                                 | Short pinkies, or long ones (below 0)                                |
-| `curl_c0_c1`            | 12.5               | 5 to 20                       | How far the number-row and Q-row keys of the outer pinky and Q columns curl up towards you                                                                                                             | Pinkies that curl                                                    |
-| `curl_c2_c3`            | 5                  | 0 to 10                       | The same for the W and E columns                                                                                                                                                                       | Ring and middle fingers that curl                                    |
-| `curl_c4`               | 7.5                | 0 to 14                       | The same for the R column                                                                                                                                                                              | Index fingers that curl                                              |
-| `curl_c5`               | 12.5               | 0 to 14                       | The same for the T column and the inner column                                                                                                                                                         | Index fingers that curl                                              |
-| `roll_c4`               | 5                  | 0 to 8                        | How far the R column tilts sideways, inner edge up. The T and inner columns tilt with it                                                                                                               | Index fingers that meet the inner columns at an angle                |
-| `roll_c5`               | 10                 | 4 to 14                       | How far the T column tilts in total. With a large `curl_c5` the T and inner columns can touch, and the layout stops                                                                                    | Index fingers that reach far in to the T column                      |
-| `well_row_gap`          | 0.6                | 0, or 0.3 to 1.2              | Least gap between keycaps in a column; the rows move to it. 0 keeps the measured spacing. At most 1.1 at the default layout; if it is too much, `inputs` says what to change                           | Short fingers (rows closer), or fingertips that catch the next row   |
-| `well_column_gap`       | 0.6, 0.9 for "dsa" | 0, or 0.3 ("dsa": 0.9) to 2.2 | Least gap between keycaps of neighbouring columns; the columns move sideways to it. 0 keeps the measured spacing. Needs a `key_clearance` of at least about half of it; the build says the least       | Narrow hands (columns closer), or fingers that catch the next column |
-| `pinky_number_row_back` | 0                  | 0 to 21.88                    | How far the number-row keys of the outer pinky and Q columns move straight back. At the default gaps, at most 0 with `pinky_stagger` 0, 2.9 with 2, 3.4 with 4 and 4.4 with 6; `inputs` says the limit | Pressing the pinky columns' number-row keys with the ring finger     |
-| `c6_counter_roll`       | 10                 | 8 to 20                       | How much of the T column's tilt the inner column takes back. Too little, and the layout stops: the case would need a step between the two                                                              | A flatter inner column for the index finger                          |
-| `well_keycap_profile`   | "oem"              | "oem", "cherry" or "dsa"      | Keycap profile of the key well. The keys are spaced for it and the case leaves room for it. It also sets the default and the least `well_column_gap`                                                   | Keycap sets in the Cherry or DSA profile                             |
+| Setting                 | Default            | Range                         | What it does                                                                                                                                                                                             | Usage                                                                |
+| ----------------------- | ------------------ | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `pinky_stagger`         | 0                  | -2 to 6                       | How much further the outer pinky and Q columns sit towards you. Below 0 they move away                                                                                                                   | Short pinkies, or long ones (below 0)                                |
+| `curl_c0_c1`            | 12.5               | 5 to 20                       | How far the number-row and Q-row keys of the outer pinky and Q columns curl up towards you                                                                                                               | Pinkies that curl                                                    |
+| `curl_c2_c3`            | 5                  | 0 to 10                       | The same for the W and E columns                                                                                                                                                                         | Ring and middle fingers that curl                                    |
+| `curl_c4`               | 7.5                | 0 to 14                       | The same for the R column                                                                                                                                                                                | Index fingers that curl                                              |
+| `curl_c5`               | 12.5               | 0 to 14                       | The same for the T column and the inner column                                                                                                                                                           | Index fingers that curl                                              |
+| `roll_c4`               | 5                  | 0 to 8                        | How far the R column tilts sideways, inner edge up. The T and inner columns tilt with it                                                                                                                 | Index fingers that meet the inner columns at an angle                |
+| `roll_c5`               | 10                 | 4 to 14                       | How far the T column tilts in total. With a large `curl_c5` the T and inner columns can touch, and the layout stops                                                                                      | Index fingers that reach far in to the T column                      |
+| `well_row_gap`          | 0.6                | 0, or 0.3 to 1.2              | Least gap between keycaps in a column; the rows move to it. 0 keeps the measured spacing. At most 1.1 at the default layout; if it is too much, `inputs` says what to change                             | Short fingers (rows closer), or fingertips that catch the next row   |
+| `well_column_gap`       | 0.6, 0.9 for "dsa" | 0, or 0.3 ("dsa": 0.9) to 2.2 | Least gap between keycaps of neighbouring columns; the columns move sideways to it. 0 keeps the measured spacing. Needs a `key_clearance` of at least about half of it; the build says the least         | Narrow hands (columns closer), or fingers that catch the next column |
+| `pinky_number_row_back` | 0                  | 0 to 21.88                    | How far the number-row keys of the outer pinky and Q columns move straight back. At the default gaps, at most 1.5 with `pinky_stagger` 0, 1.6 with 2, 1.7 with 4 and 1.9 with 6; `inputs` says the limit | Pressing the pinky columns' number-row keys with the ring finger     |
+| `c6_counter_roll`       | 10                 | 8 to 20                       | How much of the T column's tilt the inner column takes back. Too little, and the layout stops: the case would need a step between the two                                                                | A flatter inner column for the index finger                          |
+| `well_keycap_profile`   | "oem"              | "oem", "cherry" or "dsa"      | Keycap profile of the key well. The keys are spaced for it and the case leaves room for it. It also sets the default and the least `well_column_gap`                                                     | Keycap sets in the Cherry or DSA profile                             |
 
 #### Thumb keys
 
@@ -566,7 +575,7 @@ Change the values in `odyssey.toml`, then run these in order:
 .venv/bin/python -m odyssey build case
 ```
 
-`inputs` and `build case` stop and say why if the layout can't be built. `build pcb` takes about 2 hours and needs
+`inputs` and `build case` stop and say why if the layout can't be built. `build pcb` takes about half an hour and needs
 everything in [How the code is organised](#how-the-code-is-organised). Then order the new boards from `bin/pcb/`: the
 sizes in [Order the boards](#order-the-boards) are for the default layout. To go back to it, undo the change and run
 `git restore case/generator/data pcb bin/pcb`.
@@ -586,10 +595,10 @@ sizes in [Order the boards](#order-the-boards) are for the default layout. To go
 You can also run one step, for example `.venv/bin/python -m odyssey build pcb`. The command is in `odyssey.py`. Logs and
 half-finished files go to `out/`. `case`, `pcb` and `renders` also remake the 3D models in `bin/case/`.
 
-`case` and `renders` need only the setup in [Change the case](#change-the-case). `pcb` takes about 2 hours and replaces
-the finished boards in `pcb/`. It also needs KiCad 10 (`flatpak install flathub org.kicad.KiCad`), gcc, ImageMagick and
-zip; `assembly` needs only KiCad. `firmware` needs make, and Docker or Podman. If something is missing, the build says
-so before it starts.
+`case` and `renders` need only the setup in [Change the case](#change-the-case). `pcb` takes about half an hour and
+replaces the finished boards in `pcb/`. It also needs KiCad 10 (`flatpak install flathub org.kicad.KiCad`), gcc,
+ImageMagick and zip; `assembly` needs only KiCad. `firmware` needs make, and Docker or Podman. If something is missing,
+the build says so before it starts.
 
 - `case/generator/generator.py` runs the numbered files in `case/generator/stages/` one after another, as if they were
   one long script.
