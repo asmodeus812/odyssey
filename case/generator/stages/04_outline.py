@@ -490,7 +490,7 @@ def keeps_boards(outline):
     return (
         outline is not None
         and outline.contains(board_plan)
-        and outline.exterior.distance(board_plan) >= BOARD_WALL
+        and outline.exterior.distance(board_plan) >= BOARD_WALL - 1e-6
     )
 
 
