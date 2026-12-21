@@ -101,6 +101,15 @@ else:
 BOARD_THICKNESS = float(well_layout['pcb_t'])
 BOARD_HALF = BOARD_THICKNESS / 2
 BOARD_MID_Z = float(well_layout['z_mid'])  # height of the middle of the board, in a key's own axes
+# The well's board springs up where it is bent, and then pushes on the switches. So the case holds it this much lower
+# (its rests, stage 09), but not in the home row, where the board is bent least.
+BOARD_PRESS = setting('RESTPRESS', 0.15)
+
+
+def board_mid_z(kid):
+    """The height of the middle of a key's board in the case, in the key's own axes."""
+    is_pressed = kid in well_layout['keys'] and not kid.endswith('r2')
+    return BOARD_MID_Z - (BOARD_PRESS if is_pressed else 0.0)
 
 
 # ---------------------------------------------------------------- are they the boards of these keys?
@@ -154,7 +163,7 @@ def local_to_world(kid, layout_matrix):
         turn = np.round(turn, 0)
     local = np.eye(4)
     local[:3, :3] = turn
-    local[2, 3] = BOARD_MID_Z
+    local[2, 3] = board_mid_z(kid)
     return key_matrix @ local
 
 

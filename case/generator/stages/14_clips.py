@@ -212,7 +212,7 @@ tuck_sweep = m3.Manifold.batch_boolean(
 )
 # So do the switch holders, which the room above leaves alone. Where the rows are close, the upper row's front edge
 # catches the bottom of the holder in front of it.
-for name, holder in zip(holders_meta['ids'], clipped_holders):
+for name, holder in zip(HOLDER_IDS, clipped_holders):
     in_way = holder ^ tuck_sweep
     if in_way.volume() > 1e-6:
         body = body - in_way

@@ -58,6 +58,9 @@ FILLET_GAP_SHARE = setting('FK', 0.45)  # or over this share of the gap between 
 # below, says why.
 WALL_EPSILON = setting('EPSW', 0.05)
 SWITCH_ROOM_WALL = setting('SWRW', 1.3)  # see switch_rooms
+REST_INSET = 0.1  # mm: the board's rests (with_rests) stay this far off the switch's hole,
+REST_FAR, REST_HALF = 8.6, 7.3  # reach this far sideways from the key's middle, and this far to the front and back
+HOLDER_IDS = [kid for kid in holders_meta['ids'] if kid in KEY]  # the keys of the holders, in their order
 PLATE_CUT = 0.01  # mm: a switch's cavity goes on this far above its plate, through it
 
 floor_domain = unary_union([main_opening, joined_opening]).buffer(FLOOR_REACH, join_style=1)
@@ -1471,6 +1474,23 @@ def load_holders():
     return holders
 
 
+def with_rests(kid, holder):
+    """The holder of a key-well key with the board's rests: a strip on both sides of the switch, down to the board.
+
+    A holder ends above the board. The strips go on down to where the board is held (board_mid_z). They stand on the
+    island, the flat part of the key's board, on the left and on the right board.
+    """
+    if kid not in well_layout['keys']:
+        return holder
+    foot = board_mid_z(kid) + BOARD_HALF
+    strips = []
+    for side in (-1, 1):
+        low, high = sorted((side * (envelopes.HOLDER_HOLE + REST_INSET), side * REST_FAR))
+        block = m3.Manifold.cube([high - low, 2 * REST_HALF, 1.0 - envelopes.HOLDER_DEPTH - foot])
+        strips.append(block.translate([low, -REST_HALF, foot]).transform(KEY[kid]['M'][:3, :4]))
+    return m3.Manifold.batch_boolean([holder] + strips, m3.OpType.Add)
+
+
 def clip_holder(holder, open_well):
     """A holder without the parts that would stand out of the floor beside its own plate.
 
@@ -1505,7 +1525,7 @@ def switch_rooms(open_well):
 switch_cavities = [switch_cavity(i) for i in range(len(KEYS))]
 open_well = prism(grown_opening, -50, 300) - floor_solid.translate([0, 0, -WALL_EPSILON])
 body = shell - m3.Manifold.batch_boolean(switch_cavities + [switch_rooms(open_well)], m3.OpType.Add)
-holders = load_holders()
+holders = [with_rests(kid, holder) for kid, holder in zip(HOLDER_IDS, load_holders())]
 clipped_holders = [clip_holder(holder, open_well) for holder in holders]
 body = m3.Manifold.batch_boolean([body] + clipped_holders, m3.OpType.Add)
 floor_solid = open_well = None  # each as large as the fine grid
