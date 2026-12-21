@@ -280,8 +280,9 @@ never to each other.
    nothing (see [Usage](#usage)). If you tapped Kp, tap it again. A dead row or column usually means a flat cable that
    is not fully seated.
 2. Unplug USB. The right half must still type through the left, and both halves must work on battery.
-3. All 37 LEDs on each half light up at start. If they stop at one key, check that key's LED. The LEDs of a half switch
-   off after 30 seconds idle. The right half counts only its own keys.
+3. All LEDs on each half light up at start: 34, or 37 with the inner column, and 5 fewer without the outer one. If they
+   stop at one key, check that key's LED. The LEDs of a half switch off after 30 seconds idle. The right half counts only
+   its own keys.
 4. With displays: each half shows its status. Left: connection, battery, layer. Right: battery and link to the left
    half.
 5. Your computer shows the battery level. The keyboard sends that of both halves, but many computers show only the left
@@ -430,14 +431,16 @@ These are under `[case]` and change only the printed parts. Lengths are in mm.
 
 #### Keys and lips
 
-| Setting         | Default | Range                            | What it does                                                                                                                                       | Usage                                 |
-| --------------- | ------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `key_clearance` | 1.0     | 0.5 to 1.1                       | Gap between each keycap and the edge of its opening. If the thumb keys must move for it, the build asks you to run `python tools/assets.py inputs` | Keycaps wider than OEM or Cherry      |
-| `keycap_height` | 16.0    | 10 to 18                         | Space kept free above each thumb key's plate for its keycap                                                                                        | Tall thumb keycaps, such as SA or MT3 |
-| `rim_side`      | 6.5     | 0 to 10.5, below `keycap_height` | Height of the left and right sides of the case above the plates                                                                                    | Looks                                 |
-| `rim_front`     | 5.0     | 0 to 6.5, below `keycap_height`  | Height of the edge in front of the bottom row above the plates                                                                                     | Looks                                 |
-| `rim_back`      | 5.0     | 0 to 8, below `keycap_height`    | Height of the edge behind the number row above the plates. At least 3.15 at the default layout; the build says the least                           | Looks                                 |
-| `rim_thumb`     | 4.5     | 0 to 6, below `keycap_height`    | Height of the edge around the thumb keys above their plates                                                                                        | Looks                                 |
+| Setting         | Default | Range                            | What it does                                                                                                                                                                   | Usage                                 |
+| --------------- | ------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------- |
+| `key_clearance` | 1.0     | 0.5 to 1.1                       | Gap between each keycap and the edge of its opening. If the thumb keys must move for it, the build asks you to run `python tools/assets.py inputs`                             | Keycaps wider than OEM or Cherry      |
+| `keycap_height` | 16.0    | 10 to 18                         | Space kept free above each thumb key's plate for its keycap                                                                                                                    | Tall thumb keycaps, such as SA or MT3 |
+| `rim_side`      | 6.5     | 0 to 10.5, below `keycap_height` | Height of the left and right sides of the case above the plates                                                                                                                | Looks                                 |
+| `rim_front`     | 5.0     | 0 to 6.5, below `keycap_height`  | Height of the edge in front of the bottom row above the plates                                                                                                                 | Looks                                 |
+| `rim_back`      | 5.0     | 0 to 8, below `keycap_height`    | Height of the edge behind the number row above the plates. At least 3.15 at the default layout; the build says the least                                                       | Looks                                 |
+| `rim_thumb`     | 4.5     | 0 to 6, below `keycap_height`    | Height of the edge around the thumb keys above their plates                                                                                                                    | Looks                                 |
+| `outer_column`  | true    | true or false                    | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The key-well board must be without them too | Hands that never use the outer column |
+| `inner_column`  | false   | true or false                    | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The key-well board must have them too                                        | More keys for the index finger        |
 
 #### Outline
 
