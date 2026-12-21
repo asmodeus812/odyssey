@@ -705,7 +705,15 @@ def thumb_fall():
     # palm there, the palm's hold came up to THUMB_BAND, inside the fall's room: a hole beside the corner, the lip
     # going down into it and up again along the flank.
     lands = facing[lip_index] | shapely.contains_xy(palm_region, end[:, 0], end[:, 1])
-    which, lip_index, foot, way, end = which[lands], lip_index[lands], foot[lands], way[lands], end[lands]
+    which, lip_index, foot, way = which[lands], lip_index[lands], foot[lands], way[lands]
+    # Around the outer corner the way out turns from the palm to the outline, which is farther from the lip than
+    # THUMB_FALL there. A fall that ended short of it would leave a flat strip along the edge, a second lip with a dent
+    # between the two. So the fall's reach turns with the way out, from THUMB_FALL in front to the outline beside the
+    # thumbs: a quarter ellipse, so it never comes closer to the cut than THUMB_FALL.
+    to_side = np.clip(way @ thumb_side_normal, 0, 1)
+    to_edge = shapely.distance(case_outline.exterior, shapely.points(foot[:, 0], foot[:, 1]))
+    reach = 1 / np.hypot(to_side / to_edge, np.sqrt(1 - to_side**2) / THUMB_FALL)
+    end = foot + reach[:, None] * way
     end_points = shapely.points(end[:, 0], end[:, 1])
     # Beside the thumbs' outer ends the fall runs toward the outline and ends in its band, where the palm is not held.
     # There it is held as the palm is beside the outline: fully OUTLINE_BAND + PALM_RAMP in, fading out toward it. Left
@@ -716,26 +724,29 @@ def thumb_fall():
     toward_outline = shapely.distance(case_outline.exterior, end_points) < OUTLINE_BAND
     ends_held = shapely.contains_xy(palm_region, end[:, 0], end[:, 1]) | toward_outline
     share = palm_hold_share(end_points, ends_held, node_points[which])
-    # The fall is swept from the rim to the palm line (THUMB_FALL out), on its own base: the palm's height and slope at
+    # Beside the thumbs the top is free between the lip and the outline, as it is farther back: the pull turns off with
+    # the way out, the palm's own too, whose corner would hold the top down there.
+    in_front = 1 - to_side**2
+    # The fall is swept from the rim to the palm line (its reach out), on its own base: the palm's height and slope at
     # the palm line, carried back to the lip along the way out. So it meets the palm as the palm is there (the palm's
     # bend there is slight, under 0.005 / mm), and doesn't take on the palm's own edge in front of the thumbs (its
     # raise to the rim, thumb_rim_excess), which bends where the palm's thumb plate passes from key to key.
     step = PALM_LINE_STEP
     ahead, behind = (palm_height(*(end + k * step * way).T) for k in (1, -1))
     slope = (ahead - behind) / (2 * step)
-    base = palm_height(*end.T) + slope * (out[which] - THUMB_FALL)
+    base = palm_height(*end.T) + slope * (out[which] - reach)
     # The lip's height at the foot, along the rim between its points: the nearest point's height steps along a rim
     # that slopes, steps the pull holds the top to, a ripple along the crest with the grid's period.
     at = shapely.line_locate_point(joined_opening.exterior, shapely.points(foot[:, 0], foot[:, 1]))
     rim_length = joined_opening.exterior.length
     lip_z = np.interp(at, np.r_[np.arange(len(rim_points)) * rim_step, rim_length], np.r_[rim_z, rim_z[0]])
-    lip = lip_z - (palm_height(*end.T) - slope * THUMB_FALL)
-    q = out[which] / THUMB_FALL
+    lip = lip_z - (palm_height(*end.T) - slope * reach)
+    q = np.minimum(out[which] / reach, 1)
     fall_z = base + lip * (1 - q) ** 3 * (1 + a * q + (3 * a - 3) * q**2)
     # Where the palm there is held less, the palm's softened edge (or the free top) keeps the rest of its say. Within
     # the fall the palm is the fall, so its softened edge pulls to the fall too, not to the bare palm below it.
     edge_pull = np.where(held[which], 0.0, pull[which])
-    pull[which] = (1 - share) * edge_pull + share * FULL_PULL
+    pull[which] = in_front * ((1 - share) * edge_pull + share * FULL_PULL)
     pull_z[which] = fall_z
     held[which] = False
 
