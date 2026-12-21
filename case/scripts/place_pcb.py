@@ -30,6 +30,7 @@ BOARD_MID_Z = 0.255  # height of the middle of the board in its model
 PAGE_MARGIN = 20  # distance from a board to the corner of its KiCad page
 GREY = (150, 150, 150, 255)
 NEAR = 0.5  # mm: a part this close to the case is listed
+SMALL = 0.5  # mm: a triangle this small is not split at a bend
 
 
 @dataclass
@@ -119,11 +120,39 @@ def without_cut_off(triangles, cut, to_flat, pieces):
     return np.r_[triangles[~off.any(1)], vertices[faces]]
 
 
+def on_many_pieces(triangles, pieces):
+    """Which triangles on the flat board lie on more than one piece. A long one can have its corners on one piece and
+    cross another between them.
+    """
+    owner = nearest_piece(triangles.reshape(-1, 2), pieces)[0].reshape(-1, 3)
+    touching, _ = shapely.STRtree(pieces).query(shapely.polygons(triangles), predicate='intersects')
+    return (owner != owner[:, :1]).any(1) | (np.bincount(touching, minlength=len(triangles)) > 1)
+
+
+def split_at_bends(triangles, to_flat, pieces):
+    """Halve the triangles that lie on more than one piece of board, until they are small. The board bends between
+    its pieces, and a long track has triangles that go over several of them.
+    """
+    done = []
+    while len(triangles):
+        sides = np.linalg.norm(np.roll(triangles, -1, axis=1) - triangles, axis=2)
+        split = sides.max(1) > SMALL
+        split[split] = on_many_pieces(to_flat(triangles[split].reshape(-1, 3)).reshape(-1, 3, 2), pieces)
+        done.append(triangles[~split])
+        # corners a, b, c with the longest side from a to b, which is halved
+        order = (sides[split].argmax(1)[:, None] + np.arange(3)) % 3
+        a, b, c = np.take_along_axis(triangles[split], order[:, :, None], axis=1).transpose(1, 0, 2)
+        middle = (a + b) / 2
+        triangles = np.concatenate([np.stack([a, middle, c], 1), np.stack([middle, b, c], 1)])
+    return np.concatenate(done)
+
+
 def fold_board(board, glb, layout_path, fold):
     """Bend a flat model: each triangle moves with the nearest piece of board."""
-    keys, pieces = fold['FXK'], fold['FLATP']
+    keys = fold['FXK']
     offset_x, offset_y = page_offset(layout_path)
-    ids = [key for key in pieces if keys[key]['board'] == board]
+    ids = [key for key in fold['FLATP'] if keys[key]['board'] == board]
+    pieces = [fold['FLATP'][key] for key in ids]
 
     def to_flat(points):
         return np.c_[points[:, 0] - offset_x, offset_y + points[:, 1]]
@@ -132,12 +161,13 @@ def fold_board(board, glb, layout_path, fold):
     parts = {}
     for colour, flat in triangles_by_colour(glb).items():
         if cut is not None:
-            flat = without_cut_off(flat, cut, to_flat, [pieces[key] for key in ids])
-        nearest, distance = nearest_piece(to_flat(flat.mean(1)), [pieces[key] for key in ids])
+            flat = without_cut_off(flat, cut, to_flat, pieces)
+        flat = split_at_bends(flat, to_flat, pieces)
+        owner, distance = nearest_piece(to_flat(flat.mean(1)), pieces)
         folded, owners = np.zeros_like(flat), np.empty(len(flat), object)
-        for i in np.unique(nearest):
+        for i in np.unique(owner):
             key = keys[ids[i]]
-            own = nearest == i
+            own = owner == i
             points = flat[own].reshape(-1, 3)
             local = to_key(key['pose'], to_flat(points))
             local = np.c_[local, points[:, 2] - BOARD_MID_Z, np.ones(len(points))]
