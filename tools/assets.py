@@ -47,7 +47,7 @@ def make_layout(bld, work, log, env):
     if moved:
         say(
             '  NOTE: the keys of the %s moved, so the %s made before do not fit them, nor do the boards already'
-            ' ordered. Next: python -m odyssey build pcb (about 2 h: the new boards, routed again), then build case,'
+            ' ordered. Next: python -m odyssey build pcb (about half an hour: the new boards, routed again), then build case,'
             ' and order the new boards from bin/pcb/'
             % (' and '.join(moved), ' and '.join(BOARD_NAMES[m] for m in moved))
         )

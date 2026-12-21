@@ -26,6 +26,14 @@ the only way of a later one, so the nets negotiate (the PathFinder method, McMur
 3. Route every net again. Those with an easy detour now take it; those with none pay.
 4. Repeat, with rising prices, until no two nets overlap.
 
+A pass routes the nets GROUP at a time, each on a core of its own: every net of a group finds its
+way on the board as the group found it, and then they are laid in turn. They don't see each other's
+new routes, so two of them may want the same cells; the next pass sorts that out like any other
+overlap. GROUP is a fixed number, not the number of cores, so every computer makes the same board:
+more cores only make it sooner. Larger groups overlap more and stop settling: 8 cuts the key-well
+boards' time to a third or less, 16 doesn't settle there, and the thumb boards' 19 nets settle only
+one at a time (route.sh gives each board its own).
+
 The price of a cell is (1 + history) * (1 + pressure * occupancy):
   occupancy  how many other nets are too close to the cell now
   pressure   how much that matters; rises every pass
@@ -47,11 +55,13 @@ the one before. Nets are numbered from 1.
 """
 
 import argparse
+import concurrent.futures
 import ctypes
 import json
 import math
 import os
 import sys
+import threading
 import time
 from typing import NamedTuple
 
@@ -106,6 +116,10 @@ SHUFFLED_GROUPS = 6
 DEFAULT_MAX_EXPAND = 40_000_000  # nodes the path search examines before it gives up
 MAX_EXPAND = int(os.environ.get('PF_EXPAND', DEFAULT_MAX_EXPAND))
 MAX_PATH = 4_000_000  # nodes
+# nets routed at the same time in a pass, each against the board as the group found it (reroute): a
+# fixed number, so that every machine makes the same board; the cores only make it sooner
+GROUP = int(os.environ.get('PF_GROUP', '8'))
+WORKERS = min(GROUP, os.cpu_count() or 1)
 
 # values of Router.fixed besides the net numbers
 FREE = 0
@@ -115,9 +129,15 @@ FLOATS = np.ctypeslib.ndpointer(np.float32, flags='C')
 BYTES = np.ctypeslib.ndpointer(np.uint8, flags='C')
 INTS = np.ctypeslib.ndpointer(np.int32, flags='C')
 
-astar = ctypes.CDLL(os.path.join(HERE, 'libastar.so')).astar
+library = ctypes.CDLL(os.path.join(HERE, 'libastar.so'))  # its calls let other threads run
+workspace_new = library.workspace_new
+workspace_new.restype = ctypes.c_void_p
+workspace_free = library.workspace_free
+workspace_free.argtypes = [ctypes.c_void_p]
+astar = library.astar
 astar.restype = ctypes.c_int
 astar.argtypes = [
+    ctypes.c_void_p,  # workspace
     ctypes.c_int,  # width
     ctypes.c_int,  # height
     FLOATS,  # step_cost
@@ -134,6 +154,60 @@ astar.argtypes = [
     INTS,  # out
     ctypes.c_int,
 ]
+NODES = np.ctypeslib.ndpointer(np.int32, flags='C')
+shared_prices = library.shared_prices
+shared_prices.restype = None
+shared_prices.argtypes = [
+    ctypes.c_long,  # cells
+    ctypes.c_int32,  # net
+    ctypes.c_double,  # pressure
+    NODES,  # fixed_track
+    NODES,  # fixed_via
+    FLOATS,  # history
+    np.ctypeslib.ndpointer(np.int16, flags='C'),  # claims
+    FLOATS,  # via_history
+    np.ctypeslib.ndpointer(np.int16, flags='C'),  # via_claims
+    NODES,  # own
+    ctypes.c_long,
+    NODES,  # own_via
+    NODES,  # own_vias
+    ctypes.c_long,
+    FLOATS,  # steps
+    FLOATS,  # vias
+]
+
+LONGS = np.ctypeslib.ndpointer(np.int64, flags='C')
+claimed_nodes = library.claimed_nodes
+claimed_nodes.restype = ctypes.c_long
+claimed_nodes.argtypes = [
+    ctypes.c_long,  # cells
+    LONGS,  # centres
+    LONGS,  # layer_of
+    np.ctypeslib.ndpointer(np.int8, flags='C'),  # disk_of
+    ctypes.c_long,
+    LONGS,  # disks
+    LONGS,  # disk_start
+    BYTES,  # marks
+    LONGS,  # out
+    ctypes.c_long,
+]
+
+
+class Search:
+    """What one path search needs of its own, so that searches can run at the same time: the C
+    search's memory, the targets, the prices and the path found."""
+
+    def __init__(self, grid):
+        self.workspace = ctypes.c_void_p(workspace_new())
+        self.is_target = np.zeros(2 * grid.size, np.uint8)
+        self.steps = np.zeros(2 * grid.size, np.float32)
+        self.vias = np.zeros(grid.size, np.float32)
+        self.path = np.zeros(MAX_PATH, np.int32)
+        self.marks = np.zeros(2 * grid.size, np.uint8)  # for claimed_nodes
+        self.claimed = np.zeros(1 << 20, np.int64)
+
+    def __del__(self):
+        workspace_free(self.workspace)
 
 
 class Piece(NamedTuple):
@@ -292,7 +366,9 @@ class Router:
         self.via_history = np.zeros(grid.size, np.float32)
         self.claims = {}
         self.paths = {}
-        self.path_buffer = np.zeros(MAX_PATH, np.int32)
+        self.search = Search(grid)  # the main thread's
+        self.pool = concurrent.futures.ThreadPoolExecutor(WORKERS)
+        self.own = threading.local()  # each worker thread's Search
 
     # ---------------------------------------------------------------- the board
     def block(self, kind, mask):
@@ -339,23 +415,32 @@ class Router:
         return [self.net_name[net] for net in nets]
 
     # ---------------------------------------------------------------- laying routes
-    def claims_of(self, net, paths):
-        """The nodes that the net claims when it takes these paths, for each kind of copper."""
+    def claims_of(self, net, paths, search=None):
+        """The nodes that the net claims when it takes these paths, for each kind of copper
+        (claimed_nodes in astar.c)."""
         grid = self.grid
+        search = search or self.search
         own_kind = self.track_kind[net]
         nodes = np.concatenate(paths) if paths else np.zeros(0, np.int64)
         vias = [grid.via_cells(path) for path in paths]
         vias = np.concatenate(vias) if vias else np.zeros(0, np.int64)
+        # every track node on its layer with its own disk, every via on both layers with the via's
+        centres = np.concatenate([nodes % grid.size, vias, vias])
+        layer_of = np.concatenate([nodes // grid.size, np.zeros(len(vias), np.int64),
+                                   np.ones(len(vias), np.int64)])
+        disk_of = np.concatenate([np.zeros(len(nodes), np.int8), np.ones(2 * len(vias), np.int8)])
         claims = {}
         for kind in COPPER_KINDS:
-            claimed = []
-            for layer in range(2):
-                cells = nodes[nodes // grid.size == layer] % grid.size
-                for centres, own in ((cells, own_kind), (vias, 'via')):
-                    disks = centres[:, None] + self.claim_disks[own, kind][None, :]
-                    claimed.append(layer * grid.size + disks.ravel())
-            claimed = unique_nodes(claimed)
-            claims[kind] = claimed[(claimed >= 0) & (claimed < 2 * grid.size)]
+            disks = [self.claim_disks[own_kind, kind], self.claim_disks['via', kind]]
+            start = np.cumsum([0] + [len(disk) for disk in disks]).astype(np.int64)
+            disks = np.concatenate(disks).astype(np.int64)
+            count = -1
+            while count < 0:
+                count = claimed_nodes(grid.size, centres, layer_of, disk_of, len(centres), disks,
+                                      start, search.marks, search.claimed, len(search.claimed))
+                if count < 0:
+                    search.claimed = np.zeros(2 * len(search.claimed), np.int64)
+            claims[kind] = search.claimed[:count].copy()
         return claims
 
     def lift(self, net):
@@ -366,10 +451,10 @@ class Router:
         """Undo lift()."""
         count_claims(self.occupancy, self.claims[net], +1)
 
-    def lay(self, net, paths):
-        """Give a lifted net a new route."""
+    def lay(self, net, paths, claims=None):
+        """Give a lifted net a new route (claims: its claims_of, if known)."""
         self.paths[net] = paths
-        self.claims[net] = self.claims_of(net, paths)
+        self.claims[net] = self.claims_of(net, paths) if claims is None else claims
         self.put_back(net)
 
     def saved_routes(self, nets):
@@ -389,16 +474,23 @@ class Router:
         via = self.fixed['via'].reshape(2, -1)
         return (track == FREE) | (track == net), ((via == FREE) | (via == net)).all(axis=0)
 
-    def shared_costs(self, net, pressure):
+    def shared_costs(self, net, pressure, search=None, lifted=True):
         """Prices of tracks (nodes) and vias (cells) for the net, when it may overlap others for a
-        price."""
-        track_ok, via_ok = self.allowed(net)
-        occupancy = self.occupancy[self.track_kind[net]]
-        steps = np.where(track_ok, (1.0 + self.history) * (1.0 + pressure * occupancy), WALL)
-        vias = np.where(
-            via_ok, (1.0 + self.via_history) * (1.0 + pressure * via_occupancy(self.occupancy)), 0
+        price (shared_prices in astar.c), in the search's arrays. lifted: whether the net's own
+        claims are off the board; if not, they are not counted."""
+        search = search or self.search
+        kind = self.track_kind[net]
+        own = self.claims.get(net, {}) if not lifted else {}
+        own_nodes = np.asarray(own.get(kind, ()), np.int32)
+        own_via, own_vias = np.unique(np.asarray(own.get('via', ()), np.int64) % self.grid.size,
+                                      return_counts=True)
+        shared_prices(
+            self.grid.size, net, pressure, self.fixed[kind], self.fixed['via'], self.history,
+            self.occupancy[kind], self.via_history, self.occupancy['via'], own_nodes,
+            len(own_nodes), own_via.astype(np.int32), own_vias.astype(np.int32), len(own_via),
+            search.steps, search.vias,
         )
-        return steps.astype(np.float32), vias.astype(np.float32)
+        return search.steps, search.vias
 
     def wall_costs(self, net):
         """Prices of tracks (nodes) and vias (cells) for the net, when it may not overlap others."""
@@ -408,22 +500,24 @@ class Router:
         via_ok &= via_occupancy(self.occupancy) == 0
         return steps, np.where(via_ok, 1.0 + self.via_history, 0).astype(np.float32)
 
-    def join(self, pieces, costs, max_expand=MAX_EXPAND):
+    def join(self, pieces, costs, max_expand=MAX_EXPAND, search=None):
         """Connect the pieces of a net: from the first one to the nearest other, then from both of
         them to the next, and so on. Returns the paths, None if a piece cannot be reached."""
         grid = self.grid
+        search = search or self.search
         step_costs, via_prices = costs
-        connected = set(pieces[0].nodes.tolist())
+        connected = [pieces[0].nodes]
         unconnected = list(pieces[1:])
         paths = []
-        is_target = np.zeros(2 * grid.size, np.uint8)
+        is_target = search.is_target
         while unconnected and paths is not None:
             is_target[:] = 0
             for piece in unconnected:
                 is_target[piece.nodes] = 1
-            sources = np.array(sorted(connected), np.int32)
+            sources = np.unique(np.concatenate(connected)).astype(np.int32)
             centres = np.array([piece.centre for piece in unconnected], np.int32)
             length = astar(
+                search.workspace,
                 grid.width,
                 grid.height,
                 step_costs,
@@ -437,13 +531,13 @@ class Router:
                 VIA_COST,
                 BEND_COST,
                 max_expand,
-                self.path_buffer,
-                len(self.path_buffer),
+                search.path,
+                len(search.path),
             )
             if length > 0:
-                path = self.path_buffer[:length].astype(np.int64)
+                path = search.path[:length].astype(np.int64)
                 hit = next(k for k, piece in enumerate(unconnected) if path[0] in piece.nodes)
-                connected.update(path.tolist(), unconnected.pop(hit).nodes.tolist())
+                connected += [path, unconnected.pop(hit).nodes]
                 paths.append(path)
             else:
                 paths = None
@@ -518,17 +612,30 @@ class Router:
         return done
 
     def reroute(self, nets, pressure):
-        """Route the nets one after the other. Returns those that keep their old route for want of
-        a new one."""
+        """Route the nets, GROUP at a time: those of a group each against the board as the group
+        found it, without its own route, at the same time; then laid in turn. Returns those that
+        keep their old route for want of a new one."""
         unroutable = []
-        for net in nets:
-            self.lift(net)
-            paths = self.join(self.pads[net], self.shared_costs(net, pressure))
-            if paths is None:
-                unroutable.append(net)
-                paths = self.paths.get(net, [])
-            self.lay(net, paths)
+        for first in range(0, len(nets), GROUP):
+            group = nets[first : first + GROUP]
+            found = list(self.pool.map(self.new_route, group, [pressure] * len(group)))
+            for net, (paths, claims) in zip(group, found):
+                self.lift(net)
+                if paths is None:
+                    unroutable.append(net)
+                    paths, claims = self.paths.get(net, []), None
+                self.lay(net, paths, claims)
         return unroutable
+
+    def new_route(self, net, pressure):
+        """The net's cheapest route on the board as it is, with its own route left out, and its
+        claims: (paths, claims), paths None if there is none. Runs on a worker thread."""
+        if not hasattr(self.own, 'search'):
+            self.own.search = Search(self.grid)
+        search = self.own.search
+        paths = self.join(self.pads[net], self.shared_costs(net, pressure, search, lifted=False),
+                          search=search)
+        return paths, None if paths is None else self.claims_of(net, paths, search)
 
     # ---------------------------------------------------------------- legalising
     def legalize(self):

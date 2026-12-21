@@ -4,7 +4,7 @@
 
 Stages:
   case      the case: files to print (about 5 min, up to 6 GB of memory)
-  pcb       the circuit boards: files to order, and 3D models (about 2 h; --no-route: a few minutes)
+  pcb       the circuit boards: files to order, and 3D models (about half an hour; --no-route: a few minutes)
   assembly  the parts lists for JLCPCB to solder the parts, from the boards in pcb/ (`pcb` makes them too)
   firmware  the firmware files to copy onto the keyboard (needs Docker or Podman)
   renders   pictures of the keyboard, from the case files in the output folder
@@ -17,6 +17,7 @@ Finished files go to a folder per stage in bin/ (or --out DIR). Logs and half-fi
 `check case` tests the last case that was built, and exits with 1 if a test fails. `build case` runs it too.
 """
 import argparse
+import concurrent.futures
 import glob
 import importlib
 import json
@@ -1174,14 +1175,21 @@ class Builder:
         no_route = self.args.no_route
         if no_route:
             env['NOROUTE'] = '1'
-        for what, script, timeout in (
-            ('key-well boards', 'pcb/well/build.sh', 24000),
-            ('thumb boards', 'pcb/thumbs/build.sh', 7200),
-            ('controller boards', 'pcb/controller/build.sh', 3600),
-        ):
-            note = ', no routing' if no_route else ''
-            say('  %s%s (log %s)' % (what, note, os.path.relpath(log)))
-            run(['sh', script], log, timeout, env)
+        # the boards don't depend on each other, so they are made at the same time, each with a log of its own
+        # (KiCad itself runs one job at a time: kicad.sh)
+        jobs = []
+        with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            for what, name, timeout in (
+                ('key-well boards', 'well', 24000),
+                ('thumb boards', 'thumbs', 7200),
+                ('controller boards', 'controller', 3600),
+            ):
+                board_log = make_empty(os.path.join(WORK, 'pcb', name + '.log'))
+                note = ', no routing' if no_route else ''
+                say('  %s%s (log %s)' % (what, note, os.path.relpath(board_log)))
+                jobs.append(pool.submit(run, ['sh', 'pcb/%s/build.sh' % name], board_log, timeout, env))
+        for job in jobs:  # the first that failed, if one did
+            job.result()
         if no_route:
             say('  no files to order: the boards in pcb/ now have no copper tracks')
             say('  if you moved keys, do not order the files in %s: they are for the old places' % os.path.relpath(target))

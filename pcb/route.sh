@@ -2,6 +2,8 @@
 # route.sh well|thumbs L|R: draw the copper tracks of a board that build.sh has made, then run KiCad's
 # checks. If the router leaves tracks that touch, repair.py reroutes those.
 # RESUME=1 goes on from the last tracks. ITERS: the router's most passes. PF_DEADLINE: its time, in seconds.
+# PF_GROUP: the nets it routes at the same time (route_pf.py): 8 on the key-well boards, and one at a time
+# on the thumb boards, whose 19 nets don't settle in groups (and take a minute anyway).
 # The key-well boards stop by passes, so that a slow machine makes the same board; their times only end a hang.
 # PY: a python with numpy, shapely, scipy and trimesh
 set -eu
@@ -11,9 +13,9 @@ PY=${PY:-python3}
 name=$1
 side=$2
 if [ "$name" = well ]; then
-    iters=120 deadline=8000 route_timeout=9000 repair_timeout=1700
+    iters=120 deadline=8000 route_timeout=9000 repair_timeout=1700 group=8
 else
-    iters=200 deadline=1500 route_timeout=1800 repair_timeout=1200
+    iters=200 deadline=1500 route_timeout=1800 repair_timeout=1200 group=1
 fi
 
 dir=$PCB/$name
@@ -29,13 +31,15 @@ report=$dir/drc_$side.rpt
 mkdir -p "$dir/scratch" "$dir/logs"
 library=$router/libastar.so
 if [ ! -f "$library" ] || [ "$router/astar.c" -nt "$library" ]; then
-    gcc -O2 -shared -fPIC -o "$library" "$router/astar.c"
+    gcc -O2 -shared -fPIC -o "$library.$$" "$router/astar.c" # two sides may build it at once
+    mv -f "$library.$$" "$library"
 fi
 "$PCB/kicad.sh" python3 -I "$router/kicad_io.py" export "$board" "$board_json"
 
 rm -f "$routes_json" # never import the routes of an earlier board
 # the router and its repair need no KiCad, so no lock
 export PF_RES=${PF_RES:-0.05} PF_MARGIN=${PF_MARGIN:-0.02} PF_DEADLINE=${PF_DEADLINE:-$deadline}
+export PF_GROUP=${PF_GROUP:-$group}
 if timeout $route_timeout "$PCB/capped.sh" $PY -u "$router/route_pf.py" "$board_json" "$routes_json" \
     --iters "${ITERS:-$iters}" ${RESUME:+--resume} > "$route_log" 2>&1; then
     echo "$side: routed"

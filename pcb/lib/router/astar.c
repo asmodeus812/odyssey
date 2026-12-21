@@ -43,16 +43,46 @@ typedef struct {
     int32_t node;
 } HeapItem;
 
-static HeapItem *heap = NULL;
-static long heap_capacity = 0, heap_size = 0;
+/* ---------------------------------------------------------------- workspace
+ * A search's own memory: its to-do list and its node records. Each search that runs at the same time
+ * as others needs a workspace of its own (workspace_new); one is reused for search after search. */
+typedef struct {
+    HeapItem *heap;
+    long heap_capacity, heap_size;
+    float *path_cost;     /* cheapest cost found so far; INFINITY: not reached */
+    int32_t *came_from;   /* previous node on that path */
+    int8_t *arrived_by;   /* move that led here; NO_DIRECTION: source or via */
+    long node_capacity;
+    int32_t *reached;     /* the nodes this search reached, to reset after it */
+    long reached_capacity, reached_count;
+} Workspace;
 
-static void heap_push(float estimate, int32_t node)
+void *workspace_new(void)
 {
-    if (heap_size >= heap_capacity) {
-        heap_capacity = heap_capacity ? heap_capacity * 2 : FIRST_CAPACITY;
-        heap = realloc(heap, heap_capacity * sizeof(HeapItem));
+    return calloc(1, sizeof(Workspace));
+}
+
+void workspace_free(void *memory)
+{
+    Workspace *w = memory;
+    if (w) {
+        free(w->heap);
+        free(w->path_cost);
+        free(w->came_from);
+        free(w->arrived_by);
+        free(w->reached);
+        free(w);
     }
-    long i = heap_size++;
+}
+
+static void heap_push(Workspace *w, float estimate, int32_t node)
+{
+    if (w->heap_size >= w->heap_capacity) {
+        w->heap_capacity = w->heap_capacity ? w->heap_capacity * 2 : FIRST_CAPACITY;
+        w->heap = realloc(w->heap, w->heap_capacity * sizeof(HeapItem));
+    }
+    HeapItem *heap = w->heap;
+    long i = w->heap_size++;
     while (i > 0) {
         long parent = (i - 1) / 2;
         if (heap[parent].estimate <= estimate) break;
@@ -63,10 +93,12 @@ static void heap_push(float estimate, int32_t node)
     heap[i].node = node;
 }
 
-static int32_t heap_pop(void)
+static int32_t heap_pop(Workspace *w)
 {
+    HeapItem *heap = w->heap;
+    const long heap_size = --w->heap_size;
     int32_t top = heap[0].node;
-    HeapItem last = heap[--heap_size];
+    HeapItem last = heap[heap_size];
     long i = 0;
     for (;;) {
         long left = 2 * i + 1, right = left + 1;
@@ -88,48 +120,40 @@ static int32_t heap_pop(void)
 /* ---------------------------------------------------------------- node records
  * Kept between searches, as allocating them for every search would be slow: a search resets only
  * the nodes it reached. */
-static float *path_cost = NULL;     /* cheapest cost found so far; INFINITY: not reached */
-static int32_t *came_from = NULL;   /* previous node on that path */
-static int8_t *arrived_by = NULL;   /* move that led here; NO_DIRECTION: source or via */
-static long node_capacity = 0;
-
-static int32_t *reached = NULL;
-static long reached_capacity = 0, reached_count = 0;
-
-static void reserve_nodes(long count)
+static void reserve_nodes(Workspace *w, long count)
 {
-    if (node_capacity < count) {
-        free(path_cost);
-        free(came_from);
-        free(arrived_by);
-        path_cost = malloc(count * sizeof(float));
-        came_from = malloc(count * sizeof(int32_t));
-        arrived_by = malloc(count);
-        for (long node = 0; node < count; node++) path_cost[node] = INFINITY;
-        node_capacity = count;
+    if (w->node_capacity < count) {
+        free(w->path_cost);
+        free(w->came_from);
+        free(w->arrived_by);
+        w->path_cost = malloc(count * sizeof(float));
+        w->came_from = malloc(count * sizeof(int32_t));
+        w->arrived_by = malloc(count);
+        for (long node = 0; node < count; node++) w->path_cost[node] = INFINITY;
+        w->node_capacity = count;
     }
 }
 
-static void mark_reached(int32_t node)
+static void mark_reached(Workspace *w, int32_t node)
 {
-    if (reached_count >= reached_capacity) {
-        reached_capacity = reached_capacity ? reached_capacity * 2 : FIRST_CAPACITY;
-        reached = realloc(reached, reached_capacity * sizeof(int32_t));
+    if (w->reached_count >= w->reached_capacity) {
+        w->reached_capacity = w->reached_capacity ? w->reached_capacity * 2 : FIRST_CAPACITY;
+        w->reached = realloc(w->reached, w->reached_capacity * sizeof(int32_t));
     }
-    reached[reached_count++] = node;
+    w->reached[w->reached_count++] = node;
 }
 
-static void forget_reached(void)
+static void forget_reached(Workspace *w)
 {
-    for (long k = 0; k < reached_count; k++) path_cost[reached[k]] = INFINITY;
-    reached_count = 0;
+    for (long k = 0; k < w->reached_count; k++) w->path_cost[w->reached[k]] = INFINITY;
+    w->reached_count = 0;
 }
 
-static inline void record(int32_t node, float cost, int32_t from, int direction)
+static inline void record(Workspace *w, int32_t node, float cost, int32_t from, int direction)
 {
-    path_cost[node] = cost;
-    came_from[node] = from;
-    arrived_by[node] = direction;
+    w->path_cost[node] = cost;
+    w->came_from[node] = from;
+    w->arrived_by[node] = direction;
 }
 
 /* ---------------------------------------------------------------- search */
@@ -153,38 +177,38 @@ static inline float distance_to_goal(int row, int col, const Goals *goals)
     return nearest;
 }
 
-static void push_sources(const int32_t *sources, int count, long cells, int width,
+static void push_sources(Workspace *w, const int32_t *sources, int count, long cells, int width,
                          const Goals *goals)
 {
     for (int k = 0; k < count; k++) {
         int32_t node = sources[k];
-        if (path_cost[node] == 0) continue;   /* listed twice */
-        record(node, 0, NO_NODE, NO_DIRECTION);
-        mark_reached(node);
+        if (w->path_cost[node] == 0) continue;   /* listed twice */
+        record(w, node, 0, NO_NODE, NO_DIRECTION);
+        mark_reached(w, node);
         long cell = node % cells;
-        heap_push(distance_to_goal(cell / width, cell % width, goals), node);
+        heap_push(w, distance_to_goal(cell / width, cell % width, goals), node);
     }
 }
 
 /* Offer a node a path through `from`; it is taken if it is cheaper than the node's own. */
-static inline void offer(int32_t node, int row, int col, float cost, int32_t from, int direction,
-                         const Goals *goals)
+static inline void offer(Workspace *w, int32_t node, int row, int col, float cost, int32_t from,
+                         int direction, const Goals *goals)
 {
-    if (cost < path_cost[node]) {
-        if (path_cost[node] == INFINITY) mark_reached(node);
-        record(node, cost, from, direction);
-        heap_push(cost + distance_to_goal(row, col, goals), node);
+    if (cost < w->path_cost[node]) {
+        if (w->path_cost[node] == INFINITY) mark_reached(w, node);
+        record(w, node, cost, from, direction);
+        heap_push(w, cost + distance_to_goal(row, col, goals), node);
     }
 }
 
 /* Write the path that ends at `node`, last node first. Returns its length, -1 if it won't fit. */
-static int write_path(int32_t node, int32_t *out, int out_capacity)
+static int write_path(const Workspace *w, int32_t node, int32_t *out, int out_capacity)
 {
     int length = 0;
     while (node != NO_NODE && length >= 0) {
         if (length < out_capacity) {
             out[length++] = node;
-            node = came_from[node];
+            node = w->came_from[node];
         } else {
             length = -1;
         }
@@ -204,21 +228,22 @@ static int write_path(int32_t node, int32_t *out, int out_capacity)
  * out                 receives the path, target first, source last
  *
  * Returns the length of the path, 0 if there is none, -1 if it won't fit in out. */
-int astar(int width, int height, const float *step_cost, const float *via_price,
+int astar(void *memory, int width, int height, const float *step_cost, const float *via_price,
           const uint8_t *is_target, const int32_t *sources, int source_count,
           const int32_t *goal_col, const int32_t *goal_row, int goal_count, float via_cost,
           float bend_cost, long max_expand, int32_t *out, int out_capacity)
 {
     const long cells = (long)width * height;
+    Workspace *w = memory;
     const Goals goals = {goal_col, goal_row, goal_count};
-    reserve_nodes(2 * cells);
-    heap_size = 0;
-    push_sources(sources, source_count, cells, width, &goals);
+    reserve_nodes(w, 2 * cells);
+    w->heap_size = 0;
+    push_sources(w, sources, source_count, cells, width, &goals);
 
     int32_t found = NO_NODE;
     long expanded = 0;
-    while (heap_size > 0) {
-        int32_t node = heap_pop();
+    while (w->heap_size > 0) {
+        int32_t node = heap_pop(w);
         if (is_target[node]) {
             found = node;
             break;
@@ -229,8 +254,8 @@ int astar(int width, int height, const float *step_cost, const float *via_price,
         const long cell = node % cells;
         const int row = cell / width, col = cell % width;
         const float *layer_cost = step_cost + layer * cells;
-        const float cost_here = path_cost[node];
-        const int direction = arrived_by[node];
+        const float cost_here = w->path_cost[node];
+        const int direction = w->arrived_by[node];
 
         for (int move = 0; move < MOVES; move++) {
             int to_row = row + ROW_STEP[move], to_col = col + COL_STEP[move];
@@ -244,17 +269,106 @@ int astar(int width, int height, const float *step_cost, const float *via_price,
             if (cuts_a_wall_corner) continue;
             float step = MOVE_LENGTH[move] * 0.5f * (to_cost + layer_cost[cell]);
             if (direction != NO_DIRECTION && direction != move) step += bend_cost;
-            offer(layer * cells + to_cell, to_row, to_col, cost_here + step, node, move, &goals);
+            offer(w, layer * cells + to_cell, to_row, to_col, cost_here + step, node, move, &goals);
         }
 
         int32_t other_side = (1 - layer) * cells + cell;
         if (via_price[cell] > 0 && step_cost[other_side] > 0) {
             float step = via_cost * via_price[cell];
-            offer(other_side, row, col, cost_here + step, node, NO_DIRECTION, &goals);
+            offer(w, other_side, row, col, cost_here + step, node, NO_DIRECTION, &goals);
         }
     }
 
-    int length = write_path(found, out, out_capacity);
-    forget_reached();
+    int length = write_path(w, found, out, out_capacity);
+    forget_reached(w);
     return length;
+}
+
+/* ---------------------------------------------------------------- prices
+ * The prices that astar() takes for one net while nets may still overlap (route_pf.py's
+ * Router.shared_costs): a step in a node costs (1 + history) * (1 + pressure * claims), a via
+ * (1 + via history) * (1 + pressure * via claims), 0 where the board has no room for that net. Worked
+ * out as numpy does it there, rounding included: 1 + history in float, the rest in double, the
+ * result rounded to float. So no fused multiply-add.
+ *
+ * fixed_track[node], fixed_via[node]  FREE (0), BLOCKED or the only net that may have copper there
+ * claims[node], via_claims[node]      how many nets claim the node against this net's tracks, vias
+ * own, own_count                      nodes this net claims itself in claims (once each): they count
+ *                                     one less, as if it were lifted
+ * own_via, own_via_count, own_vias    cells it claims in via_claims, and on how many layers */
+__attribute__((optimize("fp-contract=off")))
+static inline float price(float history, double pressure, int claims)
+{
+    const float base = 1.0f + history;
+    const double crowding = 1.0 + pressure * (double)claims;
+    return (float)((double)base * crowding);
+}
+
+__attribute__((optimize("fp-contract=off")))
+void shared_prices(long cells, int32_t net, double pressure, const int32_t *fixed_track,
+                   const int32_t *fixed_via, const float *history, const int16_t *claims,
+                   const float *via_history, const int16_t *via_claims, const int32_t *own,
+                   long own_count, const int32_t *own_via, const int32_t *own_vias,
+                   long own_via_count, float *steps, float *vias)
+{
+    for (long node = 0; node < 2 * cells; node++) {
+        const int32_t owner = fixed_track[node];
+        steps[node] = owner == 0 || owner == net ? price(history[node], pressure, claims[node]) : 0.0f;
+    }
+    for (long k = 0; k < own_count; k++) {
+        const int32_t node = own[k], owner = fixed_track[node];
+        if (owner == 0 || owner == net) steps[node] = price(history[node], pressure, claims[node] - 1);
+    }
+    for (long cell = 0; cell < cells; cell++) {
+        const int32_t front = fixed_via[cell], back = fixed_via[cells + cell];
+        const int open = (front == 0 || front == net) && (back == 0 || back == net);
+        const int16_t count = (int16_t)(via_claims[cell] + via_claims[cells + cell]);
+        vias[cell] = open ? price(via_history[cell], pressure, count) : 0.0f;
+    }
+    for (long k = 0; k < own_via_count; k++) {
+        const long cell = own_via[k];
+        const int32_t front = fixed_via[cell], back = fixed_via[cells + cell];
+        if ((front == 0 || front == net) && (back == 0 || back == net)) {
+            const int16_t count = (int16_t)(via_claims[cell] + via_claims[cells + cell] - own_vias[k]);
+            vias[cell] = price(via_history[cell], pressure, count);
+        }
+    }
+}
+
+/* ---------------------------------------------------------------- claims
+ * The nodes that copper centred on some nodes keeps other copper's centre out of (route_pf.py's
+ * Router.claims_of): each centre, on its layer, plus each offset of its disk (disk_of: which of the
+ * disks, which lie in disks from disk_start[k] to disk_start[k + 1]); sorted and each once, those
+ * outside the grid left out. marks: 2 * cells bytes of 0, left so again. Returns how many it wrote
+ * to out, -1 if they won't fit. */
+static int compare_nodes(const void *a, const void *b)
+{
+    const int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
+    return (x > y) - (x < y);
+}
+
+long claimed_nodes(long cells, const int64_t *centres, const int64_t *layer_of,
+                   const int8_t *disk_of, long centre_count, const int64_t *disks,
+                   const int64_t *disk_start, uint8_t *marks, int64_t *out, long out_capacity)
+{
+    long count = 0;
+    for (long k = 0; k < centre_count; k++) {
+        const int64_t base = layer_of[k] * cells + centres[k];
+        for (long d = disk_start[disk_of[k]]; d < disk_start[disk_of[k] + 1]; d++) {
+            const int64_t node = base + disks[d];
+            if (node >= 0 && node < 2 * cells && !marks[node]) {
+                marks[node] = 1;
+                if (count < out_capacity) out[count] = node;
+                count++;
+            }
+        }
+    }
+    const long written = count < out_capacity ? count : out_capacity;
+    for (long k = 0; k < written; k++) marks[out[k]] = 0;
+    if (count > out_capacity) {  /* some marks were not listed: clear them all */
+        for (long node = 0; node < 2 * cells; node++) marks[node] = 0;
+        return -1;
+    }
+    qsort(out, count, sizeof(int64_t), compare_nodes);
+    return count;
 }
