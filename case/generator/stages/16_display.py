@@ -2,17 +2,20 @@
 
 The display is a 0.91 inch 128 x 32 OLED module (SSD1306, Hansheng HS91L02W2C01): a small circuit
 board with a glass panel on it. Its sizes below are from the datasheet, +-0.2 mm. It lies along the
-inner side wall, pins to the back, with the glass level with the shelf. A pocket under the window
-holds its board.
+inner side wall, pins to the back. Its glass sits in a seat under a lip of the top, skin_min thick:
+the opening in the lip shows only the glass's viewing area, so no light from inside the case comes
+past the glass's edges. A pocket under the seat holds its board.
 
 Coordinates on the module: s along it, to the back; w across it; n up, out of the shelf. The origin
-is the middle of the glass's top.
+is the middle of the window, on the shelf: the glass's top is LIP lower.
 
-Takes:    the shelf; the top on the fine grid, and the window's place and size (07); the interior's top
-          (13); body.
+Takes:    the shelf; the top on the fine grid, and the place and size of the glass's seat (07);
+          SKIN_MIN (02); the interior's top (13); body.
 Provides: body                               with the window and the pocket cut
           display_centre, display_along, display_across, display_normal
-                                             the module's centre and its s, w and n directions
+                                             the window's middle on the shelf; the module's s, w and n
+          LIP, glass_top                     the lip's thickness; n of the glass's top
+          VIEW_LENGTH ... VIEW_OFFSET        the viewing area on the glass
           display_module, display_wire_room  the module as a solid; the room for its wires
 """
 
@@ -25,6 +28,13 @@ GLASS_LENGTH = 30.0
 GLASS_WIDTH = 11.56
 GLASS_HEIGHT = 1.4  # above the PCB
 GLASS_START = 5.5  # from the pin end
+# The viewing area, the black frame round the pixels. Across, the drawing does not give its place: drawn, it lies
+# 0.83 off the glass's middle, toward the SDA pin.
+VIEW_LENGTH = 24.38
+VIEW_WIDTH = 7.58
+VIEW_START = 6.6  # from the pin end
+VIEW_OFFSET = 0.83
+TOLERANCE = 0.2  # of every size and place on the drawing
 PIN_ROW = 1.5  # the pins are this far from the module's end
 DISPLAY_PCB_CLEARANCE = setting('OLED_PC', 0.3)  # clearance around the PCB
 
@@ -52,25 +62,41 @@ pcb_pins = GLASS_LENGTH / 2 + GLASS_START
 pcb_half_w = DISPLAY_PCB_SIZE[1] / 2
 
 
-# ---------------------------------------------------------------- window and pocket
-# The display's board is only a little wider than its glass, so the window leaves a ledge just 0.32
-# mm wide over the board. That is why the window's sides are vertical: sloped ones would leave it no
-# thickness.
+# ---------------------------------------------------------------- lip, seat and pocket
+# The glass's seat is the size of the window in stage 07: the glass and its clearance. Over it, the top is a lip, as
+# thick as the thinnest top may be. The opening in the lip shows the viewing area wherever the glass may lie: in its
+# place on the glass (TOLERANCE) and in the seat (GLASS_CLEARANCE). The right half is the left one mirrored, but its
+# display is not, so the opening is as wide on both sides of the middle, for the 0.83 that the viewing area lies off
+# it. The lip covers the glass's edge all around, and with it the gap between the glass and the seat.
+LIP = SKIN_MIN
+LIP_EDGE = 0.4  # the lip's edge stands straight this high over the glass, then the opening widens at 45 degrees
+opening_margin = TOLERANCE + GLASS_CLEARANCE
+opening_far = pcb_pins - VIEW_START - VIEW_LENGTH - opening_margin  # s of its ends
+opening_pins = pcb_pins - VIEW_START + opening_margin
+opening_half_w = VIEW_WIDTH / 2 + VIEW_OFFSET + opening_margin
+LIP_CHAMFER = LIP - LIP_EDGE
+
+
 def window_cut():
-    """What to cut out for the window: a shaft, with a bevel around its top."""
+    """What to cut out for the window: the seat for the glass, and over it the opening in the lip, with a bevel
+    around its top.
+    """
     length, width = WINDOW_HALF_L, WINDOW_HALF_W
-    shaft = module_box(-length, length, -width, width, -GLASS_HEIGHT - 0.01, 0.51)
-    chamfer_foot = module_box(-length, length, -width, width, -WINDOW_CHAMFER - 0.01, -WINDOW_CHAMFER)
+    seat = module_box(-length, length, -width, width, -LIP - GLASS_HEIGHT - 0.01, -LIP)
+    opening = module_box(opening_far, opening_pins, -opening_half_w, opening_half_w, -LIP - 0.01, 0.51)
+    chamfer_foot = module_box(
+        opening_far, opening_pins, -opening_half_w, opening_half_w, -LIP_CHAMFER - 0.01, -LIP_CHAMFER
+    )
     chamfer_top = module_box(
-        -length - WINDOW_CHAMFER - 0.5,
-        length + WINDOW_CHAMFER + 0.5,
-        -width - WINDOW_CHAMFER - 0.5,
-        width + WINDOW_CHAMFER + 0.5,
+        opening_far - LIP_CHAMFER - 0.5,
+        opening_pins + LIP_CHAMFER + 0.5,
+        -opening_half_w - LIP_CHAMFER - 0.5,
+        opening_half_w + LIP_CHAMFER + 0.5,
         0.5,
         0.51,
     )
     chamfer = m3.Manifold.batch_hull([chamfer_foot, chamfer_top])
-    return m3.Manifold.batch_boolean([shaft, chamfer], m3.OpType.Add)
+    return m3.Manifold.batch_boolean([seat, opening, chamfer], m3.OpType.Add)
 
 
 def pocket_cut():
@@ -80,8 +106,8 @@ def pocket_cut():
         pcb_pins + DISPLAY_PCB_CLEARANCE,
         -DISPLAY_PCB_SIZE[1] / 2 - DISPLAY_PCB_CLEARANCE,
         DISPLAY_PCB_SIZE[1] / 2 + DISPLAY_PCB_CLEARANCE,
-        -TOP_T - 3.0,
-        -GLASS_HEIGHT,
+        -LIP - TOP_T - 3.0,
+        -LIP - GLASS_HEIGHT,
     )
 
 
@@ -109,18 +135,24 @@ print(
     )
 )
 print(
-    'OLED: window %.2f x %.2f (+%.1f chamfer), pocket %.2f x %.2f, PCB top plane %.2f below the shelf;'
-    ' ledges along: pin end %.2f, far end %.2f, sides %.2f'
+    'OLED: seat %.2f x %.2f, glass top %.2f below the shelf; opening %.2f x %.2f, %.2f toward the pin end (+%.2f'
+    ' chamfer over a %.2f edge); lip over the glass edge: sides %.2f, far end %.2f, pin end %.2f; pocket %.2f x %.2f,'
+    ' PCB top plane %.2f below the shelf'
     % (
         2 * WINDOW_HALF_L,
         2 * WINDOW_HALF_W,
-        WINDOW_CHAMFER,
+        LIP,
+        opening_pins - opening_far,
+        2 * opening_half_w,
+        (opening_pins + opening_far) / 2,
+        LIP_CHAMFER,
+        LIP_EDGE,
+        GLASS_WIDTH / 2 - opening_half_w,
+        opening_far + GLASS_LENGTH / 2,
+        GLASS_LENGTH / 2 - opening_pins,
         pcb_pins - pcb_far + 2 * DISPLAY_PCB_CLEARANCE,
         DISPLAY_PCB_SIZE[1] + 2 * DISPLAY_PCB_CLEARANCE,
-        GLASS_HEIGHT,
-        pcb_pins - WINDOW_HALF_L,
-        -WINDOW_HALF_L - pcb_far,
-        pcb_half_w - WINDOW_HALF_W,
+        LIP + GLASS_HEIGHT,
     )
 )
 centre_row = int(np.argmin(np.abs(fine_y - centre_y)))
@@ -132,7 +164,8 @@ print(
 
 
 # ---------------------------------------------------------------- the module as a solid
-pcb_bottom = -GLASS_HEIGHT - DISPLAY_PCB_T
+glass_top = -LIP
+pcb_bottom = glass_top - GLASS_HEIGHT - DISPLAY_PCB_T
 pin_s = pcb_pins - PIN_ROW
 
 
@@ -148,9 +181,15 @@ def header_solid():
 
 
 # joined in the module's own axes, where the touching faces are exactly level, then placed in the world
-pcb = module_box(pcb_far, pcb_pins, -pcb_half_w, pcb_half_w, pcb_bottom, -GLASS_HEIGHT, world=False)
+pcb = module_box(pcb_far, pcb_pins, -pcb_half_w, pcb_half_w, pcb_bottom, glass_top - GLASS_HEIGHT, world=False)
 glass = module_box(
-    -GLASS_LENGTH / 2, GLASS_LENGTH / 2, -GLASS_WIDTH / 2, GLASS_WIDTH / 2, -GLASS_HEIGHT, 0.0, world=False
+    -GLASS_LENGTH / 2,
+    GLASS_LENGTH / 2,
+    -GLASS_WIDTH / 2,
+    GLASS_WIDTH / 2,
+    glass_top - GLASS_HEIGHT,
+    glass_top,
+    world=False,
 )
 header = header_solid()
 display_module = m3.Manifold.batch_boolean([pcb, glass, header], m3.OpType.Add).transform(module_to_world)

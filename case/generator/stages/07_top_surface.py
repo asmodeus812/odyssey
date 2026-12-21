@@ -23,8 +23,10 @@ Provides: top_spline                         the top before its edges are rounde
           HAS_DISPLAY                        whether there is a display
           window_centre                      x and y of the middle of the display window
           window_wall_x                      x of the inner side wall beside it
-          WINDOW_HALF_L, WINDOW_HALF_W       half the window's length and width
-          WINDOW_CHAMFER, WINDOW_TO_EDGE     its chamfer; its distance from where the wall's top edge starts to round
+          WINDOW_HALF_L, WINDOW_HALF_W       half the length and width of the glass's seat under the window
+          WINDOW_CHAMFER, WINDOW_TO_EDGE     the flat top kept around the seat; its distance from where the wall's top
+                                             edge starts to round
+          WINDOW_FLAT                        how far off the shelf's plane that flat top may be
           rim_lip_share                      how much of the round fits on the lip at each rim point
           rim_lip_radius                     the radius of the lip's round at each rim point
           rest_on_limits                     the smoothest surface that rests on its limits (also stage 09's floor)
@@ -207,12 +209,13 @@ def display_setting(name, default):
 
 
 GLASS_CLEARANCE = display_setting('OLED_WC', 0.2)  # clearance around the glass
-WINDOW_CHAMFER = display_setting('OLED_CH', 0.4)  # 45 degree chamfer on the window's top edge
+WINDOW_CHAMFER = display_setting('OLED_CH', 0.4)  # the top stays flat this far around the glass's seat too
 # from the window to where the wall's top edge starts to round. The setting is from the wall's outer face:
 # rounded to a micrometre, so that the sum does not differ in the last digit.
 WINDOW_TO_EDGE = round(display_setting('OLED_WM', 12.6) - OUTER_ROUND, 6)
-WINDOW_HALF_L = 30.0 / 2 + GLASS_CLEARANCE  # the glass is 30.0 x 11.56
+WINDOW_HALF_L = 30.0 / 2 + GLASS_CLEARANCE  # the glass's seat, under the lip of stage 16: the glass is 30.0 x 11.56
 WINDOW_HALF_W = 11.56 / 2 + GLASS_CLEARANCE
+WINDOW_FLAT = 0.1  # the top may be this far off the shelf's plane under the window and around it
 window_half_y = WINDOW_HALF_L / np.hypot(1, SHELF_PLANE[2])  # half its length, seen from above
 WALL_BEND = 0.05  # where the wall bends in by less than this, it counts as straight
 
@@ -1573,7 +1576,7 @@ def window_fits(margin):
     beside = np.abs(fine_y - y) <= window_half_y + WINDOW_CHAMFER
     half = WINDOW_HALF_W + WINDOW_CHAMFER
     columns = np.linspace(x - half - 2, x + half, int((2 * half + 2) / FINE_STEP) + 2)
-    is_flat = all((off_shelf(column)[beside] < 0.1).all() for column in columns)
+    is_flat = all((off_shelf(column)[beside] < WINDOW_FLAT).all() for column in columns)
     board_edge = OUTER_ROUND + margin + WINDOW_HALF_W - 12.0 / 2 - setting('OLED_PC', 0.3)
     return is_flat and board_edge >= OUTER_WALL_T
 
