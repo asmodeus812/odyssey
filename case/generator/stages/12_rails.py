@@ -12,8 +12,6 @@ Stops:    if the USB port is too low for the cover's ledge or too high for the t
 """
 
 # ---- rails
-RAIL_SIDE = setting('RAIL_SIDE', 0.4)  # clearance beside the board
-RAIL_WALL = setting('RAIL_WALL', 1.6)  # wall thickness
 RAIL_LEDGE = setting('RAIL_LEDGE', 2.0)  # width of the ledge under the board
 RAIL_LIP_W = setting('RAIL_LIP_W', 1.5)  # the lip over the board: width, thickness
 RAIL_LIP_T = setting('RAIL_LIP_T', 1.5)

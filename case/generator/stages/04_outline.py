@@ -69,6 +69,8 @@ THINNEST_BACK_KEY = SETTINGS.get('BACKKEY', 'c3r0')  # the key with exactly that
 THINNEST_PINKY_KEY = SETTINGS.get('BACKKEYP', OUTER_TOP)  # ... and on the pinky line
 ARC_SAMPLING = 0.5
 OUTER_WALL_T = setting('WALLT', 3.0)  # thickness of the outer wall
+COVER_INSET = setting('BWALL', 3.0)  # distance from the outline to the edge of the cover's recess
+LEDGE_WIDTH = setting('BLEDGE', 2.5)  # width of the ledge the cover rests on
 PINKY_MARGIN = setting('WALL', 11)  # from the keys' opening to the pinky side ...
 THUMB_MARGIN = setting('THOFF', 10)  # ... and to the slanted inner side
 WELL_WALL = setting('HWALL', 2.5)  # least material kept around the openings
@@ -624,6 +626,9 @@ BATTERY_HEIGHT = setting('RAIL_BATT', 6.0)  # height of the battery slot
 BOARD_HALF_L = 43.0  # half length
 BOARD_HALF_W = 22.5  # half width
 CONTROLLER_THICKNESS = setting('CTRL_T', 1.6)
+RAIL_SIDE = setting('RAIL_SIDE', 0.4)  # the rails beside the board (stage 12): their clearance to it,
+RAIL_WALL = setting('RAIL_WALL', 1.6)  # and their thickness
+RAIL_ROOM = 0.35  # mm: the rails stay this far from the cover's ledge (stage 19 checks 0.3)
 REFERENCE_GAP = setting('CTRL_GAP', 24.0)  # distance from the board to the back wall, to place the port
 EXTENDER_CLEARANCE = setting('CTRL_EXTCLR', 1.0)  # clearance to the extender and its cable
 PIN_ROOM = 1.75  # for the ends of pins under the board
@@ -901,7 +906,29 @@ def cable_bend_gap():
 
 extender_u, bend_gap = extender_front(), cable_bend_gap()
 board_move = (extender_u - bend_gap) - BOARD_HALF_L  # negative: forward
-controller_centre = reference_centre + board_move * U_AXIS
+
+
+def off_the_ledge(centre):
+    """The board's centre, moved sideways off the inner wall by what its rails lack to the ledge there, if anything."""
+    reach = RAIL_SIDE + RAIL_WALL  # the rails' outer side, and the round of their corners
+    half_w = BOARD_HALF_W + reach
+    plan = shapely.box(-BOARD_HALF_L, -half_w, BOARD_HALF_L, half_w).buffer(-reach).buffer(reach)
+    ledge = case_outline.buffer(-COVER_INSET - LEDGE_WIDTH, join_style=1).exterior
+    side = W_AXIS if W_AXIS[0] < 0 else -W_AXIS  # toward the pinky side
+
+    def room(move):
+        (ux, uy), (wx, wy), (x, y) = U_AXIS, W_AXIS, centre + move * side
+        return ledge.distance(shapely.affinity.affine_transform(plan, [ux, wx, uy, wy, x, y]))
+
+    moves = np.arange(0, 2.0, 0.01)
+    move = next((m for m in moves if room(m) >= RAIL_ROOM), 0.0)  # stage 19 stops if no move helps
+    if move > 0:
+        print('controller: moved %.2f mm toward the pinky side, as its rails were %.2f mm from the cover\'s ledge'
+              % (move, room(0.0)))
+    return centre + move * side
+
+
+controller_centre = off_the_ledge(reference_centre + board_move * U_AXIS)
 controller_frame = board_frame(controller_centre)
 
 

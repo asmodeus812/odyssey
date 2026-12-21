@@ -13,8 +13,6 @@ Provides: the dimensions below. The cover's thickness, COVER_T, is in stage 00, 
 
 # ---- cover
 COVER_CLEARANCE = setting('COV_CLR', 0.2)  # clearance around it
-COVER_INSET = setting('BWALL', 3.0)  # distance from the outline to the edge of the cover's recess
-LEDGE_WIDTH = setting('BLEDGE', 2.5)  # width of the ledge it rests on
 LEDGE_HEIGHT = setting('LEDGE_H', 2.0)  # height of the ledge
 SCREW_HOLE_D = setting('CS_HOLE', 3.4)  # hole for an M3 screw
 COUNTERSINK_D = setting('CS_D', 6.9)  # 90 degree countersink for an ISO 10642 screw head, which is at most 6.72 wide
