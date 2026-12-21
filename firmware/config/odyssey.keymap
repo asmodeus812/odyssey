@@ -45,11 +45,12 @@
                 &kp LSHFT &kp Z     &kp X    &kp C    &kp V     &kp B                               &kp N     &kp M     &kp COMMA &kp DOT  &kp FSLH &kp RSHFT
                 &mo FN    &kp GRAVE &kp CAPS &kp LEFT &kp RIGHT                                               &kp UP    &kp DOWN  &kp LBKT &kp RBKT &mo FN
                                                                 &kp LCTRL &kp LALT        &kp LGUI  &kp RCTRL
-                                                      &kp BSPC  &kp DEL   &kp HOME        &kp PG_UP &kp ENTER &kp SPACE
+                                                      &kp BSPC  &kp DEL   &tog KEYPAD     &mo MOD   &kp ENTER &kp SPACE
             >;
         };
 
-        /* Keypad: a number pad under the right hand. Tap the top inner key of the left half to turn it on or off. */
+        /* Keypad: a number pad under the right hand. Tap the top inner key or the lower inner thumb key of the left half
+         * to turn it on or off. */
         keypad_layer {
             display-name = "Kp";
             bindings = <
@@ -78,7 +79,7 @@
         };
 
         /*
-         * Mod: keyboard settings. Hold the top inner key of the right half.
+         * Mod: keyboard settings. Hold the top inner key or the lower inner thumb key of the right half.
          * BT_SEL 0..4 pick one of five Bluetooth computers, BT_CLR forgets the current one.
          * bootloader restarts the half you press it on, ready to flash. mac_ver types the firmware version.
          * studio_unlock lets ZMK Studio edit the keymap.
@@ -95,7 +96,7 @@
                 &none          &none           &none           &none           &mac_ver        &none                                    &rgb_ug BLOSSOM &rgb_ug SPRING &rgb_ug IVORY  &rgb_ug PEACH  &rgb_ug PLUM     &none
                 &none          &none           &none           &rgb_ug RGB_EFF &rgb_ug RGB_TOG                                                          &rgb_ug RGB_BRD &rgb_ug RGB_BRI &none &none &none
                                                                                                &none           &none           &bt BT_CLR  &none
-                                                                               &none           &none           &none           &none       &rgb_ug RGB_EFF &rgb_ug RGB_TOG
+                                                                               &none           &none           &none           &trans      &rgb_ug RGB_EFF &rgb_ug RGB_TOG
             >;
         };
     };
