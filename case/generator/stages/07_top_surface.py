@@ -818,7 +818,7 @@ def find_lip_share():
 rim_lip_share = find_lip_share()
 
 # ---------------------------------------------------------------- the lip's round
-# Each lip's round is OPENING_ROUND deep. Along the main well's lips it is a quarter circle of that radius. The
+# Each lip's round is OPENING_ROUND deep. Along the main well's lips it is a quarter round of that radius. The
 # thumbs' lip is the one the thumb crosses, onto the palm in front of it and the flank outside it: its round is the
 # wider THUMB_LIP_ROUND (by default as wide as the free top lets it: in front of the thumbs it reaches across the fall
 # to the palm line), as deep, so that the edge under the thumb is soft and the fall gentle. It meets the opening's
@@ -1056,7 +1056,7 @@ def make_top_solver():
 # heights outside continuing the slope inside. This is done for the palm rest only.
 # In the openings the held heights are the rim's, level across it, and the top beside the rim may slope and bend up
 # or down toward the palm or the shelf: the same ripple. There the heights continue the top's slope and bend, measured
-# across the lip's round (half and all of OPENING_ROUND out of the openings, where the main well's quarter-circle round
+# across the lip's round (half and all of OPENING_ROUND out of the openings, where the main well's quarter round
 # meets the top), for CONTINUE_REACH into the openings, as at the outline. Continuing the bend alone (level at the rim)
 # left a kink at the rim wherever the top leaves it sloping, as the fall in front of the thumbs does; the coarse grid
 # rounded that kink by where the slanted rim crossed it, a ripple along the crest.

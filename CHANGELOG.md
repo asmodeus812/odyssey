@@ -46,6 +46,10 @@
 
 ### Fixed
 
+- The rounded edges of the case's top end on the top without a line: their bend now grows from nothing there, as the
+  crest's does, instead of starting all at once. It showed most where the round along the back of the upper thumb keys
+  is narrow, beside B without the inner column. The rounds keep their width and depth; the tight ones (the outer edge,
+  the key openings' edges) come out a little fuller.
 - The pictures and 3D models show each switch turned as on its board, with its pins at the socket.
 - `thumb_key_size = 1` builds: the case stopped where the thumb board came to exactly the clearance from its outer wall.
 - The controller board keeps the front stop of its rails off the bottom cover's ledge too, not only their sides.

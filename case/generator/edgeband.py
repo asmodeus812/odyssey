@@ -12,6 +12,7 @@ import time
 
 import numpy as np
 import shapely
+from scipy.integrate import cumulative_trapezoid
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
@@ -22,21 +23,57 @@ SIMPLIFY = 0.001  # mm: removes points that are almost exactly on a straight lin
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
+# ---------------------------------------------------------------- the rounds' profile
+# A round turns from level, where it starts on the top, down to the edge. How fast it turns (its bend) grows from
+# nothing and back as a sine along it, as the crest's round does (stage 07's bevel_profile): so no line shows where it
+# starts on the top, however tight it is. A quarter round turns all the way to upright at the edge; a round that is
+# wider than deep (a lip's wider round) turns as far as its width and depth need. Its profile for each turn is worked
+# out once here: the share of its depth at even shares of its width, and the ratio of its depth to its width.
+ROUND_TURNS = np.linspace(1e-4, np.pi / 2, 181)  # radians, from level to upright
+ROUND_SHARES = 2001  # even shares of the width, from where the round starts on the top (0) to the edge (1)
+# The mesh has a row along each round at every ROW_TURN degrees of its turn. As its bend starts from nothing at its
+# ends, the facets there turn by up to 1.15 times that between rows: no more than 10 degrees, as the arc's did.
+ROW_TURN = 7.5
+
+
+def round_profiles():
+    """For each of ROUND_TURNS: the depth / width of that round, and the share of its depth at each share of its
+    width. Also the share of the quarter round's width at each share of its length."""
+    along = np.linspace(0, 1, 8001)
+    turned = ROUND_TURNS[:, None] * (1 - np.cos(np.pi * along)) / 2
+    across = cumulative_trapezoid(np.cos(turned), along, axis=1, initial=0)
+    down = cumulative_trapezoid(np.sin(turned), along, axis=1, initial=0)
+    shares = np.linspace(0, 1, ROUND_SHARES)
+    depth = np.array([np.interp(shares, a / a[-1], d / d[-1]) for a, d in zip(across, down)])
+    return down[:, -1] / across[:, -1], depth, (along, across[-1] / across[-1, -1])
+
+
+ROUND_RATIOS, ROUND_DEPTHS, QUARTER_ACROSS = round_profiles()
+
+
 def roll(distance, radius, depth=None):
     """How far a rounded edge is below the flat surface, at a distance in from the edge.
 
-    The round is a quarter circle of this radius. With a depth, it is an arc of this radius that goes only depth down
-    at the edge: it meets the edge a little steeper than upright, and reaches arc_reach in.
+    The round is as wide and as deep as a quarter circle of this radius and, like it, upright at the edge, but it bends
+    as the crest does (the rounds' profile, above). With a depth, it is as wide and as deep as an arc of this radius
+    that goes only depth down at the edge (arc_reach), and turns as far as that width and depth need: it meets the
+    edge a little steeper than upright, as that arc does.
     """
-    if depth is None:
-        d = np.clip(distance, 0, radius)
-        below = radius - np.sqrt(np.maximum(radius * radius - (radius - d) ** 2, 0))
-    else:
-        radius = np.maximum(radius, depth)
-        reach = arc_reach(radius, depth)
-        u = np.clip(reach - np.asarray(distance, float), 0, reach)
-        below = radius - np.sqrt(np.maximum(radius * radius - u * u, 0))
-    return below
+    depth = np.asarray(radius if depth is None else depth, float)
+    radius = np.maximum(radius, depth)
+    reach = arc_reach(radius, depth)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        share = np.where(reach > 0, np.clip(1 - np.asarray(distance, float) / reach, 0, 1), 0.0)
+        ratio = np.where(reach > 0, depth / reach, 0.0)
+    # the profile for that ratio and share, between the nearest worked out ones
+    turn = np.interp(ratio, ROUND_RATIOS, np.arange(len(ROUND_RATIOS)))
+    step = share * (ROUND_SHARES - 1)
+    i, j = np.minimum(turn.astype(int), len(ROUND_RATIOS) - 2), np.minimum(step.astype(int), ROUND_SHARES - 2)
+    a, b = turn - i, step - j
+    below = (1 - a) * ((1 - b) * ROUND_DEPTHS[i, j] + b * ROUND_DEPTHS[i, j + 1]) + a * (
+        (1 - b) * ROUND_DEPTHS[i + 1, j] + b * ROUND_DEPTHS[i + 1, j + 1]
+    )
+    return depth * below
 
 
 def arc_reach(radius, depth):
@@ -58,12 +95,14 @@ def sample_ring(polygon, spacing):
 
 
 def row_distances(radius, step_degrees):
-    """Distances of the rows from the edge. They are closer together where the round is steeper.
+    """Distances of the rows from the edge, where a quarter round of this radius (roll) has turned by each step from
+    upright at the edge to level where it starts. They are closer together where the round is steeper.
 
     A sharp edge (radius 0) has none.
     """
-    angle = np.deg2rad(np.arange(step_degrees, 90 + 1e-9, step_degrees))
-    return radius * (1 - np.cos(angle)) if radius > 0 else np.array([])
+    upright = np.arange(step_degrees, 90 + 1e-9, step_degrees) / 90  # the share of the turn left, from the edge
+    along = np.arccos(np.clip(2 * upright - 1, -1, 1)) / np.pi  # where the quarter round has that much left to turn
+    return radius * (1 - np.interp(along, *QUARTER_ACROSS)) if radius > 0 else np.array([])
 
 
 def to_chains(lines, spacing):
@@ -216,10 +255,10 @@ def edge_rows(polygons, distances, gap, spacing):
     return rows
 
 
-def reached_parts(row, reach):
-    """The stretches of a row where reach(points) is at least its distance, each as an open row."""
+def reached_parts(row, reach, least):
+    """The stretches of a row where reach(points) is at least least, each as an open row."""
     points, closed, number, d = row
-    reached = reach(points) >= d
+    reached = reach(points) >= least
     if reached.all():
         parts = [row]
     else:
@@ -243,10 +282,10 @@ def build_top(
     lip_radius(xy) -> r      where a lip's round is wider: its radius near each point, still lip_round deep (roll)
     Returns (vertices, faces).
 
-    Where a lip's round is wider, it gets more rows beyond lip_round, as far in as it reaches, no farther apart than
-    the points along them: the top there still curves across the lip, and on to its crest. The grid starts beyond
-    them, half its own spacing beyond the last row: where it has extra points (as where the top curves), closer. So
-    the triangles between are no larger than the grid's own.
+    Where a lip's round is wider, it gets more rows, from the edge as far in as it reaches, no farther apart than the
+    points along them: it bends most across its middle (roll), and the top there still curves across the lip, and on
+    to its crest. The grid starts beyond them, half its own spacing beyond the last row: where it has extra points (as
+    where the top curves), closer. So the triangles between are no larger than the grid's own.
     """
     min_z = 1.0
     gap = spacing * 0.6
@@ -267,26 +306,37 @@ def build_top(
         return reach
 
     widest = max([lip_round] + [float(lip_reach(ring).max()) for ring in rings[1:]])
-    count = int(np.ceil((widest - lip_round) / edge_spacing - 1e-9))
-    wider = lip_round + (widest - lip_round) * np.arange(1, count + 1) / max(count, 1)
-    lip_rows = np.r_[row_distances(lip_round, 10.0), wider]
-    rows = edge_rows(polygons, [row_distances(outer_round, 10.0)] + [lip_rows] * len(openings), gap, edge_spacing)
+    count = int(np.ceil(widest / edge_spacing - 1e-9))
+    quarter = row_distances(lip_round, ROW_TURN)
+    even = widest * np.arange(1, count + 1) / max(count, 1)
+    wider = even[np.abs(even[:, None] - np.r_[quarter, 0.0][None]).min(1) > 0.3 * edge_spacing]
+    lip_rows = np.r_[quarter, wider]
+    rows = edge_rows(polygons, [row_distances(outer_round, ROW_TURN)] + [lip_rows] * len(openings), gap, edge_spacing)
     rows = [
-        part for row in rows for part in (reached_parts(row, lip_reach) if row[2] > 0 and row[3] > lip_round else [row])
+        part
+        for row in rows
+        for part in (
+            reached_parts(row, lip_reach, max(row[3], lip_round + edge_spacing))
+            if row[2] > 0 and not np.isclose(quarter, row[3]).any()
+            else [row]
+        )
     ]
 
-    # keep the grid points that are on the top and not on a round
+    # keep the grid points that are on the top and not on a round's rows: a lip's rows stop where another edge is
+    # nearer (edge_rows), and there the grid goes on to that edge's own round
     grid = np.asarray(grid_points, float)
     keep = shapely.contains_xy(domain, grid[:, 0], grid[:, 1])
     own_spacing = np.clip(cKDTree(grid).query(grid, k=2)[0][:, 1], edge_spacing, spacing)
-    for number, polygon in enumerate(polygons):
-        reach = radii[0] if number == 0 else widest
-        distance = near_distance(polygon.exterior, grid, reach + spacing)
+    distances = [near_distance(polygon.exterior, grid, widest + gap + spacing) for polygon in polygons]
+    for number, distance in enumerate(distances):
         near = np.isfinite(distance)
+        reach = np.full(len(grid), float(radii[0] if number == 0 else lip_round))
         if number > 0:
-            reach = np.full(len(grid), float(lip_round))
             reach[near] = lip_reach(grid[near])
-        keep &= distance > reach + 0.5 * own_spacing
+            rowed = np.minimum.reduce([d for i, d in enumerate(distances) if i != number]) >= distance + gap
+            keep &= ~rowed | (distance > reach + 0.5 * own_spacing)
+        else:
+            keep &= distance > reach + 0.5 * own_spacing
     grid = grid[keep]
 
     # all mesh points, and the edges the mesh must have
