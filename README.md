@@ -411,7 +411,8 @@ For these you build the firmware yourself.
   on GitHub.
 - Portrait turns the picture by a quarter, so that its lines run across the short side of the window. Add
   `CONFIG_ODYSSEY_OLED_PORTRAIT=y` to `firmware/config/odyssey_left.conf` and `odyssey_right.conf`. Then build on GitHub
-  or run `make oled` in `firmware/`.
+  or run `make oled` in `firmware/`. A line holds 4 letters, so keep each layer's `display-name` in
+  `firmware/config/odyssey.keymap` to 4 letters or fewer: longer names wrap onto more lines.
 - Boot logo: each display shows the Odyssey logo for 2 seconds at start. To change the time, set
   `CONFIG_ODYSSEY_BOOT_LOGO_MS=2000` (milliseconds) in the same two files. `CONFIG_ODYSSEY_BOOT_LOGO=n` turns it off.
 
