@@ -131,8 +131,8 @@ rim_z = even_out_c6_rim(rim_z)
 # height, or free, or free but pulled toward a height.
 COARSE_STEP = setting('GRID', 0.75)
 outline_x0, outline_y0, outline_x1, outline_y1 = case_outline.bounds
-grid_x = np.arange(outline_x0 - 4, outline_x1 + 4, COARSE_STEP)
-grid_y = np.arange(outline_y0 - 4, outline_y1 + 4, COARSE_STEP)
+grid_x = world_axis(outline_x0 - 4, outline_x1 + 4, COARSE_STEP)
+grid_y = world_axis(outline_y0 - 4, outline_y1 + 4, COARSE_STEP)
 nodes = np.stack(np.meshgrid(grid_x, grid_y), -1).reshape(-1, 2)
 node_points = shapely.points(nodes[:, 0], nodes[:, 1])
 in_outline = shapely.contains_xy(case_outline, nodes[:, 0], nodes[:, 1])
@@ -1134,8 +1134,8 @@ FINE_STEP = setting('RES', 0.3)
 if not 0.05 <= FINE_STEP <= 2:
     sys.exit('surface_resolution must be between 0.05 and 2 (it is %.2f)' % FINE_STEP)
 EDGE_STEP = min(FINE_STEP * 0.5, 0.15)  # a coarse grid must not cut the edges' small corners
-fine_x = np.arange(outline_x0 - 1, outline_x1 + 1, FINE_STEP)
-fine_y = np.arange(outline_y0 - 1, outline_y1 + 1, FINE_STEP)
+fine_x = world_axis(outline_x0 - 1, outline_x1 + 1, FINE_STEP)
+fine_y = world_axis(outline_y0 - 1, outline_y1 + 1, FINE_STEP)
 fine_grid_x, fine_grid_y = np.meshgrid(fine_x, fine_y)
 fine_xy = np.c_[fine_grid_x.ravel(), fine_grid_y.ravel()]
 top_z = palm_owned(fine_xy, top_spline(fine_y, fine_x).ravel()).reshape(fine_grid_x.shape)

@@ -118,6 +118,13 @@ def plate_z(key, p):
     return c[2] - (n[0] * (p[0] - c[0]) + n[1] * (p[1] - c[1])) / n[2]
 
 
+def world_axis(low, high, step):
+    """Grid lines every step from about low to high, on whole multiples of step from the world's origin. A grid laid
+    from the case's own bounds would move all of its points when any part of the case moves (the thumbs turning moves
+    the outline's front and side), and so would change the surfaces solved or sampled on it everywhere, a little."""
+    return step * np.arange(np.floor(low / step), np.ceil(high / step))
+
+
 def largest_polygon(region):
     """The largest polygon of a region."""
     if region.geom_type == 'Polygon':

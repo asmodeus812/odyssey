@@ -862,8 +862,8 @@ def fill_bending_matrix(in_domain):
 
 def solve_fill():
     """The fill as a spline."""
-    xs = np.arange(FILL_X - 6, case_outline.bounds[2] + 3, FILL_GRID)
-    ys = np.arange(case_outline.bounds[1] - 3, -24.0, FILL_GRID)
+    xs = world_axis(FILL_X - 6, case_outline.bounds[2] + 3, FILL_GRID)
+    ys = world_axis(case_outline.bounds[1] - 3, -24.0, FILL_GRID)
     grid_x, grid_y = np.meshgrid(xs, ys)
     x, y = grid_x.ravel(), grid_y.ravel()
     nodes = shapely.points(x, y)

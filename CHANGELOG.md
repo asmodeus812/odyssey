@@ -47,6 +47,10 @@
 - The step between the Q and W columns no longer leaves a sliver where it comes out from under the lip behind the Q
   column's number-row key, which stopped some builds' checks (`thumb_turn = 3` with 1.25u thumb keys): the round on its
   top edge now grows in from nothing where the edge leaves the lip, instead of starting at full size at once.
+- `thumb_turn` no longer changes the case's top behind the key well: the grids the top is solved and sampled on were
+  laid from the case's outline, so turning the thumbs, which moves the outline's front and side, shifted them and
+  changed the top everywhere by up to half a mm. They now sit on fixed positions. The top of every build moves by up to
+  0.4 mm once, on the outer side and in front of the key well, as it is solved on the new grid.
 - `tools/assets.py inputs` no longer stops after 10 minutes while it places the keys: a curled layout on a busy computer
   takes longer.
 - `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bends to 10.2
