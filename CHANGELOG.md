@@ -46,8 +46,11 @@
 - The controller board keeps the front stop of its rails off the bottom cover's ledge too, not only their sides.
 - `tools/assets.py inputs` no longer stops after 10 minutes while it places the keys: a curled layout on a busy computer
   takes longer.
-- `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bends to 9.8
-  and 12.4 mm. `board_bend = "tight"` allows that, and with "safe" the message says so.
+- `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bends to 10.2
+  and 13.0 mm. `board_bend = "tight"` allows that, and with "safe" the message says so.
+- `inner_column = true` stopped the layout at the default `curve_rt` and asked for `well_row_gap = 0.33`: the T column's
+  number and Q rows could not move apart to the gap, as the inner column's number key sat against the T column's. The
+  inner column's keys now move with the T column's rows beside them, and its board bends a little less.
 - The 3D models keep the case's full detail; walls no longer show stripes. They are no longer simplified to stay under
   50 MB, but keep every triangle of the case, the palm rest and the boards, and are Draco-compressed instead.
 - The left key-well board routes at the default layout: the number-row line and ground no longer both squeeze into the
