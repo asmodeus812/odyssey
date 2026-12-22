@@ -3,9 +3,9 @@
 In order: the pinky columns c0 and c1 slide toward the user; c2r4 and c3r4 move in line with their column (row5.py);
 each row of each column turns to the tilt that its curve setting gives it; c4 and c5 roll into the well; the inner
 column c6 rolls along and is set to c5's plane; a column nearer than the profile's least gap to the next one in (c6 can
-be) moves apart to it, as the column gap moves it; with a well row gap, the rows of each column move together, and
-with a well column gap, then the columns sideways; and the pinky number-row keys c0r0 and c1r0 may move straight back.
-Stops if they would go past c2r0.
+be) moves apart to it, as the column gap moves it; with a well row gap, the rows of each column move together (c6's
+keys with the rows of c5 that they are placed from), and with a well column gap, then the columns sideways; and the
+pinky number-row keys c0r0 and c1r0 may move straight back. Stops if they would go past c2r0.
 
 Environment, in degrees (odyssey.toml [layout] sets them):
   CURVE_PS, CURVE_WE, CURVE_RT  the tilt of the rows 0, 1, 3 and 4 to r2, toward it, of c0 and c1, of c2 and c3, of
@@ -311,10 +311,11 @@ def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, a
     """Move some keys along a direction, keeping their tilts: to where the nearest caps that the move aims at (aims(a,
     b)) are their gap apart (gap: the setting's, well_row_gap or well_column_gap; aim: how much further apart they
     are), but on the way no further than every other limit allows; within reach (how far apart, how far together they
-    may move). Returns how far they moved, what holds them, whether their caps are at least the gap apart, how far
-    apart those caps are, and the keys whose places to each other decide where they stop (depends): those of every
-    limit without room just past the target, and just past where they stop (as what holds them is found), None if they
-    stop at their reach.
+    may move). A limit without room where the keys start (c6's necks, as its curve bends them) holds them only where it
+    has less room than there (from_start): a move that gives it more is not held by it. Returns how far they moved,
+    what holds them, whether their caps are at least the gap apart, how far apart those caps are, and the keys whose
+    places to each other decide where they stop (depends): those of every limit without room just past the target, and
+    just past where they stop (as what holds them is found), None if they stop at their reach.
     """
 
     def moved(distance):
@@ -350,7 +351,12 @@ def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, a
                     for (high, low), rooms in step_rooms(moved_frames, column).items() for what, value in rooms.items()]
 
         steps = [functools.partial(step, column) for column in moved_steps(frames, moving)]
-        return [beside] + (steps if aim_steps or not caps else [])
+        groups = [beside] + (steps if aim_steps or not caps else [])
+        return groups if caps or at_start is None else [functools.partial(from_start, group) for group in groups]
+
+    def from_start(group):
+        """A limit without room where the keys start (at_start) holds them only where it has less room than there."""
+        return [(value - min(0.0, at_start.get((limit, a, b), 0.0)), limit, a, b) for value, limit, a, b in group()]
 
     def all_limits(distance, caps):
         return [limit for group in limit_groups(distance, caps) for limit in group()]
@@ -411,6 +417,8 @@ def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, a
             left -= 1
         return way_point(start, end, low)
 
+    at_start = None  # all_limits measures the limits as they are, to find where the keys start:
+    at_start = {(limit, a, b): value for value, limit, a, b in all_limits(0.0, False)}  # {(limit, a, b): mm}
     low, high = reach
     target = furthest(low, high, True)
     distance = furthest(0.0, target, False)
@@ -439,8 +447,9 @@ def way_point(start, end, point):
     return start
 
 
-def same_column(a, b):
-    return a[1] == b[1]
+def own_caps(column, a, b):
+    """Whether two keys are both of a column (its digit): the caps that its row move aims at."""
+    return a[1] == b[1] == column
 
 
 class Moves(dict):
@@ -469,12 +478,18 @@ def add_move(moves, gap, what, moving, move):
     moves.depends[gap, what] = (keys and frozenset(keys), len(moves.done))
 
 
+def riding(column):
+    """The columns whose rows move with a column's: c6's keys with c5's (if c6 is built), as c6's are placed from them
+    (roll_c6, lift_c6)."""
+    return (column, 6) if column == 5 and 6 not in geom.LEFT_OUT else (column,)
+
+
 def close_rows(frames, moves, gap):
     """In each column, the rows move toward r2 along the line between their middles, to well_row_gap (gap): r1 with r0,
-    then r0, and the same for r3 with r4, then r4. The other columns stay; their keys (those built) hold the moving ones
-    too. Rows
-    that cannot move again (Moves.still) are not moved. Adds how far each moved, and what holds it, to moves (add_move);
-    returns the most that any moved.
+    then r0, and the same for r3 with r4, then r4. The keys of c6 move with the rows of c5 that they are placed from
+    (riding); the other columns stay, and their keys (those built) hold the moving ones too. Rows that cannot move again
+    (Moves.still) are not moved. Adds how far each moved, and what holds it, to moves (add_move); returns the most that
+    any moved.
     """
     most = 0.0
     for column in set(range(7)) - geom.LEFT_OUT:
@@ -482,12 +497,13 @@ def close_rows(frames, moves, gap):
         for row, toward in ((1, 2), (0, 1), (3, 2), (4, 3)):
             if row in rows:
                 outer = rows[: rows.index(row) + 1] if row < toward else rows[rows.index(row) :]
-                moving = [name(column, r) for r in outer]
+                moving = [name(c, r) for c in riding(column) for r in outer if name(c, r) in frames]
                 against = [key for key in frames if built(key) and key not in moving]
                 step = frames[name(column, toward)][:3, 3] - frames[name(column, row)][:3, 3]
                 what = '%s of c%d, to r%d,' % ('+'.join('r%d' % r for r in outer), column, toward)
                 if not moves.still('well_row_gap', what):
-                    move = close_up(frames, moving, against, step / np.linalg.norm(step), gap, same_column)
+                    own = functools.partial(own_caps, str(column))
+                    move = close_up(frames, moving, against, step / np.linalg.norm(step), gap, own)
                     add_move(moves, 'well_row_gap', what, moving, move)
                     most = max(most, abs(move[0]))
     return most
