@@ -21,7 +21,7 @@ export PYTHONDONTWRITEBYTECODE=1
 step() {
     script=$1
     shift
-    timeout 600 $PY -B "$HERE/$script" "$@"
+    timeout 1500 $PY -B "$HERE/$script" "$@"
 }
 
 step shape.py "$OUT/shaped.json"
