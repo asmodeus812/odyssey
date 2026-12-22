@@ -89,7 +89,8 @@ def top_height(xy):
         slope_share = rim_round_share[rim_tree.query(xy[on_slope])[1]]
         kept_share[on_slope] = np.minimum(kept_share[on_slope], slope_share)
         z[on_slope] = b_slope_top(xy[on_slope], z[on_slope])
-    return z + roll(lip_dist, lip_radius(xy), OPENING_ROUND) * (1 - kept_share) + c6_lip_ease(xy)
+    lip_kept = roll(lip_dist, lip_radius(xy), OPENING_ROUND) * (1 - kept_share)
+    return z + lip_kept + c6_lip_ease(xy) + thumb_corner_blend(xy)
 
 
 # ---------------------------------------------------------------- mesh points
