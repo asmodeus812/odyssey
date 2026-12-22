@@ -19,6 +19,9 @@ the back wall and has a window for an optional 0.91" OLED display. The case is r
 - [assembled](bin/case/odyssey_assembled_L.glb)
 - [exploded](bin/case/odyssey_exploded_L.glb)
 
+They keep every triangle of the printed parts and are Draco-compressed: a viewer needs the `KHR_draco_mesh_compression`
+extension, as Blender, three.js and most viewers have.
+
 ## What you need
 
 Quantities are for the whole keyboard, both halves together. "Open" marks a detail that isn't settled yet.

@@ -87,11 +87,10 @@ STEM_FROM, PINS_TO = 6.05, -5.0
 # depths in the display model, mm below the top of the glass
 GLASS_TO, DISPLAY_PCB_TO = 1.41, 2.61
 
-GLB_MAX_MB = 50.0
-LARGE_MESH = 20000  # triangles
-# If a 3D model's file is too large, it is simplified, more with each of these steps: the share of
-# triangles kept in the case, and in the boards.
-GLB_RATIOS = ((1.0, 1.0), (0.5, 1.0), (0.5, 0.4), (0.35, 0.25), (0.25, 0.15))
+# The 3D models keep every triangle and are Draco-compressed. Positions take 20 bits over each part's size: about
+# 0.0002 mm on the case, so the model is as exact as the printed file.
+DRACO_POSITION_BITS = 20
+DRACO_NORMAL_BITS = 16
 
 
 # ------------------------------------------------------------------ materials
@@ -794,16 +793,8 @@ def text_to_mesh(text):
     bpy.ops.object.convert(target='MESH')
 
 
-def set_decimation(objects, ratio):
-    for obj in objects:
-        for modifier in list(obj.modifiers):
-            obj.modifiers.remove(modifier)
-        if ratio < 1.0:
-            obj.modifiers.new('decimate', 'DECIMATE').ratio = ratio
-
-
 def export_glb(objects, path):
-    """Write a 3D model. Returns the file's size in MB."""
+    """Write a 3D model, Draco-compressed."""
     select_only(objects)
     bpy.ops.export_scene.gltf(
         filepath=path,
@@ -814,24 +805,11 @@ def export_glb(objects, path):
         export_texcoords=False,
         export_cameras=False,
         export_lights=False,
+        export_draco_mesh_compression_enable=True,
+        export_draco_position_quantization=DRACO_POSITION_BITS,
+        export_draco_normal_quantization=DRACO_NORMAL_BITS,
     )
-    return os.path.getsize(path) / 1e6
-
-
-def export_half(half, groups, path):
-    """Write a 3D model, and simplify it until the file is small enough."""
-    boards = groups['pcb_well'] + groups['pcb_thumbs'] + groups['ctrl']
-    large = [o for o in boards if o.type == 'MESH' and len(o.data.polygons) > LARGE_MESH]
-    for case_ratio, board_ratio in GLB_RATIOS:
-        set_decimation(groups['case'] + groups['palm'], case_ratio)
-        set_decimation(large, board_ratio)
-        size = export_glb(half.objects, path)
-        print(
-            'wrote %s: %.1f MB (decimate ratio: case / palm %.2f, large board meshes %.2f)'
-            % (path, size, case_ratio, board_ratio)
-        )
-        if size <= GLB_MAX_MB:
-            break
+    print('wrote %s: %.1f MB' % (path, os.path.getsize(path) / 1e6))
 
 
 def write_glbs(args, half):
@@ -843,7 +821,7 @@ def write_glbs(args, half):
         for display in groups['display']:
             for text in add_display_text(half, display_frame(display, display.matrix_world)):
                 text_to_mesh(text)
-        export_half(half, groups, os.path.join(args.out, name))
+        export_glb(half.objects, os.path.join(args.out, name))
 
 
 SHOTS = {
