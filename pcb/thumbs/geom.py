@@ -1062,8 +1062,8 @@ def build(side):
     document, board, outline = made
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)
-    print_report(side, board, outline, problems)
-    return problems, list(neck_warnings(board.joints))
+    print_report(side, board, outline, document['problems'])
+    return document['problems'], list(neck_warnings(board.joints))
 
 
 if __name__ == '__main__':

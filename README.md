@@ -214,15 +214,16 @@ in `out/rig/` and leaves the repo's layout, case and boards as they are. It writ
 
 ### Case settings
 
-These are under `[case]` and change the printed parts; the two columns change the key layout and the key-well board too.
-Lengths are in mm.
+These are under `[case]` and change the printed parts; the two columns change the key layout and the key-well board too,
+and `board_bend` only how tightly the boards may bend. Lengths are in mm.
 
 #### Columns
 
-| Setting        | Default | Range         | What it does                                                                                                                                                                                                                                                | Usage                                 |
-| -------------- | ------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `outer_column` | true    | true or false | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The other keys no longer make room for them, and the key-well board is made without them: run `inputs`, then `build pcb` | Hands that never use the outer column |
-| `inner_column` | false   | true or false | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The other keys make room for them, and the key-well board is made with them: run `inputs`, then `build pcb`                                               | More keys for the index finger        |
+| Setting        | Default | Range             | What it does                                                                                                                                                                                                                                                                                         | Usage                                 |
+| -------------- | ------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `outer_column` | true    | true or false     | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The other keys no longer make room for them, and the key-well board is made without them: run `inputs`, then `build pcb`                                          | Hands that never use the outer column |
+| `inner_column` | false   | true or false     | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The other keys make room for them, and the key-well board is made with them: run `inputs`, then `build pcb`. At the default layout their board bends to 9.8 mm, so it needs `board_bend = "tight"` | More keys for the index finger        |
+| `board_bend`   | "safe"  | "safe" or "tight" | How tightly the boards may bend between two keys. "safe": to a radius of 16.7 mm. "tight": to 9.5 mm, about as tight as the inner column of a printed board bends, and it works. `inputs` and `build pcb` then name each strip that bends tighter than 16.7 mm. It moves no keys                     | `inner_column = true`                 |
 
 #### Palm rest
 

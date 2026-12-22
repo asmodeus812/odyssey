@@ -12,6 +12,9 @@
   on printed arches, one per column, and two thumb pieces, on a stand that holds them where the case would. Both halves,
   ready to print, in `bin/rig/`. It takes `--config`, and makes the layout for those settings if it isn't the one in
   `case/generator/data/`. `tools/rig.py --keys` makes one for any key layout file.
+- `board_bend` in `[case]`: how tightly the boards may bend between two keys. "safe", the default, keeps 16.7 mm.
+  "tight" allows 9.5 mm, about as tight as the inner column of a printed board bends, and it works. `inputs` and
+  `build pcb` then name each strip that bends tighter than 16.7 mm.
 
 ### Changed
 
@@ -42,6 +45,14 @@
 - The controller board keeps the front stop of its rails off the bottom cover's ledge too, not only their sides.
 - `tools/assets.py inputs` no longer stops after 10 minutes while it places the keys: a curled layout on a busy computer
   takes longer.
+- `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bends to 9.8
+  and 12.4 mm. `board_bend = "tight"` allows that, and with "safe" the message says so.
+
+### Settings
+
+| Setting      | Default | Range             | Note               |
+| ------------ | ------- | ----------------- | ------------------ |
+| `board_bend` | "safe"  | "safe" or "tight" | Added, in `[case]` |
 
 ## 1.2.0 - 2026-12-21
 

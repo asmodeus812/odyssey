@@ -472,7 +472,7 @@ def check_c6_step(keyframes, cfg):
 
 def check_board_bends(keyframes, cfg, env):
     """Stop, in a few seconds and before anything is replaced, if a neck or a bridge of the key-well boards bends more
-    than the board can (pcb/well/geom.py, KAPPA_MAX).
+    than board_bend allows (pcb/lib/flex_layout.py, BOARD_BENDS); warn of those that bend more than "safe" allows.
     """
     sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
     import geom
@@ -481,12 +481,25 @@ def check_board_bends(keyframes, cfg, env):
     columns = range(0 if case.get('outer_column', True) else 1, 7 if case.get('inner_column', False) else 6)
     settings = {name: float(env[LAYOUT[name][0]]) for name in ('pinky_number_row_back', 'pinky_stagger')}
     settings |= {name: list(curve_values(env, name).values()) for name in ('curve_ps', 'curve_we', 'curve_rt')}
-    problems = geom.layout_bend_problems(keyframes, columns, settings)
+    bend = board_bend(cfg)
+    problems, warnings = geom.layout_bend_problems(keyframes, columns, settings, bend)
+    for warning in warnings:
+        say('  WARNING: ' + warning)
+    hints = []
     if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
-        problems.append(
+        hints.append(
             'These values are for well_row_gap %g (well_keycap_profile %s); 0, the measured spacing, or a larger gap'
             ' leaves the board more room' % (float(env['WELL_ROW_GAP']), env['WELL_KEYCAP_PROFILE'])
         )
+    if problems and bend == 'safe':
+        left = len(geom.layout_bend_problems(keyframes, columns, settings, 'tight')[0])
+        if left < len(problems):
+            enough = 'all of these' if not left else '%d of these' % (len(problems) - left)
+            hints.append(
+                'board_bend = "tight" in [case] lets the boards bend down to a radius of %.1f mm: enough for %s'
+                % (1 / geom.BOARD_BENDS['tight'], enough)
+            )
+    problems += hints
     if problems:
         raise BuildError('\n'.join(problems))
 

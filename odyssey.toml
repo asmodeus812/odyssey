@@ -72,7 +72,12 @@ outer_column = true       # the outer column: the keys outside the Q column, in 
 inner_column = false      # the inner column: the 3 keys beside 5, T and G. false leaves it out: the shelf behind the
                           #      thumbs sits lower and slopes less, and the case is lower at its back inner corner.
                           #      The other keys no longer make room for it: run inputs (see [layout]), then
-                          #      `build pcb` makes the key-well board without it too
+                          #      `build pcb` makes the key-well board without it too. true needs board_bend = "tight"
+                          #      at the default layout: the column's board bends to 9.8 mm
+board_bend = "safe"       # how tightly the boards may bend between two keys: "safe" to a radius of 16.7 mm,
+                          #      "tight" to 9.5 mm (about as tight as the inner column of a printed board bends, and it
+                          #      works). inputs and build pcb then name each strip that bends tighter than 16.7 mm.
+                          #      It moves no keys
 
 # -- palm rest
 # The front heights are measured from the key datum: the desk, when the keys are not lifted. The keys rise with a thicker

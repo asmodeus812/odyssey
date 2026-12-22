@@ -581,14 +581,14 @@ def bend_warnings(tree):
             yield kappa, joint.a, joint.b
 
 
-CURL_SETTINGS = {  # the [layout] setting that curls each column
-    0: 'curl_c0_c1',
-    1: 'curl_c0_c1',
-    2: 'curl_c2_c3',
-    3: 'curl_c2_c3',
-    4: 'curl_c4',
-    5: 'curl_c5',
-    6: 'curl_c5',
+CURVE_SETTINGS = {  # the [layout] setting that curves each column: the tilts of its rows 0, 1, 3 and 4 to row 2
+    0: 'curve_ps',
+    1: 'curve_ps',
+    2: 'curve_we',
+    3: 'curve_we',
+    4: 'curve_rt',
+    5: 'curve_rt',
+    6: 'curve_rt',
 }
 CURVE_ROW_NAMES = {0: 'number row', 1: 'Q row', 3: 'Z row', 4: 'bottom row'}  # a curve setting's rows, in its order
 
