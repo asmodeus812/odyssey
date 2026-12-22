@@ -16,14 +16,12 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA = 'case/generator/data'
 sys.path.insert(0, REPO)
 from odyssey import (  # noqa: E402
-    LAYOUT,
     LAYOUT_USED,
     WORK,
     Builder,
     BuildError,
-    check_c6_step,
-    curve_values,
     layout_env,
+    layout_keys,
     load_config,
     make_empty,
     make_folder,
@@ -34,17 +32,9 @@ from odyssey import (  # noqa: E402
 
 def make_layout(bld, work, log, env):
     say('  key layout')
-    target = os.path.join(work, 'layout')
-    job = bld.heavy(['sh', 'case/source/layout/layout.sh', target])
-    run(job, log, 1200, dict(bld.env, **env))
-    with open(log) as f:  # with well_row_gap or well_column_gap: how far the rows and columns moved, what holds them
-        for line in f:
-            if line.startswith(('well_row_gap:', 'well_column_gap:')):
-                say('    ' + line.strip())
-    check_board_bends(os.path.join(target, 'keyframes.json'), bld.cfg, env)
-    check_c6_step(os.path.join(target, 'keyframes.json'), bld.cfg)
-    moved = moved_boards(os.path.join(DATA, 'keyframes.json'), os.path.join(target, 'keyframes.json'))
-    shutil.copy(os.path.join(target, 'keyframes.json'), os.path.join(DATA, 'keyframes.json'))
+    keyframes = layout_keys(bld, os.path.join(work, 'layout'), log, env)
+    moved = moved_boards(os.path.join(DATA, 'keyframes.json'), keyframes)
+    shutil.copy(keyframes, os.path.join(DATA, 'keyframes.json'))
     if moved:
         say(
             '  NOTE: the keys of the %s moved, so the %s made before do not fit them, nor do the boards already'
@@ -78,32 +68,6 @@ def moved_boards(old, new):
         if set(keys) - set(before) or np.abs(within(before, keys) - within(after, keys)).max() > 1e-6:
             moved.append(group)
     return moved
-
-
-def well_columns(cfg):
-    """The key-well columns that the case and the boards have: outer_column and inner_column."""
-    case = cfg.get('case', {})
-    return range(0 if case.get('outer_column', True) else 1, 7 if case.get('inner_column', False) else 6)
-
-
-def check_board_bends(keyframes, cfg, env):
-    """Stop, in a few seconds and before anything is replaced, if a neck or a bridge of the key-well boards bends more
-    than the board can (pcb/well/geom.py, KAPPA_MAX).
-    """
-    sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
-    import geom
-
-    columns = well_columns(cfg)
-    settings = {name: float(env[LAYOUT[name][0]]) for name in ('pinky_number_row_back', 'pinky_stagger')}
-    settings |= {name: list(curve_values(env, name).values()) for name in ('curve_ps', 'curve_we', 'curve_rt')}
-    problems = geom.layout_bend_problems(keyframes, columns, settings)
-    if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
-        problems.append(
-            'These values are for well_row_gap %g (well_keycap_profile %s); 0, the measured spacing, or a larger gap'
-            ' leaves the board more room' % (float(env['WELL_ROW_GAP']), env['WELL_KEYCAP_PROFILE'])
-        )
-    if problems:
-        raise BuildError('\n'.join(problems))
 
 
 def make_holders(bld, log, env):

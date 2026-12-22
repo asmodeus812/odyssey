@@ -9,6 +9,8 @@ Stages:
   firmware  the firmware files to copy onto the keyboard, for each controller (needs Docker or Podman)
   renders   pictures of the keyboard, from the case files in the output folder
   all       all of these
+  rig       a test rig to try the layout before you build it: the keys on printed arches and a stand (a minute;
+            10 to 20 more if the keys must first be placed for these settings; not part of all)
 
 case, pcb and renders also remake the 3D models of the left half, in bin/case/.
 
@@ -34,6 +36,7 @@ import zipfile
 REPO = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(REPO, 'out')  # logs and intermediate files
 STAGES = ['case', 'pcb', 'assembly', 'firmware', 'renders']
+TEST_STAGES = ['rig']  # only when asked for: not part of all
 FORMATS = ('3mf', 'stl', 'obj', 'ply')
 HALVES = ('L', 'R')  # the right half is the left one mirrored in x
 # the controllers the firmware is built for, and how firmware/bin/build.sh starts the names of their files
@@ -465,6 +468,43 @@ def check_c6_step(keyframes, cfg):
             'layout: c5 and c6 would differ by %.2f mm, less than a step (%g mm), which the case needs between them:'
             ' set a larger c6_counter_roll' % (math.floor(abs(difference) * 100) / 100, v['STEPDZ'])
         )
+
+
+def check_board_bends(keyframes, cfg, env):
+    """Stop, in a few seconds and before anything is replaced, if a neck or a bridge of the key-well boards bends more
+    than the board can (pcb/well/geom.py, KAPPA_MAX).
+    """
+    sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
+    import geom
+
+    case = cfg.get('case', {})
+    columns = range(0 if case.get('outer_column', True) else 1, 7 if case.get('inner_column', False) else 6)
+    names = ('pinky_number_row_back', 'pinky_stagger', 'curl_c0_c1', 'curl_c2_c3', 'curl_c4', 'curl_c5')
+    settings = {name: float(env[LAYOUT[name][0]]) for name in names}
+    problems = geom.layout_bend_problems(keyframes, columns, settings)
+    if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
+        problems.append(
+            'These values are for well_row_gap %g (well_keycap_profile %s); 0, the measured spacing, or a larger gap'
+            ' leaves the board more room' % (float(env['WELL_ROW_GAP']), env['WELL_KEYCAP_PROFILE'])
+        )
+    if problems:
+        raise BuildError('\n'.join(problems))
+
+
+def layout_keys(bld, target, log, env):
+    """Run the layout scripts with these settings (layout_env) into the folder target, and stop as `inputs` does if
+    the boards cannot take the layout. Returns the path of its keyframes.json.
+    """
+    job = bld.heavy(['sh', 'case/source/layout/layout.sh', target])
+    run(job, log, 2400, dict(bld.env, **env))
+    with open(log) as f:  # with well_row_gap or well_column_gap: how far the rows and columns moved, what holds them
+        for line in f:
+            if line.startswith(('well_row_gap:', 'well_column_gap:')):
+                say('    ' + line.strip())
+    keyframes = os.path.join(target, 'keyframes.json')
+    check_board_bends(keyframes, bld.cfg, env)
+    check_c6_step(keyframes, bld.cfg)
+    return keyframes
 
 
 def check_slope(v):
@@ -1323,6 +1363,23 @@ class Builder:
             shutil.copy(os.path.join(work, name), os.path.join(target, name))
         say_written(target)
 
+    # ------------------------------------------------ test rig
+    def stage_rig(self):
+        """The test rig of tools/rig.py, for the keys where these settings put them: the layout in
+        case/generator/data/ if it was made with them, else one made for them here, in out/rig/."""
+        work = make_folder(WORK, 'rig')
+        log = make_empty(os.path.join(work, 'rig.log'))
+        env = layout_env(self.cfg)
+        keyframes = KEYFRAMES
+        if layout_used() != env:
+            say('  key layout for these settings, in %s (log %s)' % (os.path.relpath(work), os.path.relpath(log)))
+            keyframes = layout_keys(self, os.path.join(work, 'layout'), log, env)
+        target = os.path.join(self.out, 'rig')
+        rig = [self.py, 'tools/rig.py', '--keys', keyframes, '--config', self.args.config, '--out', target]
+        say('  arches and stand (log %s)' % os.path.relpath(log))
+        run(self.heavy(rig + ['--halves', *output_halves(self.cfg)]), log, 1200, self.env)
+        say_written(target)
+
     # ------------------------------------------------ firmware
     def stage_firmware(self):
         """Build the firmware for the chosen controllers, and delete that of a controller that isn't chosen."""
@@ -1355,9 +1412,9 @@ def parse_args(argv):
     build.add_argument(
         'stages',
         nargs='+',
-        choices=STAGES + ['all'],
+        choices=STAGES + ['all'] + TEST_STAGES,
         metavar='STAGE',
-        help=' | '.join(STAGES + ['all']),
+        help=' | '.join(STAGES + ['all'] + TEST_STAGES),
     )
     build.add_argument(
         '--config',
@@ -1404,6 +1461,7 @@ def build_stages(args):
     case_settings(cfg)
     layout_env(cfg)
     stages = [stage for stage in STAGES if stage in args.stages or 'all' in args.stages]
+    stages += [stage for stage in TEST_STAGES if stage in args.stages]
     if 'pcb' in stages and 'assembly' in stages:  # pcb makes the lists for its new boards itself
         stages.remove('assembly')
     if {'case', 'pcb', 'renders'} & set(stages):  # what the 3D models are made from; the pictures come last
