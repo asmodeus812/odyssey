@@ -18,7 +18,7 @@
 # key-well boards too.
 well_keycap_profile = "oem"  #   "oem" (rows: number row R4, QWERTY R3, ASDF R2, ZXCV and bottom row R1), "cherry" or
                           #      "dsa" (one cap for every row). It also sets the default and the least well_column_gap
-thumb_key_size = 1.25     # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size.
+thumb_key_size = 1        # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size.
                           #      At 1 their switches sit as on the key well, LED to the back
 
 # -- key well
@@ -50,7 +50,7 @@ well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of 
 
 # -- thumb keys
 thumb_distance = 0.0      # mm   how much further the thumb keys sit from the key well. 0 is as close as they fit
-thumb_turn = 0.0          # deg  how far the thumb keys turn, seen from above, about the back corner of T3 beside the
+thumb_turn = 3.0          # deg  how far the thumb keys turn, seen from above, about the back corner of T3 beside the
                           #      key well: -8 to 15. Above 0 the inner end of the row comes towards you (clockwise on
                           #      the left half), below 0 it moves back. The case's side beside them stays straight
                           #      and moves out as far as they need: the case and palm rest get a little wider

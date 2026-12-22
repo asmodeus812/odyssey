@@ -18,6 +18,7 @@
 
 ### Changed
 
+- The default lower thumb keys are 1u, and the thumb cluster turns 3°.
 - Default keymap: the Mod layer has forget pairing, bootloader and restart on the outer column's number, Q and A row
   keys of both halves, so a closed case can be flashed without the inner column. The bootloader keys left the inner
   column, and unlocking ZMK Studio moved from Esc to left Shift.
@@ -52,9 +53,11 @@
 
 ### Settings
 
-| Setting      | Default | Range             | Note               |
-| ------------ | ------- | ----------------- | ------------------ |
-| `board_bend` | "safe"  | "safe" or "tight" | Added, in `[case]` |
+| Setting          | Default  | Range             | Note               |
+| ---------------- | -------- | ----------------- | ------------------ |
+| `board_bend`     | "safe"   | "safe" or "tight" | Added, in `[case]` |
+| `thumb_turn`     | 3        | -8 to 15          | Added              |
+| `thumb_key_size` | 1.25 → 1 | 1, 1.25 or 1.5    |                    |
 
 ## 1.2.0 - 2026-12-21
 

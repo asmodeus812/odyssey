@@ -1,6 +1,6 @@
 """thumbs.py IN.json OUT.json: place the thumb keys of the layout.
 
-T3, T2 and N, 1.25u keys or THUMB_SIZE (environment), are side by side and parallel; U2 and U3 are 1u keys behind T2 and N.
+T3, T2 and N, 1u keys or THUMB_SIZE (environment), are side by side and parallel; U2 and U3 are 1u keys behind T2 and N.
 
 Their caps are the real caps of the case (envelopes.thumb_key): neighbouring caps are THUMB_SPACING (environment:
 thumb_spacing) apart where they come closest, in 3D, at any travel, as the keys end up: curved, levelled and tilted.
@@ -70,12 +70,12 @@ U_LEAN = SOLVED_PITCH + setting('UPPER_THUMB_TILT', 4.0)  # degrees that the U k
 EXTRA_DISTANCE = setting('THUMB_DISTANCE', 0.0)  # of T3 from c4r4, mm
 # Degrees that the whole cluster turns, seen from above, about the back corner of T3 next to the key well: clockwise
 # on the left half (the right half is its mirror)
-TURN = setting('THUMB_TURN', 0.0)
+TURN = setting('THUMB_TURN', 3.0)
 # Least gap between the case's openings around two keys' caps, where a fin of material stays between
 # them, mm: the case would bridge a smaller gap, with slivers.
 MIN_FIN = 3.0
 MIN_CAP_GAP, MIN_SOCKET_GAP = 0.5, 0.3
-ROW_SIZE = setting('THUMB_SIZE', 1.25)  # units
+ROW_SIZE = setting('THUMB_SIZE', 1.0)  # units
 HALF_EXTRA = (ROW_SIZE - 1) * UNIT / 2  # how much longer than a 1u key they are, at each end
 HALF_ROW = HALF_1U + HALF_EXTRA
 # Of a U key behind the key in front of it, mm: their holders touch. The U keys are searched for from there

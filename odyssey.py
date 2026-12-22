@@ -183,7 +183,7 @@ LAYOUT = {
     # 0: as measured; else the least gap between two keycaps of neighbouring columns. Its default and the least it can be
     # are the keycap profile's column_gap (layout_env)
     'well_column_gap': ('WELL_COLUMN_GAP', None, (0, 2.2)),
-    'thumb_key_size': ('THUMB_SIZE', 1.25, (1, 1.5)),
+    'thumb_key_size': ('THUMB_SIZE', 1.0, (1, 1.5)),
     # the least gap between the caps of two neighbouring thumb keys, in 3D as they end up (curve, tilt); N stays where
     # the measured layout puts it (thumbs.py ANCHOR_HOLDER_GAP)
     'thumb_spacing': ('THUMB_SPACING', 0.3, (0.3, 4)),
@@ -193,7 +193,7 @@ LAYOUT = {
     'thumb_distance': ('THUMB_DISTANCE', 0.0, (0, 10)),
     # below -8 the thumbs' side runs so straight back that it never meets the side beside the controller (stage 04);
     # above 15 the turned T3 brings the case against the key-well board under the R column's bottom key
-    'thumb_turn': ('THUMB_TURN', 0.0, (-8, 15)),
+    'thumb_turn': ('THUMB_TURN', 3.0, (-8, 15)),
 }
 CURVE_ROWS = ('number row', 'Q row', 'Z row', 'bottom row')  # the rows of a curve_ setting, in its order
 # by row, the tilts a curve_ setting may give. Within them, rows of neighbouring columns can still disagree: the board
