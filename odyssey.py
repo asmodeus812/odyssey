@@ -1335,7 +1335,7 @@ class Builder:
         else:
             work = make_folder(WORK, 'models')
             log = make_empty(os.path.join(work, 'models.log'))
-            self.place_components(work, log)
+            self.place_components(work, case, log)
             say('  3D models (Blender; log %s)' % os.path.relpath(log))
             self.blender('glb', work, case, log)
             for name in MODELS:
@@ -1343,8 +1343,9 @@ class Builder:
                 shutil.copy(os.path.join(work, name), path)
                 say_written(path)
 
-    def place_components(self, work, log):
-        """Place the parts in the back wall, and bend the boards, to fit the last case that was built."""
+    def place_components(self, work, case_dir, log):
+        """Place the parts in the back wall, and bend the boards, to fit the last case that was built, whose
+        parts are in `case_dir`."""
         case = os.path.join(WORK, 'case')
         ports = os.path.join(case, 'ports.json')
         fold = os.path.join(case, 'flex', 'fold.pkl')
@@ -1357,9 +1358,10 @@ class Builder:
             if not os.path.exists(os.path.join(boards, 'well_L.glb')):
                 boards = os.path.join(REPO, 'bin', 'pcb')
             prefix = os.path.join(work, 'pcb_L')
+            mock = os.path.join(case_dir, 'mocks', 'controller_L.stl')
             parts = [os.path.join(case, name) for name in ('left_case.stl', 'left_palm.stl')]
-            job = [self.py, 'case/scripts/place_pcb.py', fold, prefix, *parts]
-            run(self.heavy(job), log, 1200, dict(self.env, GLBDIR=boards))
+            job = [self.py, 'case/scripts/place_pcb.py', fold, boards, mock, prefix, *parts]
+            run(self.heavy(job), log, 1200, self.env)
             for board in ('well', 'thumbs'):
                 shutil.copy('%s_%s.glb' % (prefix, board), 'components/pcb_%s_L.glb' % board)
             for half in HALVES:

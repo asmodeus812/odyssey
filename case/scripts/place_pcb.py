@@ -1,11 +1,11 @@
-"""place_pcb.py FOLD.pkl OUTPREFIX CASE.stl [PALM.stl ...]: bend the boards' 3D models into the
-case.
+"""place_pcb.py FOLD.pkl BOARDS CONTROLLER.stl OUTPREFIX CASE.stl [PALM.stl ...]: bend the boards'
+3D models into the case.
 
 Writes OUTPREFIX_{well,thumbs,ctrl}.glb and lists where a board touches the case or almost does.
 
 FOLD.pkl says where each piece of board goes. The case generator writes it if FLEXDUMP is set. The
-flat models are in the folder GLBDIR (default bin/pcb), made by pcb/render3d/render.sh. This also
-reads bin/case/mocks/controller_L.stl.
+flat models are in the folder BOARDS, made by pcb/render3d/render.sh. CONTROLLER.stl is the case's
+model of the controller board (mocks/controller_L.stl of the case parts), which says where it sits.
 
 Each piece moves with its key. A strip between two keys that the board's layout says how it bends
 (its joints' `strip`: pcb/well/geom.py strip_record) bends along that curve, as the board's checks
@@ -31,7 +31,6 @@ sys.path.insert(0, os.path.join(REPO, 'pcb', 'lib'))
 from ctrl_pose import ctrl_pose  # noqa: E402
 from flex_layout import elastica_run  # noqa: E402
 
-GLB_DIR = os.environ.get('GLBDIR', os.path.join(REPO, 'bin', 'pcb'))
 BOARD_MID_Z = 0.255  # height of the middle of the board in its model
 PAGE_MARGIN = 20  # distance from a board to the corner of its KiCad page
 GREY = (150, 150, 150, 255)
@@ -380,17 +379,16 @@ def check_clearance(path, boards):
 
 # ---------------------------------------------------------------- main
 def main():
-    fold_path, prefix, *case_parts = sys.argv[1:]
+    fold_path, boards_dir, mock, prefix, *case_parts = sys.argv[1:]
     with open(fold_path, 'rb') as f:
         fold = pickle.load(f)
 
     def glb(name):
-        return os.path.join(GLB_DIR, name + '.glb')
+        return os.path.join(boards_dir, name + '.glb')
 
     def layout(name):
         return os.path.join(REPO, 'pcb', name, 'layout_L.json')
 
-    mock = os.path.join(REPO, 'bin', 'case', 'mocks', 'controller_L.stl')
     boards = {
         'well': fold_board('well', glb('well_L'), layout('well'), fold),
         'thumbs': fold_board('thumb', glb('thumbs_L'), layout('thumbs'), fold),
