@@ -38,8 +38,8 @@
   instead of stopping the layout.
 - The case's inner side keeps the outer wall and its clearance off the thumb board where it curves onto the thumbs' side
   too, and keeps its margin from the controller.
-- The portrait display screen spreads its lines over the whole height, with the same space above, between and below
-  them, instead of packing them at the top. The caps lock line takes its space only while caps lock is on.
+- Without the inner column, the slope from the T column's keys up to the shelf is about as narrow as beside the inner
+  column: 12.3 mm from the openings' edge to the crest, was 16.
 
 ### Fixed
 

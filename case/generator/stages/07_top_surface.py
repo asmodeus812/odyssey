@@ -198,7 +198,10 @@ c6_segments, c6_lip = find_c6_lip()
 # That round alone is so short that it would look like a crease. So it is made longer at both ends,
 # by at most BVEXT. It keeps clear of the display window, which needs a flat surface around it, and
 # gets its normal length again at the ends of the lip.
-MAX_EXTENSION = setting('BVEXT', 6.0)
+# Without the inner column the display window stays out by the inner wall, where the thumb board holds it. That leaves
+# about 17 mm of room beside T's lip, so the room rule would always give the full length and a slope twice as wide as
+# beside the inner column. A short extension keeps it about as narrow (12.3 mm from T's lip to the crest).
+MAX_EXTENSION = setting('BVEXT', 6.0 if INNER_COLUMN else 1.1)
 WINDOW_CLEARANCE = setting('BVWIN', 3.8)
 EXTENSION_TAPER = setting('BVTAPER', 10.0)
 
