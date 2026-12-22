@@ -53,11 +53,15 @@
 
 ### Settings
 
-| Setting          | Default  | Range             | Note               |
-| ---------------- | -------- | ----------------- | ------------------ |
-| `board_bend`     | "safe"   | "safe" or "tight" | Added, in `[case]` |
-| `thumb_turn`     | 3        | -8 to 15          | Added              |
-| `thumb_key_size` | 1.25 → 1 | 1, 1.25 or 1.5    |                    |
+| Setting                                          | Default                  | Range                                | Note                                    |
+| ------------------------------------------------ | ------------------------ | ------------------------------------ | --------------------------------------- |
+| `board_bend`                                     | "safe"                   | "safe" or "tight"                    | Added, in `[case]`                      |
+| `thumb_turn`                                     | 3                        | -8 to 15                             | Added                                   |
+| `thumb_key_size`                                 | 1.25 → 1                 | 1, 1.25 or 1.5                       |                                         |
+| `curve_ps`                                       | 40.7, 20.35, 14.1, 27.95 | 25 to 45, 5 to 30, 0 to 25, 10 to 40 | Added, replaces `curl_c0_c1`            |
+| `curve_we`                                       | 33.2, 16.6, 14.1, 27.93  | as `curve_ps`                        | Added, replaces `curl_c2_c3`            |
+| `curve_rt`                                       | 40.7, 20.35, 14.1, 28.58 | as `curve_ps`                        | Added, replaces `curl_c4` and `curl_c5` |
+| `curl_c0_c1`, `curl_c2_c3`, `curl_c4`, `curl_c5` | 12.5, 5, 7.5, 12.5       |                                      | Removed                                 |
 
 ## 1.2.0 - 2026-12-21
 
