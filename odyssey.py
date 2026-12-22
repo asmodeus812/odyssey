@@ -159,19 +159,20 @@ TEXT_SWITCHES = {'SKINMAP', 'FLEXRENDER'}  # the generator wants these as text, 
 THUMB_KEY_SIZES = (1, 1.25, 1.5)
 LAYOUT = {
     # name: variable of the layout scripts, default, range
-    'curl_c0_c1': ('CURL_C0C1', 12.5, (5, 20)),
-    'curl_c2_c3': ('CURL_C2C3', 5.0, (0, 10)),
-    # more tips c4's number-row key back over c3's: where the step down to c3 then has too little room, the layout moves
-    # c4 away from c3 until it has (as roll_c4); check_steps refuses what it can't
-    'curl_c4': ('CURL_C4', 7.5, (0, 14)),
-    'curl_c5': ('CURL_C5', 12.5, (0, 14)),
+    # the tilts of the number, Q, Z and bottom row to the home row (CURVE_ROWS), toward it: by row, its range
+    # (CURVE_RANGES).
+    # More tips the R column's number-row key back over the E column's: where the step down to it then has too little
+    # room, the layout moves the R column away until it has (as roll_c4); check_steps refuses what it can't
+    'curve_ps': ('CURVE_PS', (40.7, 20.35, 14.1, 27.95), None),
+    'curve_we': ('CURVE_WE', (33.2, 16.6, 14.1, 27.93), None),
+    'curve_rt': ('CURVE_RT', (40.7, 20.35, 14.1, 28.58), None),
     # with too little roll, c3's keycaps can hold the step to c3 back, closer than skin_min over c4's board: check_steps
     # refuses those
     'roll_c4': ('ROLL_C4', 5.0, (0, 8)),
-    'roll_c5': ('ROLL_C5', 10.0, (4, 14)),  # with a large curl_c5, rows of c5 or c6 touch: the layout refuses those
+    'roll_c5': ('ROLL_C5', 10.0, (4, 14)),  # with a large curve_rt, rows of c5 or c6 touch: the layout refuses those
     'c6_counter_roll': ('C6_COUNTER', 10.0, (8, 20)),  # c5 and c6 must differ by a step: check_c6_step refuses less
     'pinky_stagger': ('PINKY_STAGGER', 0.0, (-2, 6)),
-    # at most level with c2r0, which depends on the curls and the stagger: shape.py refuses more
+    # at most level with c2r0, which depends on the curves and the stagger: shape.py refuses more
     'pinky_number_row_back': ('PINKY_NUMBER_ROW_BACK', 0.0, (0, 21.88)),
     # 0: as measured; else the least gap between two keycaps of a column, at least the profile's least_gap (layout_env).
     # A layout that cannot move its rows that far apart is refused by shape.py, which names the most it allows
@@ -191,6 +192,12 @@ LAYOUT = {
     # above 15 the turned T3 brings the case against the key-well board under the R column's bottom key
     'thumb_turn': ('THUMB_TURN', 0.0, (-8, 15)),
 }
+CURVE_ROWS = ('number row', 'Q row', 'Z row', 'bottom row')  # the rows of a curve_ setting, in its order
+# by row, the tilts a curve_ setting may give. Within them, rows of neighbouring columns can still disagree: the board
+# joins the Q column's Z-row key to the W column's bottom-row key, and the layout and inputs refuse what bends it
+# too tightly, or what brings the thumb keys too close, naming the rows. Beyond 45 the R column's number-row key
+# leans so far back over the E column's that the case's step between them can't be placed
+CURVE_RANGES = ((25, 45), (5, 30), (0, 25), (10, 40))
 # [layout] well_keycap_profile: the keycaps of the key well, a profile of case/source/layout/keycaps.py
 WELL_KEYCAP_PROFILE = 'WELL_KEYCAP_PROFILE'  # its environment variable
 KNOWN_SETTINGS = {
@@ -249,6 +256,21 @@ def number_in_range(name, value, limits):
         shown = str(value) if not isinstance(value, int) or is_number(value) else 'a huge number'
         raise BuildError('%s is %s, but must be a number from %g to %g' % (name, shown, *limits))
     return float(value)
+
+
+def curve_in_range(name, value):
+    """A curve_ setting: 4 numbers, each in its row's range (CURVE_RANGES); as the layout scripts read it."""
+    if not isinstance(value, (list, tuple)) or len(value) != len(CURVE_ROWS) or not all(map(is_number, value)):
+        raise BuildError('%s must be a list of 4 numbers: [%s]' % (name, ', '.join(CURVE_ROWS)))
+    for row, number, (least, most) in zip(CURVE_ROWS, value, CURVE_RANGES):
+        if not is_number(number, least, most):
+            raise BuildError('%s: the %s is %g, but must be from %g to %g' % (name, row, number, least, most))
+    return ','.join(repr(float(number)) for number in value)
+
+
+def curve_values(env, name):
+    """A curve_ setting as layout_env gives it: {row name: degrees}."""
+    return dict(zip(CURVE_ROWS, map(float, env[LAYOUT[name][0]].split(','))))
 
 
 def load_config(path):
@@ -699,8 +721,11 @@ def layout_env(cfg):
     least_column_gap, column_gap = profiles[profile]['column_gap']
     defaults = {name: default for name, (_, default, _) in LAYOUT.items()} | {'well_column_gap': column_gap}
     for name, (variable, _, limits) in LAYOUT.items():
-        value = number_in_range('layout.' + name, section.get(name, defaults[name]), limits)
-        env[variable] = repr(value)
+        value = section.get(name, defaults[name])
+        if name.startswith('curve_'):
+            env[variable] = curve_in_range('layout.' + name, value)
+        else:
+            env[variable] = repr(number_in_range('layout.' + name, value, limits))
     for name, least in (('well_row_gap', profiles[profile]['least_gap']), ('well_column_gap', least_column_gap)):
         variable, _, (_, most) = LAYOUT[name]
         gap = float(env[variable])
@@ -710,6 +735,9 @@ def layout_env(cfg):
                 ' %g to %g' % (name, gap, profile, least, most)
             )
     case = cfg.get('case', {})
+    # the columns left out take no part in the layout's gaps and checks (geom.LEFT_OUT)
+    for name, variable, default in (('outer_column', 'OUTER', True), ('inner_column', 'INNER', False)):
+        env[variable] = '1' if case.get(name, default) else '0'
     cover = case.get('cover_thickness', 3.0)  # the keys rise with the cover
     env['COVER_T'] = repr(number_in_range('case.cover_thickness', cover, RANGES['cover_thickness']))
     # the thumb keys move out where the case between their openings and the key well's would be too thin (thumbs.py)

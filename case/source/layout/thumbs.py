@@ -85,7 +85,7 @@ CAP_CLEARANCE = setting('CLR', 1.0)  # the case's key_clearance: around a key's 
 CAP_TOP = setting('CAPZ', 16.0)  # the case's keycap_height: how high a thumb key's cap reaches above its plate
 
 NO_PLACE = (
-    'The thumb keys find no place beside the key well: set the thumb options and curls and rolls in [layout] nearer to'
+    'The thumb keys find no place beside the key well: set the thumb options and curves and rolls in [layout] nearer to'
     ' their defaults.'
 )
 

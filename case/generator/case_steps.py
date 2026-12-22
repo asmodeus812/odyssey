@@ -102,13 +102,13 @@ def rule(settings):
 # the [layout] options that move a column's keys and their part of the board (case/source/layout/row5.py): stage
 # 03's and odyssey.py's refusals name them
 PART_MOVERS = {
-    'c0': 'curl_c0_c1, pinky_stagger, pinky_number_row_back',
-    'c1': 'curl_c0_c1, pinky_stagger, pinky_number_row_back',
-    'c2': 'curl_c2_c3',
-    'c3': 'curl_c2_c3',
-    'c4': 'curl_c4, roll_c4',
-    'c5': 'curl_c5, roll_c5, curl_c4, roll_c4',
-    'c6': 'curl_c5, roll_c5, c6_counter_roll',
+    'c0': 'curve_ps, pinky_stagger, pinky_number_row_back',
+    'c1': 'curve_ps, pinky_stagger, pinky_number_row_back',
+    'c2': 'curve_we',
+    'c3': 'curve_we',
+    'c4': 'curve_rt, roll_c4',
+    'c5': 'curve_rt, roll_c5, roll_c4',
+    'c6': 'curve_rt, roll_c5, c6_counter_roll',
 }
 
 

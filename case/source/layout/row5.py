@@ -14,6 +14,8 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pcb', 'well'))
+from geom import LEFT_OUT  # noqa: E402  the columns left out: outer_column, inner_column
 from envelopes import (  # noqa: E402
     WELL_COLUMN_GAP,
     WELL_COLUMN_GAP_SET,
@@ -27,15 +29,24 @@ from envelopes import (  # noqa: E402
 )
 
 BASE_NUDGE = [0, 0, 0.5, 2.2, 0]  # mm in x, by column: the 5-row model moved its bottom keys by this much, which is undone
-OPTIONS = {  # by column: the options of odyssey.toml [layout] that move its keys
-    0: ('curl_c0_c1', 'pinky_stagger', 'pinky_number_row_back'),
-    1: ('curl_c0_c1', 'pinky_stagger', 'pinky_number_row_back'),
-    2: ('curl_c2_c3',),
-    3: ('curl_c2_c3',),
-    4: ('curl_c4', 'roll_c4'),
-    5: ('curl_c5', 'roll_c5', 'curl_c4', 'roll_c4'),
-    6: ('curl_c5', 'roll_c5', 'c6_counter_roll'),
+CURVES = {0: 'curve_ps', 1: 'curve_ps', 2: 'curve_we', 3: 'curve_we', 4: 'curve_rt', 5: 'curve_rt', 6: 'curve_rt'}
+ROW_NAMES = ('number row', 'Q row', 'home row', 'Z row', 'bottom row')
+OPTIONS = {  # by column: the other options of odyssey.toml [layout] that move its keys
+    0: ('pinky_stagger', 'pinky_number_row_back'),
+    1: ('pinky_stagger', 'pinky_number_row_back'),
+    2: (),
+    3: (),
+    4: ('roll_c4',),
+    5: ('roll_c5', 'roll_c4'),
+    6: ('roll_c5', 'c6_counter_roll'),
 }
+
+
+def options(key):
+    """The options of odyssey.toml [layout] that move a key: the row of its column's curve setting first."""
+    column, row = int(key[1]), int(key[3])
+    curve = () if row == 2 else ('the %s of %s' % (ROW_NAMES[row], CURVES[column]),)
+    return curve + OPTIONS[column]
 
 
 def arc_step(column, stock_frames, base_frames):
@@ -52,15 +63,16 @@ def in_line(frames):
 
 
 def check_conflicts(frames):
-    """Stop if two keys of the well are too close. thumbs.py keeps its own keys clear."""
-    solids = {key: well_key(key, frames[key]) for key in frames if key[0] == 'c'}
+    """Stop if two keys of the well are too close, of the columns that are built (geom.LEFT_OUT: outer_column,
+    inner_column). thumbs.py keeps its own keys clear."""
+    solids = {key: well_key(key, frames[key]) for key in frames if key[0] == 'c' and int(key[1]) not in LEFT_OUT}
     pairs = []
     for a, b in itertools.combinations(sorted(solids), 2):
         near = np.linalg.norm(frames[a][:3, 3] - frames[b][:3, 3]) <= 40
         if near and not far_enough(solids[a], solids[b], well_cap_gap(a, b)):
             pairs.append((a, b))
     if pairs:
-        options = [option for pair in pairs for key in pair for option in OPTIONS[int(key[1])]]
+        moved_by = [option for pair in pairs for key in pair for option in options(key)]
         # at the measured spacing (a gap of 0) the profile's caps may not fit it: the gap moves them apart
         apart = {abs(int(a[1]) - int(b[1])) for a, b in pairs}  # columns between the keys of a pair
         settings = (('well_row_gap', 0, WELL_ROW_GAP_SET), ('well_column_gap', 1, WELL_COLUMN_GAP_SET))
@@ -74,7 +86,7 @@ def check_conflicts(frames):
                 WELL_LEAST_GAP,
                 WELL_ROW_GAP,
                 WELL_COLUMN_GAP,
-                ' or '.join(dict.fromkeys(options)),
+                ' or '.join(dict.fromkeys(moved_by)),
                 ''.join(', or set %s above 0: the keys then move apart to it' % name for name in gaps),
             )
         )

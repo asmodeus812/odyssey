@@ -22,6 +22,7 @@ from odyssey import (  # noqa: E402
     Builder,
     BuildError,
     check_c6_step,
+    curve_values,
     layout_env,
     load_config,
     make_empty,
@@ -79,6 +80,12 @@ def moved_boards(old, new):
     return moved
 
 
+def well_columns(cfg):
+    """The key-well columns that the case and the boards have: outer_column and inner_column."""
+    case = cfg.get('case', {})
+    return range(0 if case.get('outer_column', True) else 1, 7 if case.get('inner_column', False) else 6)
+
+
 def check_board_bends(keyframes, cfg, env):
     """Stop, in a few seconds and before anything is replaced, if a neck or a bridge of the key-well boards bends more
     than the board can (pcb/well/geom.py, KAPPA_MAX).
@@ -86,10 +93,9 @@ def check_board_bends(keyframes, cfg, env):
     sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
     import geom
 
-    case = cfg.get('case', {})
-    columns = range(0 if case.get('outer_column', True) else 1, 7 if case.get('inner_column', False) else 6)
-    names = ('pinky_number_row_back', 'pinky_stagger', 'curl_c0_c1', 'curl_c2_c3', 'curl_c4', 'curl_c5')
-    settings = {name: float(env[LAYOUT[name][0]]) for name in names}
+    columns = well_columns(cfg)
+    settings = {name: float(env[LAYOUT[name][0]]) for name in ('pinky_number_row_back', 'pinky_stagger')}
+    settings |= {name: list(curve_values(env, name).values()) for name in ('curve_ps', 'curve_we', 'curve_rt')}
     problems = geom.layout_bend_problems(keyframes, columns, settings)
     if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
         problems.append(

@@ -540,15 +540,39 @@ def check_bends(tree):
             )
 
 
-CURL_SETTINGS = {  # the [layout] setting that curls each column
-    0: 'curl_c0_c1',
-    1: 'curl_c0_c1',
-    2: 'curl_c2_c3',
-    3: 'curl_c2_c3',
-    4: 'curl_c4',
-    5: 'curl_c5',
-    6: 'curl_c5',
+CURVE_SETTINGS = {  # the [layout] setting that curves each column: the tilts of its rows 0, 1, 3 and 4 to row 2
+    0: 'curve_ps',
+    1: 'curve_ps',
+    2: 'curve_we',
+    3: 'curve_we',
+    4: 'curve_rt',
+    5: 'curve_rt',
+    6: 'curve_rt',
 }
+CURVE_ROW_NAMES = {0: 'number row', 1: 'Q row', 3: 'Z row', 4: 'bottom row'}  # a curve setting's rows, in its order
+
+
+def curve_rows_to(settings, column, row):
+    """The rows of a column's curve setting that place a key: from the home row out to it. As 'the Z and bottom rows of
+    curve_we (now 14.1 and 27.93)'."""
+    setting = CURVE_SETTINGS[column]
+    tilts = dict(zip(CURVE_ROW_NAMES, settings[setting]))
+    rows = [r for r in ((1, 0) if row < 2 else (3, 4)) if (r >= row if row < 2 else r <= row)]
+    names = [CURVE_ROW_NAMES[r].removesuffix(' row') for r in rows]
+    now = ' and '.join(f'{tilts[r]:g}' for r in rows)
+    return f'the {" and ".join(names)} row{"s" * (len(rows) > 1)} of {setting} (now {now})'
+
+
+def curve_hint(settings, column, rows):
+    """What to change in a column's curve setting where the board between two of its rows bends too tightly."""
+    setting = CURVE_SETTINGS[column]
+    tilts = dict(zip(CURVE_ROW_NAMES, settings[setting]))
+    outer, inner = (min(rows), max(rows)) if min(rows) < 2 else (max(rows), min(rows))  # outer: further from home
+    hint = f'lower the {CURVE_ROW_NAMES[outer]} of {setting} (now {tilts[outer]:g})'
+    if inner != 2:
+        hint = (f'bring the {CURVE_ROW_NAMES[outer]} of {setting} (now {tilts[outer]:g}) nearer to its'
+                f' {CURVE_ROW_NAMES[inner]} ({tilts[inner]:g})')
+    return hint
 
 
 def well_joints(keys):
@@ -579,17 +603,17 @@ def layout_bend_problems(keyframes, columns, settings):
                 limit = number_row_limit(plates, back)
                 ranges = number_row_ranges(frames, back, limit)
                 allowed = ' or '.join(f'{x:.1f} to {math.floor(y * 10 + 1e-6) / 10:.1f}' for x, y in ranges)
-                curl = settings['curl_c0_c1']
+                number = settings['curve_ps'][0]
                 at += (
-                    f'. With pinky_stagger {stagger:g} and curl_c0_c1 {curl:g}, pinky_number_row_back (now {back:g})'
-                    f' may be {allowed or "nothing"} (at {limit:.2f} the number row is level with c2r0); a higher'
-                    ' pinky_stagger or a lower curl_c0_c1 allows more'
+                    f'. With pinky_stagger {stagger:g} and the number row of curve_ps at {number:g},'
+                    f' pinky_number_row_back (now {back:g}) may be {allowed or "nothing"} (at {limit:.2f} the number'
+                    ' row is level with c2r0); a higher pinky_stagger or a lower number row in curve_ps allows more'
                 )
             elif a[1] == b[1]:
-                curl = CURL_SETTINGS[int(a[1])]
-                at += f': lower {curl} (now {settings[curl]:g}) or set a larger well_row_gap'
+                at += f': {curve_hint(settings, int(a[1]), (int(a[3]), int(b[3])))}, or set a larger well_row_gap'
             else:
-                at += ': set a larger well_column_gap'
+                rows = [curve_rows_to(settings, int(k[1]), int(k[3])) for k in (a, b) if int(k[3]) != 2]
+                at += ': set a larger well_column_gap' + (f', or change {" or ".join(rows)}' if rows else '')
             problems.append(at)
     return problems
 
