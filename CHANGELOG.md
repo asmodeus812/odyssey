@@ -50,6 +50,8 @@
 
 ### Fixed
 
+- README, ordering with assembly: order the key-well and thumb boards one board each, with JLCPCB's edge rails, instead
+  of putting the thumb boards in a panel. "Panel by JLCPCB" only takes rectangular or round boards.
 - The rounded edges of the case's top end on the top without a line: their bend now grows from nothing there, as the
   crest's does, instead of starting all at once. It showed most where the round along the back of the upper thumb keys
   is narrow, beside B without the inner column. The rounds keep their width and depth; the tight ones (the outer edge,

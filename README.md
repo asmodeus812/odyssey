@@ -351,9 +351,14 @@ Order bare boards to solder the parts yourself, or turn on PCB Assembly and uplo
 `bin/pcb/`: `<board>_bom.csv` (the parts) and `<board>_cpl.csv` (where they go).
 
 - Assembly side: bottom, for all six boards. All parts are on that side.
-- Controller boards: Economic assembly.
-- Key-well and thumb boards: Standard assembly. Economic doesn't take 0.6 mm boards or these LEDs. Standard boards need
-  edge rails and must be at least 70 x 70 mm, so let JLCPCB add rails, and put the thumb boards in a panel.
+- Controller boards: Economic assembly. It needs no edge rails. JLCPCB drills two or three 1.15 mm holes near the
+  corners to hold the board; they touch nothing.
+- Key-well and thumb boards: Standard assembly. Economic doesn't take 0.6 mm boards or these LEDs.
+- Order each of them as a single board, and leave the edge rails, fiducials and tooling holes to JLCPCB ("Added by
+  JLCPCB"). Standard assembly needs them, and JLCPCB adds 5 mm break-off rails on two sides with the marks and holes on
+  them. The thumb boards are under Standard's 70 x 70 mm minimum; JLCPCB then picks how to join the rails, often with
+  mouse bites. Don't choose "Panel by JLCPCB": it only takes rectangular or round boards.
+- The boards come with the rails on. Snap them off, and file any nubs from mouse bites flush with the edge.
 - Look at the preview before you pay: each part lies on its pads, the stripe of each diode is at the printed bar and the
   cut corner of each LED is at its printed mark.
 - You still solder the controller's two sockets, the pin headers you want and the back-wall switch. They aren't in the
