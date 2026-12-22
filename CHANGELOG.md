@@ -61,6 +61,12 @@
   it the least, as the key-well board's strips do. It was drawn flat with `U3` and broke off at `N`'s piece, up to 2.2
   mm from where the board runs. The edges along the sides of every strip, on both boards, bend with the strip too,
   instead of staying with the nearest key (up to 0.7 mm off on the key-well board). The boards are unchanged.
+- The thumb board's arm, the strip past `U3`'s outer side down to `N`, is laid out and checked as the key-well board's
+  strips and the thumb board's other strips are: as long on the flat board as bends it the least, and its bend along
+  that curve, with its twist, against `board_bend`. A rough estimate made it 0.03 mm too short and set `N` 0.01 to 0.02
+  mm to the side of it: at that length the default arm bends to a radius of 18 to 19 mm, where a rougher formula read 55
+  to 58 mm, with a limit of its own, 30 mm. Now it bends to 46.5 mm; `N`, `T2` and `T3` move 0.03 mm along the arm on
+  the flat board, and up to 0.02 mm across. Every strip on the thumb board is checked at its length on the flat board.
 - The rounded edges of the case's top end on the top without a line: their bend now grows from nothing there, as the
   crest's does, instead of starting all at once. It showed most where the round along the back of the upper thumb keys
   is narrow, beside B without the inner column. The rounds keep their width and depth; the tight ones (the outer edge,

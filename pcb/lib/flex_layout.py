@@ -359,7 +359,7 @@ def elastica_points(length, start, spacing):
 class StripBend:
     """How a strip of board between two islands bends and twists (strip_bend)."""
 
-    length: float  # the length that bends it the least, which the flat board gives it
+    length: float  # the length that bends it the least, which the flat board gives it (or its length, at)
     kappa: float  # its tightest bend there, rad/mm
     start: np.ndarray  # its bend and force where it leaves the first island (least_bend)
     twist: float  # the angle between the islands about it, radians, spread along its length
@@ -387,6 +387,13 @@ class StripBend:
     def fit_range(self, limit):
         """How much shorter and longer it may be before it bends more than `limit` (fit_range)."""
         return fit_range(self.end, self.turn, self.length, self.start, limit)
+
+    def at(self, length):
+        """The same strip at the length the flat board gives it, as laid out: how it bends then."""
+        tightest, start = elastica_fit(self.end, self.turn, np.array([length]), self.start[None, :])
+        if not np.isfinite(tightest[0]):
+            raise ValueError(f'no strip found to {self.end} heading {self.turn} at a length of {length} mm')
+        return StripBend(float(length), float(tightest[0]), start[0], self.twist, self.end, self.turn, self.width)
 
 
 def fit_range(end, turn, length, start, limit):
