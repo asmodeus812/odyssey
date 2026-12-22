@@ -52,6 +52,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = os.path.join(HERE, '..', 'lib')
 sys.path.insert(0, LIB)
 from flex_layout import (  # noqa: E402
+    BOARD_BEND,
+    BOARD_BENDS,
     LIP_KEEP,
     LIP_OUT,
     LIP_W,
@@ -144,7 +146,8 @@ SPINE_STRIP_HALF_WIDTH = 14.0  # at the strip, fanned out for the routing
 
 LIP_CLEARANCE = 0.5  # gap from a lip to anything else
 
-KAPPA_MAX = 0.06  # the tightest bend allowed, rad/mm: about 14 degrees over 4.2 mm
+KAPPA_MAX = BOARD_BENDS['safe']  # the tightest bend that the key layout gives a strip, rad/mm
+BEND_MAX = BOARD_BENDS[BOARD_BEND]  # the tightest the boards may have (board_bend); tighter than KAPPA_MAX: a warning
 S_STEP = 0.5  # mm between the points of a neck's curve in the layout file
 NUMBER_ROW = ('c0r0', 'c1r0')  # the keys that pinky_number_row_back moves back
 NUMBER_ROW_LEVEL = 'c2r0'  # ... at most until they are level with this one
@@ -512,15 +515,15 @@ def number_row_limit(plates, back):
     return number_row_room(number_row_moved(plates, -back))
 
 
-def number_row_ranges(frames, back, limit, step=0.1):
-    """The ranges of pinky_number_row_back, from 0 to limit, that the board can bend to. frames: those of the
-    board under the keys when it is `back`.
+def number_row_ranges(frames, back, limit, kappa_max, step=0.1):
+    """The ranges of pinky_number_row_back, from 0 to limit, that the board can bend to, bending at most kappa_max.
+    frames: those of the board under the keys when it is `back`.
     """
     start = number_row_moved(frames, -back)
     ranges = []
     for distance in np.append(np.arange(0.0, limit, step), limit):
         moved = number_row_moved(start, distance)
-        if max(number_row_kappa(moved, key) for key in NUMBER_ROW) <= KAPPA_MAX:
+        if max(number_row_kappa(moved, key) for key in NUMBER_ROW) <= kappa_max:
             if ranges and ranges[-1][1] >= distance - step - 1e-9:
                 ranges[-1][1] = distance
             else:
@@ -528,26 +531,64 @@ def number_row_ranges(frames, back, limit, step=0.1):
     return ranges
 
 
+def bend_setting(bend):
+    """For the messages: the board_bend that sets the least radius, unless it is the default."""
+    return '' if bend == 'safe' else f' with board_bend "{bend}"'
+
+
+COLUMN_NAMES = ('outer column', 'Q column', 'W column', 'E column', 'R column', 'T column', 'inner column')
+ROW_NAMES = ('number-row', 'Q-row', 'A-row', 'Z-row', 'bottom-row')
+
+
+def strip_name(a, b):
+    """Where the strip between two well keys is, in plain words: the outer column and the number row first."""
+    (column_a, row_a), (column_b, row_b) = sorted((int(key[1]), int(key[3])) for key in (a, b))
+    if column_a == column_b:
+        name = f'in the {COLUMN_NAMES[column_a]}, between its {ROW_NAMES[row_a]} and {ROW_NAMES[row_b]} keys'
+    else:
+        name = (
+            f'between the {ROW_NAMES[row_a]} key of the {COLUMN_NAMES[column_a]} and the {ROW_NAMES[row_b]} key of'
+            f' the {COLUMN_NAMES[column_b]}'
+        )
+    return name
+
+
+def bend_warning(kappa, a, b):
+    """The warning about a strip that bends more than KAPPA_MAX, but no more than board_bend allows."""
+    return (
+        f'the key-well board bends tighter than the safe {1 / KAPPA_MAX:.1f} mm: to {1 / kappa:.1f} mm'
+        f' {strip_name(a, b)}'
+    )
+
+
 def check_bends(tree):
-    """Necks and bridges that bend more than KAPPA_MAX: the key layout (tools/assets.py inputs) refuses those."""
+    """Necks and bridges that bend more than BEND_MAX: the key layout (tools/assets.py inputs) refuses those."""
     for joint in tree.joints:
         kappa = joint.info.get('kappa')
-        if kappa is not None and kappa > KAPPA_MAX:
+        if kappa is not None and kappa > BEND_MAX:
             yield (
                 f'the {joint.kind} between {joint.a} and {joint.b} bends to a radius of {1 / kappa:.1f} mm, but'
-                f' {1 / KAPPA_MAX:.1f} is the least: make the key layout again (python tools/assets.py inputs),'
-                ' which says what to change'
+                f' {1 / BEND_MAX:.1f} is the least{bend_setting(BOARD_BEND)}: make the key layout again (python'
+                ' tools/assets.py inputs), which says what to change'
             )
 
 
-CURVE_SETTINGS = {  # the [layout] setting that curves each column: the tilts of its rows 0, 1, 3 and 4 to row 2
-    0: 'curve_ps',
-    1: 'curve_ps',
-    2: 'curve_we',
-    3: 'curve_we',
-    4: 'curve_rt',
-    5: 'curve_rt',
-    6: 'curve_rt',
+def bend_warnings(tree):
+    """The necks and bridges that bend more than KAPPA_MAX but no more than BEND_MAX: (kappa, a, b)."""
+    for joint in tree.joints:
+        kappa = joint.info.get('kappa')
+        if kappa is not None and KAPPA_MAX < kappa <= BEND_MAX:
+            yield kappa, joint.a, joint.b
+
+
+CURL_SETTINGS = {  # the [layout] setting that curls each column
+    0: 'curl_c0_c1',
+    1: 'curl_c0_c1',
+    2: 'curl_c2_c3',
+    3: 'curl_c2_c3',
+    4: 'curl_c4',
+    5: 'curl_c5',
+    6: 'curl_c5',
 }
 CURVE_ROW_NAMES = {0: 'number row', 1: 'Q row', 3: 'Z row', 4: 'bottom row'}  # a curve setting's rows, in its order
 
@@ -584,24 +625,28 @@ def well_joints(keys):
     return joints + [pair for pair in BRIDGES if set(pair) <= set(keys)]
 
 
-def layout_bend_problems(keyframes, columns, settings):
+def layout_bend_problems(keyframes, columns, settings, bend):
     """For tools/assets.py inputs, in a few seconds, from keyframes.json: the necks and bridges of the key-well boards
-    that bend more than KAPPA_MAX. columns: those the boards have (outer_column, inner_column); settings: [layout]'s.
+    that bend more than board_bend `bend` allows, and a warning for each that bends more than KAPPA_MAX but no more:
+    (problems, warnings). columns: those the boards have (outer_column, inner_column); settings: [layout]'s.
     """
     with open(keyframes) as f:
         plates = {key['id']: np.array(key['matrix'], float) for key in json.load(f)['keys']}
     keys = [key for key in plates if key[0] == 'c' and int(key[1]) in columns]
     back, stagger = settings['pinky_number_row_back'], settings['pinky_stagger']
-    problems = []
+    kappa_max = BOARD_BENDS[bend]
+    problems, warnings = [], []
     for a, b in well_joints(keys):
         kappa = joint_kappa(a, b, plates[a], plates[b])
-        if kappa > KAPPA_MAX:
+        if KAPPA_MAX < kappa <= kappa_max:
+            warnings.append(bend_warning(kappa, a, b))
+        if kappa > kappa_max:
             at = f'the key-well board between {a} and {b} bends to a radius of {1 / kappa:.1f} mm, but'
-            at += f' {1 / KAPPA_MAX:.1f} mm is the least'
+            at += f' {1 / kappa_max:.1f} mm is the least{bend_setting(bend)}'
             if {a, b} & set(NUMBER_ROW) and back > 0:
                 frames = {key: pcb_frame(plate, 'L') for key, plate in plates.items()}
                 limit = number_row_limit(plates, back)
-                ranges = number_row_ranges(frames, back, limit)
+                ranges = number_row_ranges(frames, back, limit, kappa_max)
                 allowed = ' or '.join(f'{x:.1f} to {math.floor(y * 10 + 1e-6) / 10:.1f}' for x, y in ranges)
                 number = settings['curve_ps'][0]
                 at += (
@@ -615,7 +660,7 @@ def layout_bend_problems(keyframes, columns, settings):
                 rows = [curve_rows_to(settings, int(k[1]), int(k[3])) for k in (a, b) if int(k[3]) != 2]
                 at += ': set a larger well_column_gap' + (f', or change {" or ".join(rows)}' if rows else '')
             problems.append(at)
-    return problems
+    return problems, warnings
 
 
 # ---------------------------------------------------------------- joint shapes
@@ -1257,12 +1302,12 @@ def build(side):
     ]
     for joint in tree.joints:  # for the report: how much the case and the board may be off by at each neck
         if joint.kind == 'neck':
-            joint.info['fit'] = neck_bend(tree.frames[joint.a], tree.frames[joint.b])[0].fit_range(KAPPA_MAX)
+            joint.info['fit'] = neck_bend(tree.frames[joint.a], tree.frames[joint.b])[0].fit_range(BEND_MAX)
     document = layout_document(side, tree, strip, lips, outline_rings, problems)
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)
     print_report(side, tree, strip, outline, problems)
-    return problems
+    return problems, list(bend_warnings(tree))
 
 
 # ---------------------------------------------------------------- strip connectors
@@ -1288,7 +1333,14 @@ def strip_parts(layout):
 
 
 if __name__ == '__main__':
-    problems = [problem for side in sys.argv[1:] or ['L', 'R'] for problem in build(side)]
+    problems, tightest = [], {}
+    for side in sys.argv[1:] or ['L', 'R']:
+        side_problems, warnings = build(side)
+        problems += side_problems
+        for kappa, a, b in warnings:  # the boards bend a little differently: the tighter of the two
+            tightest[a, b] = max(kappa, tightest.get((a, b), 0.0))
+    for (a, b), kappa in sorted(tightest.items()):
+        print('WARNING:', bend_warning(kappa, a, b))
     if problems:
         sys.exit(
             'the key-well board cannot be made, for the reasons above: bring the options of [layout] in '

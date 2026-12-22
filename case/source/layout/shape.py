@@ -289,7 +289,7 @@ def limits(a, b, frame_a, frame_b, cap_gap=None):
         found['caps'] = caps_room(a, b, frame_a, frame_b, cap_gap)
     bend = geom.joint_kappa(a, b, frame_a, frame_b)  # a neck or a bridge, on the left and the right board
     if bend is not None:
-        found['board bend'] = geom.KAPPA_MAX - bend
+        found['board bend'] = geom.KAPPA_MAX - bend  # "safe" whatever board_bend is: keys never move closer for it
     return found
 
 

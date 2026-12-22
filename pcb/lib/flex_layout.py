@@ -33,6 +33,13 @@ MAX_SLIVER_AREA = 4.0  # mm2: smaller holes between joints and islands are fille
 # retention lips, held by ledges in the case: width, overhang past the edge, keep-out margin around it
 LIP_W, LIP_OUT, LIP_KEEP = 4.0, 1.5, 0.5
 
+# board_bend in [case]: the tightest bend allowed for a strip of board between two keys, rad/mm. "safe": a radius of
+# 16.7 mm, about 14 degrees over 4.2 mm. "tight": 9.5 mm, about as tight as the inner column of a printed board bends,
+# and it works. The key layout keeps its strips to "safe"; "tight" lets the boards take the tighter bends that the keys'
+# angles give them
+BOARD_BENDS = {'safe': 0.06, 'tight': 1 / 9.5}
+BOARD_BEND = os.environ.get('BOARD_BEND', 'safe')  # the build passes board_bend on
+
 PARALLEL = 1e-6  # planes are parallel if the sine of their angle is below this
 S_BEND_EXCESS = 0.617  # a joint bent into an S is longer by this * step^2 / length
 MIRROR_X = np.diag([-1.0, 1, 1, 1])

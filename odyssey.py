@@ -205,7 +205,7 @@ CURVE_RANGES = ((25, 45), (5, 30), (0, 25), (10, 40))
 WELL_KEYCAP_PROFILE = 'WELL_KEYCAP_PROFILE'  # its environment variable
 KNOWN_SETTINGS = {
     'output': {'format', 'halves', 'controllers'},
-    'case': set(CASE) | {'advanced'},
+    'case': set(CASE) | {'advanced', 'board_bend'},
     'layout': set(LAYOUT) | {'well_keycap_profile'},
 }
 
@@ -710,6 +710,7 @@ def case_settings(cfg):
     """The [case] section as {generator setting: value}. The generator has defaults for the rest."""
     section = dict(cfg.get('case', {}))
     advanced = section.pop('advanced', {})
+    section.pop('board_bend', None)  # the boards', not the generator's: board_bend
     settings = advanced_settings(advanced)
     for name, value in section.items():
         setting = CASE[name]
@@ -737,6 +738,19 @@ def case_settings(cfg):
     if not settings.get('OLED', 1.0):  # without a window its margin means nothing
         settings.pop('OLED_WM', None)
     return settings
+
+
+def board_bend(cfg):
+    """[case] board_bend: how tightly the boards may bend between the keys, one of pcb/lib/flex_layout.py BOARD_BENDS.
+    The key layout doesn't depend on it, only which layouts the boards can be made for: inputs and build pcb read it.
+    """
+    sys.path.insert(0, os.path.join(REPO, 'pcb', 'lib'))
+    import flex_layout
+
+    bend, bends = cfg.get('case', {}).get('board_bend', 'safe'), flex_layout.BOARD_BENDS
+    if not isinstance(bend, str) or bend not in bends:
+        raise BuildError('case.board_bend is %s, but must be one of: %s' % (bend, ', '.join('"%s"' % b for b in bends)))
+    return bend
 
 
 def keycaps():
@@ -1252,6 +1266,7 @@ class Builder:
         env = dict(self.env, RENDERS=os.path.join(target, 'renders'))
         settings = {**generator_defaults(), **case_settings(self.cfg)}
         env.update({name: '%g' % settings[name] for name in ('OUTER', 'INNER')})  # the columns the key-well board has
+        env['BOARD_BEND'] = board_bend(self.cfg)
         no_route = self.args.no_route
         if no_route:
             env['NOROUTE'] = '1'
@@ -1267,7 +1282,7 @@ class Builder:
                 board_log = make_empty(os.path.join(WORK, 'pcb', name + '.log'))
                 note = ', no routing' if no_route else ''
                 say('  %s%s (log %s)' % (what, note, os.path.relpath(board_log)))
-                jobs.append(pool.submit(run, ['sh', 'pcb/%s/build.sh' % name], board_log, timeout, env))
+                jobs.append(pool.submit(run, ['sh', 'pcb/%s/build.sh' % name], board_log, timeout, env, echo='WARNING'))
         for job in jobs:  # the first that failed, if one did
             job.result()
         if no_route:
@@ -1460,6 +1475,7 @@ def build_stages(args):
     # only to find mistakes in the settings before anything runs
     case_settings(cfg)
     layout_env(cfg)
+    board_bend(cfg)
     stages = [stage for stage in STAGES if stage in args.stages or 'all' in args.stages]
     stages += [stage for stage in TEST_STAGES if stage in args.stages]
     if 'pcb' in stages and 'assembly' in stages:  # pcb makes the lists for its new boards itself

@@ -45,6 +45,8 @@ except ImportError:  # KiCad's python: gen_thumbs.py only needs the constants
 LIB = os.path.join(HERE, '..', 'lib')
 sys.path.insert(0, LIB)
 from flex_layout import (  # noqa: E402
+    BOARD_BEND,
+    BOARD_BENDS,
     LIP_KEEP,
     LIP_OUT,
     LIP_W,
@@ -109,7 +111,8 @@ HOLDER_HALF = 9.0  # half the width of N's holder
 TAB_PAST_HOLDER = 0.5  # N's tab ends this far past the holder, and only then can the arm bend
 TAB_HALF_WIDTH = ARM_WIDTH / 2 + 0.6
 KAPPA_MAX = 1 / 30.0  # rad/mm, the tightest bend allowed for the arm: at a radius of 30 mm the surface stretches by 1 %
-NECK_KAPPA_MAX = 0.06  # and for the necks, as on the key-well board
+NECK_KAPPA_MAX = BOARD_BENDS[BOARD_BEND]  # and for the necks, as on the key-well board (board_bend)
+NECK_KAPPA_SAFE = BOARD_BENDS['safe']  # a neck that bends more: a warning
 
 # ---- the "zone", where the connectors are, in U2's axes; x is measured toward U3
 ZONE_FRONT, ZONE_BACK = 8.0, 26.5
@@ -874,13 +877,21 @@ def check_arm_bend(board, arm):
 
 
 def check_necks(joints):
+    setting = '' if BOARD_BEND == 'safe' else f' with board_bend "{BOARD_BEND}"'
     for joint in joints:
         if joint['kind'] == 'neck' and joint['kappa'] > NECK_KAPPA_MAX:
             yield (
                 f"the board between {joint['A']} and {joint['B']} bends to a radius of"
-                f" {1 / joint['kappa']:.0f} mm, but {1 / NECK_KAPPA_MAX:.0f} is the least:"
+                f" {1 / joint['kappa']:.0f} mm, but {1 / NECK_KAPPA_MAX:.0f} is the least{setting}:"
                 ' move thumb_curve closer to its default'
             )
+
+
+def neck_warnings(joints):
+    """The necks that bend more than NECK_KAPPA_SAFE but no more than NECK_KAPPA_MAX: (kappa, a, b)."""
+    for joint in joints:
+        if joint['kind'] == 'neck' and NECK_KAPPA_SAFE < joint['kappa'] <= NECK_KAPPA_MAX:
+            yield joint['kappa'], joint['A'], joint['B']
 
 
 def check_arm(arm, zone):
@@ -1051,11 +1062,21 @@ def build(side):
     document, board, outline = made
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)
-    print_report(side, board, outline, document['problems'])
-    return document['problems']
+    print_report(side, board, outline, problems)
+    return problems, list(neck_warnings(board.joints))
 
 
 if __name__ == '__main__':
-    problems = [problem for side in sys.argv[1:] or ['L', 'R'] for problem in build(side)]
+    problems, tightest = [], {}
+    for side in sys.argv[1:] or ['L', 'R']:
+        side_problems, warnings = build(side)
+        problems += side_problems
+        for kappa, a, b in warnings:  # the tighter of the two boards
+            tightest[a, b] = max(kappa, tightest.get((a, b), 0.0))
+    for (a, b), kappa in sorted(tightest.items()):
+        print(
+            f'WARNING: the thumb board bends tighter than the safe {1 / NECK_KAPPA_SAFE:.1f} mm: to {1 / kappa:.1f} mm'
+            f' between {a} and {b}'
+        )
     if problems:
         sys.exit('the board layout has problems, listed above: it cannot be made')
