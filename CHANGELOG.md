@@ -54,6 +54,10 @@
   of putting the thumb boards in a panel. "Panel by JLCPCB" only takes rectangular or round boards.
 - `build case --out DIR` (and `pcb`, `renders`) bends the boards into the case with the controller board of DIR, not
   that of `bin/case/`: it failed when `bin/case/` had none, or used an older build's.
+- The 3D model's thumb board arm, the strip past `U3`'s outer side down to `N`, bends in an S along the curve that bends
+  it the least, as the key-well board's strips do. It was drawn flat with `U3` and broke off at `N`'s piece, up to 2.2
+  mm from where the board runs. The edges along the sides of every strip, on both boards, bend with the strip too,
+  instead of staying with the nearest key (up to 0.7 mm off on the key-well board). The boards are unchanged.
 - The rounded edges of the case's top end on the top without a line: their bend now grows from nothing there, as the
   crest's does, instead of starting all at once. It showed most where the round along the back of the upper thumb keys
   is narrow, beside B without the inner column. The rounds keep their width and depth; the tight ones (the outer edge,

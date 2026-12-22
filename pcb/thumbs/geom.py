@@ -70,6 +70,7 @@ from flex_layout import (  # noqa: E402
     read_holders,
     rings,
     strip_bend,
+    strip_record,
     unfold,
 )
 
@@ -659,6 +660,7 @@ def add_u_neck(board):
     x, g = board.u_hinge_x, board.g
     half, rooted = U_NECK_BEND / 2, U_NECK_BEND / 2 + OVERLAP
     turn = board.dihedral('U2', 'U3')
+    start, _, along, _ = board.u_neck_ends()
     board.add_part(box_between(x - g * rooted, x + g * rooted, *U_NECK_Y))
     board.no_vias.append(box_between(x - g * half, x + g * half, *U_NECK_Y))
     board.joints.append(
@@ -673,6 +675,7 @@ def add_u_neck(board):
             'hinge_x': x,
             'kappa': board.u_neck.surface_kappa(),
             'twist': math.degrees(board.u_neck.twist),
+            'strip': strip_record(board.u_neck, 'U2', start, along),
         }
     )
 
@@ -705,8 +708,20 @@ def add_arm(board, arm, zone):
             'slots': (arm.route.centre_x - ARM_WIDTH / 2 - arm.route.u3_outer_x,),
             'path': arm.path.tolist(),
             'where': 'zone outer end -> U3 outer side -> N outer side',
+            'strip': arm_strip(board, arm),
         }
     )
+
+
+def arm_strip(board, arm):
+    """How the arm bends, for the 3D model of the bent board (strip_record): its run past U3, from the zone to where it
+    turns toward N's tab, as a strip from U2 to N (strip_bend). The short way across to the tab moves with N."""
+    root, corner = np.array([arm.path[1][0], arm.route.root_y]), arm.path[1]  # on the flat board: U2's axes
+    along = (corner - root) / np.linalg.norm(corner - root)
+    pose_n = arm.poses['N']
+    along_n = pose_n.inv([along])[0] - pose_n.inv([(0.0, 0.0)])[0]
+    bend = board.strip_bend('U2', 'N', root, pose_n.inv([corner])[0], along, ARM_WIDTH, along_n)
+    return strip_record(bend, 'U2', root, along)
 
 
 def back_strip(board, key):
@@ -751,6 +766,7 @@ def add_t_neck(board, a, b):
     hinge_offset = abs((middle_a + middle_b) / 2 - origin) @ normal
     turn = board.dihedral(a, b)
     bend = board.t_neck_bend(a, b)
+    start, _, along = board.t_neck_ends(a, b)
     board.joints.append(
         {
             'kind': 'neck',
@@ -763,6 +779,7 @@ def add_t_neck(board, a, b):
             'twist': math.degrees(bend.twist),
             'hinge_off': float(abs(hinge_offset)),
             'where': 'back of the gap, on the hinge line',
+            'strip': strip_record(bend, a, start, along),
         }
     )
 

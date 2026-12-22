@@ -70,6 +70,7 @@ from flex_layout import (  # noqa: E402
     float_points,
     lay_apart,
     strip_bend,
+    strip_record,
     make_outline,
     pcb_frame,
     position_in,
@@ -401,20 +402,6 @@ def neck_bend(frame_a, frame_b):
             NECK_BENDS.clear()
         NECK_BENDS[key] = strip_bend(back, (0.0, ISLAND_NORTH), (0.0, ISLAND_SOUTH), (0.0, 1.0), NECK_WIDTH)
     return NECK_BENDS[key], (np.eye(4) if a_in_front else back)
-
-
-def strip_record(bend, key, start, along):
-    """How a strip bends, for the 3D model of the bent board (case/scripts/place_pcb.py): it leaves `key`'s island at
-    `start`, heading `along` (x, y in that key's axes), and bends as `bend` (a StripBend) says."""
-    return {
-        'key': key,
-        'start': [float(v) for v in start],
-        'along': [float(v) for v in along],
-        'length': float(bend.length),
-        'bend_start': [float(v) for v in bend.start],
-        'twist': float(bend.twist),
-        'width': float(bend.width),
-    }
 
 
 def neck_curve(bend, frame):

@@ -8,8 +8,8 @@ flat models are in the folder BOARDS, made by pcb/render3d/render.sh. CONTROLLER
 model of the controller board (mocks/controller_L.stl of the case parts), which says where it sits.
 
 Each piece moves with its key. A strip between two keys that the board's layout says how it bends
-(its joints' `strip`: pcb/well/geom.py strip_record) bends along that curve, as the board's checks
-measure it, from one key's piece to the other's.
+(its joints' `strip`: pcb/lib/flex_layout.py strip_record) bends along that curve, the one that bends it the
+least (flex_layout's strip_bend), from one key's piece to the other's: on both boards, the thumb board's arm too.
 """
 
 import json
@@ -36,6 +36,8 @@ PAGE_MARGIN = 20  # distance from a board to the corner of its KiCad page
 GREY = (150, 150, 150, 255)
 NEAR = 0.5  # mm: a part this close to the case is listed
 SMALL = 0.5  # mm: a triangle this small is not split at a bend
+ON_SIDE = 1e-4  # mm: a triangle this close to a strip's outline is on the strip, as the board's edge along its sides is
+# (the models keep metres as 32-bit numbers, to about 1e-5 mm)
 
 
 @dataclass
@@ -102,7 +104,7 @@ def from_key(pose, points):
 class Strip:
     """A strip of board that bends between two keys (a joint's `strip` in the layout): it leaves `key`'s island at
     `start` and runs `along` (in that key's axes) for `length` to `other`'s, bending and twisting as the layout
-    measured it (pcb/well/geom.py strip_record)."""
+    measured it (pcb/lib/flex_layout.py strip_record)."""
 
     key: str
     other: str
@@ -254,7 +256,9 @@ def fold_board(board, glb, layout_path, fold):
         middles = to_flat(flat.mean(1))
         owner, distance = nearest_piece(middles, pieces)
         on_strip = np.full(len(flat), -1)
-        found, strip = shapely.STRtree(strip_outlines).query(shapely.points(middles), predicate='within')
+        found, strip = shapely.STRtree(strip_outlines).query(
+            shapely.points(middles), predicate='dwithin', distance=ON_SIDE
+        )
         on_strip[found] = strip
         folded, owners = np.zeros_like(flat), np.empty(len(flat), object)
         for i in np.unique(owner):

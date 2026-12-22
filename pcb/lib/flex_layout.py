@@ -426,3 +426,17 @@ def strip_bend(relative, point_a, point_b, along, width, along_b=None):
     twist = math.atan2(side[2], side @ side3)
     length, kappa, bend_start = least_bend(target, turn)
     return StripBend(length, kappa, bend_start, twist, target, turn, width)
+
+
+def strip_record(bend, key, start, along):
+    """How a strip bends, for the 3D model of the bent board (case/scripts/place_pcb.py): it leaves `key`'s island at
+    `start`, heading `along` (x, y in that key's axes), and bends as `bend` (a StripBend) says."""
+    return {
+        'key': key,
+        'start': [float(v) for v in start],
+        'along': [float(v) for v in along],
+        'length': float(bend.length),
+        'bend_start': [float(v) for v in bend.start],
+        'twist': float(bend.twist),
+        'width': float(bend.width),
+    }
