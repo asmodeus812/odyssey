@@ -353,8 +353,9 @@ the `.uf2` file onto it. The half restarts when the copy is done.
 The left half connects to the computer. The right half connects only to the left half.
 
 Once the case is closed, use keys instead of the reset button. Hold the Mod key (the lower inner thumb key of the right
-half) and press the inner key of the second row, on the half you want to flash. Both halves must be on and connected to
-each other. That key is in the inner column: without it, first [give it another place](#keys-of-the-inner-column).
+half) and press Tab for the left half, or \ for the right half. Both halves must be on and connected to each other.
+These keys are in the outer column: without it (`outer_column = false`), move them before you close the case, see
+[Change the keymap](#change-the-keymap).
 
 To change the keymap, see [Change the keymap](#change-the-keymap).
 
@@ -564,27 +565,26 @@ Down.
 
 Mod layer (hold the Mod key, then press):
 
-| Key                                    | What it does                                                          |
-| -------------------------------------- | --------------------------------------------------------------------- |
-| 1, 2, 3, 4, 5                          | choose Bluetooth computer 1 to 5                                      |
-| GUI                                    | forget the pairing of the current Bluetooth computer                  |
-| Space, T, Right                        | lighting on / off                                                     |
-| Enter, G, Left                         | next lighting effect                                                  |
-| Up, Down                               | brightness down, up (capped at 35 % to save the battery)              |
-| Q, W, E, R and A, S, D, F              | effect speed, saturation, hue, brightness: up on the Q row, down on A |
-| Y to P, H to ;, N to /                 | a colour, as on the Glove80 (`firmware/config/colors.dtsi`)           |
-| inner key of row 2, left or right half | bootloader: that half restarts, ready to [flash](#flash-the-firmware) |
-| V                                      | type the firmware version                                             |
-| Esc                                    | unlock ZMK Studio                                                     |
+| Key                       | What it does                                                          |
+| ------------------------- | --------------------------------------------------------------------- |
+| 1, 2, 3, 4, 5             | choose Bluetooth computer 1 to 5                                      |
+| GUI, = (left), - (right)  | forget the pairing of the current Bluetooth computer                  |
+| Space, T, Right           | lighting on / off                                                     |
+| Enter, G, Left            | next lighting effect                                                  |
+| Up, Down                  | brightness down, up (capped at 35 % to save the battery)              |
+| Q, W, E, R and A, S, D, F | effect speed, saturation, hue, brightness: up on the Q row, down on A |
+| Y to P, H to ;, N to /    | a colour, as on the Glove80 (`firmware/config/colors.dtsi`)           |
+| Tab (left), \ (right)     | bootloader: that half restarts, ready to [flash](#flash-the-firmware) |
+| Esc (left), ' (right)     | restart that half                                                     |
+| V                         | type the firmware version                                             |
+| left Shift                | unlock ZMK Studio                                                     |
 
 To pair another computer, choose a free number and pair with "Odyssey" on that computer.
 
 ### Keys of the inner column
 
 The inner column is left out by default (`inner_column`), but the keymap still has keys there. The Mod and number pad
-keys are also on the lower inner thumb keys, so you reach them without the column. The two bootloader keys of the Mod
-layer are only in the column: without it, move them to places you have before you close the case, see
-[Change the keymap](#change-the-keymap).
+keys are also on the lower inner thumb keys, so you reach them without the column.
 
 ### Change the keymap
 
@@ -597,7 +597,7 @@ firmware and flash the left half (the keymap runs there):
 - On your computer, with Docker or Podman: run `make` in `firmware/`. The files go to `bin/firmware/`.
 
 ZMK Studio (a keymap editor that works over USB) is built into the left half, so you can also change keys without
-building: connect the left half over USB, open ZMK Studio and, when it asks, hold the Mod key and press Esc.
+building: connect the left half over USB, open ZMK Studio and, when it asks, hold the Mod key and press left Shift.
 
 ## How the code is organised
 
