@@ -44,6 +44,9 @@
 - The pictures and 3D models show each switch turned as on its board, with its pins at the socket.
 - `thumb_key_size = 1` builds: the case stopped where the thumb board came to exactly the clearance from its outer wall.
 - The controller board keeps the front stop of its rails off the bottom cover's ledge too, not only their sides.
+- The step between the Q and W columns no longer leaves a sliver where it comes out from under the lip behind the Q
+  column's number-row key, which stopped some builds' checks (`thumb_turn = 3` with 1.25u thumb keys): the round on its
+  top edge now grows in from nothing where the edge leaves the lip, instead of starting at full size at once.
 - `tools/assets.py inputs` no longer stops after 10 minutes while it places the keys: a curled layout on a busy computer
   takes longer.
 - `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bends to 10.2

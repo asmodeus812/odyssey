@@ -320,24 +320,32 @@ def lower_band_to_case_top(S):
         S['zH0'][band] -= drop
         S['dnb'] = np.zeros(len(S['st']))
         S['dnb'][band] = drop
+        # how far the plate's top would stand above the line: it is lowered (drop > 0) above -BAND_DROP_ROUND
+        S['lip_rise'] = np.full(len(S['st']), -np.inf)
+        S['lip_rise'][band] = plane_top - line_z
 
 
 def fit_step_rounds(S):
     """The radii of a step's two rounds, as stage 03 chose them (case_steps.shape_face, its top_round and foot_round),
     and where its mesh points start. Only what this stage knows changes them, and only toward more case: behind the
     number row, where the step was lowered to the case's top, its edge is the case's lip, which has a round already
-    (no top round); the foot round stays out of the caps' space (keep_step_below_caps); and a top round that starts
-    just past the high plate's edge grows to start on it (snap_round_to_plate_edge).
+    (no top round), and from where it leaves the lip its top round grows in (grown_from_lip); the foot round stays out
+    of the caps' space (keep_step_below_caps); and a top round that starts just past the high plate's edge grows to
+    start on it (snap_round_to_plate_edge).
     """
     top_z, foot_z, _, top_turn, foot_turn, top_run, _ = step_section(S)
     face_length = (top_z - foot_z) * np.sqrt(1 + S['lam'] ** 2)
     top_tan, foot_tan = np.tan(top_turn / 2), np.tan(foot_turn / 2)
 
-    in_open_well = in_region(
-        joined_opening.buffer(-0.3, join_style=1), section_points(S, S['st'] - 0.5)
+    # > 0 where the step's edge is the case's lip: behind the number row, where the step was lowered (lip_rise) and
+    # the plate half a mm beside its top is not 0.3 mm into the open well
+    beside_top = xy_points(section_points(S, S['st'] - 0.5))
+    into_well = shapely.distance(beside_top, joined_opening.boundary) * np.where(
+        shapely.contains(joined_opening, beside_top), 1.0, -1.0
     )
-    lowered = S.get('dnb', np.zeros(len(S['st']))) > 0
-    S['rT'] = np.where(S['band'] & ~in_open_well & lowered, 0.0, S['top_round'])
+    lip_rise = S.get('lip_rise', np.full(len(S['st']), -np.inf))
+    on_lip = np.where(S['band'], np.minimum(0.3 - into_well, lip_rise + BAND_DROP_ROUND), -1.0)
+    S['rT'] = grown_from_lip(S, np.clip(on_lip, -1.0, 1.0), S['top_round'], top_run)
     S['rB'] = np.minimum(S['foot_round'], case_steps.smooth_radius(STEP_RULE, S['rBcap'], S['valid']))
     max_top_r = np.minimum(
         np.maximum((face_length - S['rB'] * foot_tan) / np.maximum(top_tan, 1e-9), 0.0), S['top_room']
@@ -350,6 +358,26 @@ def fit_step_rounds(S):
     no_plate = S['band'] | ~np.isfinite(S['e'])
     start = np.where(no_plate, np.minimum(0.0, S['a1'] - 0.5), np.minimum(S['a1'], 0.0))
     S['s0'] = start + 0.5 * STATION_SPACING
+
+
+def grown_from_lip(S, on_lip, top_round, top_run):
+    """The top round's radius at each station: none where the step's edge is the case's lip (on_lip > 0), and from
+    exactly where it leaves the lip (on_lip is 0 there, linear between two stations) it grows to top_round along the
+    step, over the round's own length across it (top_round * top_run). It grows as t - sin(2 pi t) / 2 pi does: its
+    bend grows from nothing and back, so the line where the round starts leaves the lip's line without a corner.
+
+    Switched on at once, between two stations, the rounded and the sharp edge would meet the lip's wall a few
+    microns apart and leave slivers in the solid.
+    """
+    edge = section_points(S, S['st'])
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(edge, axis=0), axis=1))]
+    on = on_lip > 0
+    i = np.nonzero(on[:-1] != on[1:])[0]  # the edge leaves the lip between stations i and i + 1
+    leaves = along[i] + on_lip[i] / (on_lip[i] - on_lip[i + 1]) * (along[i + 1] - along[i])
+    past = np.min(np.abs(along[:, None] - leaves[None, :]), axis=1, initial=np.inf)
+    t = np.clip(past / np.maximum(top_round * top_run, 1e-9), 0.0, 1.0)
+    share = np.where(t < 1.0, t - np.sin(2 * np.pi * t) / (2 * np.pi), 1.0)
+    return np.where(on, 0.0, share * top_round)
 
 
 def snap_round_to_plate_edge(S, top_run, max_top_r):
