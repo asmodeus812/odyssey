@@ -81,7 +81,8 @@
         /*
          * Mod: keyboard settings. Hold the top inner key or the lower inner thumb key of the right half.
          * BT_SEL 0..4 pick one of five Bluetooth computers, BT_CLR forgets the current one.
-         * bootloader restarts the half you press it on, ready to flash. mac_ver types the firmware version.
+         * bootloader restarts the half you press it on, ready to flash; sys_reset just restarts it. The outer column has
+         * BT_CLR, bootloader and sys_reset on both halves. mac_ver types the firmware version.
          * studio_unlock lets ZMK Studio edit the keymap.
          * Lighting (rgb_ug), as on the Glove80: left hand Q to T speed, saturation, hue and brightness up and on/off,
          * A to G the same down and the next effect, also the next effect and on/off below C and V and on the thumbs.
@@ -90,10 +91,10 @@
         mod_layer {
             display-name = "Mod";
             bindings = <
-                &none          &bt BT_SEL 0    &bt BT_SEL 1    &bt BT_SEL 2    &bt BT_SEL 3    &bt BT_SEL 4    &none           &trans      &none           &none           &none          &none          &none           &none
-                &none          &rgb_ug RGB_SPI &rgb_ug RGB_SAI &rgb_ug RGB_HUI &rgb_ug RGB_BRI &rgb_ug RGB_TOG &bootloader     &bootloader &rgb_ug MAGENTA &rgb_ug TEAL   &rgb_ug LIME   &rgb_ug WINKLE &rgb_ug ROSE     &none
-                &studio_unlock &rgb_ug RGB_SPD &rgb_ug RGB_SAD &rgb_ug RGB_HUD &rgb_ug RGB_BRD &rgb_ug RGB_EFF &none           &none       &rgb_ug VIOLET  &rgb_ug AZURE  &rgb_ug AZURE  &rgb_ug NAVY   &rgb_ug BURGUNDY &none
-                &none          &none           &none           &none           &mac_ver        &none                                    &rgb_ug BLOSSOM &rgb_ug SPRING &rgb_ug IVORY  &rgb_ug PEACH  &rgb_ug PLUM     &none
+                &bt BT_CLR     &bt BT_SEL 0    &bt BT_SEL 1    &bt BT_SEL 2    &bt BT_SEL 3    &bt BT_SEL 4    &none           &trans      &none           &none           &none          &none          &none           &bt BT_CLR
+                &bootloader    &rgb_ug RGB_SPI &rgb_ug RGB_SAI &rgb_ug RGB_HUI &rgb_ug RGB_BRI &rgb_ug RGB_TOG &none           &none       &rgb_ug MAGENTA &rgb_ug TEAL   &rgb_ug LIME   &rgb_ug WINKLE &rgb_ug ROSE     &bootloader
+                &sys_reset     &rgb_ug RGB_SPD &rgb_ug RGB_SAD &rgb_ug RGB_HUD &rgb_ug RGB_BRD &rgb_ug RGB_EFF &none           &none       &rgb_ug VIOLET  &rgb_ug AZURE  &rgb_ug AZURE  &rgb_ug NAVY   &rgb_ug BURGUNDY &sys_reset
+                &studio_unlock &none           &none           &none           &mac_ver        &none                                    &rgb_ug BLOSSOM &rgb_ug SPRING &rgb_ug IVORY  &rgb_ug PEACH  &rgb_ug PLUM     &none
                 &none          &none           &none           &rgb_ug RGB_EFF &rgb_ug RGB_TOG                                                          &rgb_ug RGB_BRD &rgb_ug RGB_BRI &none &none &none
                                                                                                &none           &none           &bt BT_CLR  &none
                                                                                &none           &none           &none           &trans      &rgb_ug RGB_EFF &rgb_ug RGB_TOG
