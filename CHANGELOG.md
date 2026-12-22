@@ -4,38 +4,9 @@
 
 ### Added
 
-- `thumb_turn` turns the thumb keys, seen from above, about the back corner of `T3` beside the key well. The case's side
-  beside the thumbs and the palm rest stays straight and runs as it does unturned, moved out as far as needed to keep at
-  least `thumb_margin` where the thumbs come closest: the case and the palm rest get a little wider, and the palm rest
-  moves forward or back with the thumbs' front. The thumb boards keep their shape.
-
-### Changed
-
-- Default keymap: the Mod layer has forget pairing, bootloader and restart on the outer column's number, Q and A row
-  keys of both halves, so a closed case can be flashed without the inner column. The bootloader keys left the inner
-  column, and unlocking ZMK Studio moved from Esc to left Shift.
-- `curve_ps`, `curve_we` and `curve_rt` replace `curl_c0_c1`, `curl_c2_c3`, `curl_c4` and `curl_c5`. Each sets the tilt
-  of every row of its columns to the home row: `[number row, Q row, Z row, bottom row]`, in degrees. A number turns only
-  its own row. The defaults keep the 1.2.0 angles, but for two changes. The R column now tilts like the T column: 5
-  degrees more at the number row, 2.5 at the Q row. The E column's bottom-row key tilts 0.7 degrees less, like the W
-  column's: in 1.2.0 they differed. New boards are needed.
-- A column left out (`outer_column`, `inner_column`) no longer holds the other keys back, nor stops the layout. So the
-  layout depends on them now: after changing one, run `inputs`, then `build pcb`.
-- With `thumb_key_size = 1` the three lower thumb keys' switches, sockets and LEDs sit as on every other key, LED to the
-  back. 1.25 and 1.5 keep theirs along the long keycap, as before.
-- `U2` and `U3` sit as close behind the lower thumb keys as the case between their keycap openings and the thumb board
-  allow. With `thumb_key_size = 1` they are 2.2 mm closer than before, with about the same gap between the keycaps as at
-  1.25 and 1.5, which stay as they were.
-- An upper thumb key that comes too close to the key well moves the thumb keys away from it, as a lower one does,
-  instead of stopping the layout.
-- The case's inner side keeps the outer wall and its clearance off the thumb board where it curves onto the thumbs' side
-  too, and keeps its margin from the controller.
-
-### Fixed
-
-- The pictures and 3D models show each switch turned as on its board, with its pins at the socket.
-- `thumb_key_size = 1` builds: the case stopped where the thumb board came to exactly the clearance from its outer wall.
-- The controller board keeps the front stop of its rails off the bottom cover's ledge too, not only their sides.
+- `tools/rig.py`: a test rig to try a layout with real switches and keycaps before you build it. The case's switch
+  holders on printed arches, one per column, and two thumb pieces, on a stand that holds them where the case would. Both
+  halves, ready to print, in `bin/rig/`.
 
 ## 1.2.0 - 2026-12-21
 

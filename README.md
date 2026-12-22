@@ -172,6 +172,34 @@ everything in [How the code is organised](#how-the-code-is-organised). Then orde
 sizes in [Order the boards](#order-the-boards) are for the default layout. To go back to it, undo the change and run
 `git restore case/generator/data pcb bin/pcb`.
 
+#### Try a layout on a test rig
+
+Before you order boards or print the case, you can try a layout by feel on a test rig: the case's own switch holders on
+thin printed arches, one per column, two pieces for the thumb keys, and a stand that holds them where the case would, at
+the same height above the desk. Clip in switches and keycaps and type on it.
+
+```sh
+.venv/bin/python tools/rig.py
+```
+
+It reads the layout in `case/generator/data/keyframes.json`, so run `tools/assets.py inputs` first, or give another
+layout with `--keys`. It writes both halves to `bin/rig/` (`--out` for another folder, `--halves L` for one half), as
+STL and 3MF, each part lying as it prints:
+
+| File                                       | Part                                                                                      |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `rig_L_arch_<column>`                      | One per column: outer, Q, W, E, R, T and inner. Its switch holders on a fin with a tongue |
+| `rig_L_thumbs_lower`, `rig_L_thumbs_upper` | The lower thumb keys (`T3`, `T2`, `N`) and the upper ones (`U2`, `U3`), the same way      |
+| `rig_L_stand`                              | The stand, with a pocket for each tongue                                                  |
+
+- Print in PLA or resin, flat side down as the files lie, without supports. On a Bambu Lab A1 with 0.2 mm layers, one
+  half takes about 3 hours: 2 for the arches and thumb pieces on one plate, 1 for the stand. One arch takes 20 minutes.
+- Clip the switches in, then push each tongue down into its pocket, from the outer column inwards, then the thumb
+  pieces. Put the keycaps on last.
+- A tongue that is loose or tight in its pocket: make the stand again with a smaller or larger `--fit` (default 0.1 mm).
+- A stand holds the parts of the layout it was made for. To print only new arches for a changed layout, check first that
+  your stand still holds them: `--stand-of bin/rig/rig.json` (the `rig.json` written with your stand).
+
 ### Case settings
 
 These are under `[case]` and change the printed parts; the two columns change the key layout and the key-well board too.
@@ -625,6 +653,8 @@ the build says so before it starts.
   `case/generator/data/`, and both the case and the boards are built around it. `tools/assets.py` runs it. You need it
   only to move keys.
 - `components/` holds 3D models of switches, keycaps and other bought parts, for the pictures.
+- `tools/rig.py` makes the test rig in [Try a layout on a test rig](#try-a-layout-on-a-test-rig), from the case's switch
+  holders (`case/source/holders/`).
 
 The code calls keys by column and row. `c0r0` is in the outer column and the number row; `c6` is the inner column. The
 thumb keys are `U2` and `U3` (upper row) and `T3`, `T2` and `N` (lower row), from the key well inwards.
