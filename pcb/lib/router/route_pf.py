@@ -29,10 +29,11 @@ the only way of a later one, so the nets negotiate (the PathFinder method, McMur
 A pass routes the nets GROUP at a time, each on a core of its own: every net of a group finds its
 way on the board as the group found it, and then they are laid in turn. They don't see each other's
 new routes, so two of them may want the same cells; the next pass sorts that out like any other
-overlap. GROUP is a fixed number, not the number of cores, so every computer makes the same board:
-more cores only make it sooner. Larger groups overlap more and stop settling: 8 cuts the key-well
-boards' time to a third or less, 16 doesn't settle there, and the thumb boards' 19 nets settle only
-one at a time (route.sh gives each board its own).
+overlap, as it puts no two nets that overlap each other in one group (groups()). GROUP is a fixed
+number, not the number of cores, so every computer makes the same board: more cores only make it
+sooner. Larger groups overlap more and stop settling: 8 cuts the key-well boards' time to a third or
+less, 16 doesn't settle there, and the thumb boards' 19 nets settle only one at a time (route.sh
+gives each board its own).
 
 The price of a cell is (1 + history) * (1 + pressure * occupancy):
   occupancy  how many other nets are too close to the cell now
@@ -582,6 +583,7 @@ class Router:
         )
         pressure = FIRST_PRESSURE
         order = nets
+        partners = {}
         start = time.time()
         done = False
         for iteration in range(iterations):
@@ -589,8 +591,9 @@ class Router:
             if pass_start - start > DEADLINE:
                 print(f'deadline: stopping after {iteration} iterations', flush=True)
                 break
-            unroutable = self.reroute(order, pressure)
+            unroutable = self.reroute(order, pressure, partners)
             conflicts = self.all_conflicts()
+            partners = self.partners(conflicts)
             shared = unique_nodes(list(conflicts.values()))
             self.history[self.tolled(shared)] += TRACK_HISTORY
             self.via_history[np.unique(shared % self.grid.size)] += VIA_HISTORY
@@ -611,13 +614,38 @@ class Router:
             order = conflicted + [net for net in nets if net not in conflicts]
         return done
 
-    def reroute(self, nets, pressure):
-        """Route the nets, GROUP at a time: those of a group each against the board as the group
+    def partners(self, conflicts):
+        """{net: the nets it overlaps}, for the nets in conflict ({net: nodes})."""
+        return {
+            net: {other for other in conflicts if other != net and self.claims_any(other, nodes)}
+            for net, nodes in conflicts.items()
+        }
+
+    def groups(self, nets, partners):
+        """The nets in groups of at most GROUP, each net in the first group that has room and none
+        of its partners ({net: nets}). The nets of a group don't see each other's new routes, so two
+        that overlap would each move off the other's old route: the nets in conflict, which go
+        first, would all be in the first group, leave a narrow way together and come back together,
+        pass after pass, and never settle which of them takes it."""
+        groups = []
+        for net in nets:
+            mates = partners.get(net, set())
+            group = next(
+                (group for group in groups if len(group) < GROUP and not mates.intersection(group)),
+                None,
+            )
+            if group is None:
+                groups.append([net])
+            else:
+                group.append(net)
+        return groups
+
+    def reroute(self, nets, pressure, partners):
+        """Route the nets in groups (groups()): those of a group each against the board as the group
         found it, without its own route, at the same time; then laid in turn. Returns those that
         keep their old route for want of a new one."""
         unroutable = []
-        for first in range(0, len(nets), GROUP):
-            group = nets[first : first + GROUP]
+        for group in self.groups(nets, partners):
             found = list(self.pool.map(self.new_route, group, [pressure] * len(group)))
             for net, (paths, claims) in zip(group, found):
                 self.lift(net)

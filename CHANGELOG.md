@@ -50,6 +50,10 @@
   and 12.4 mm. `board_bend = "tight"` allows that, and with "safe" the message says so.
 - The 3D models keep the case's full detail; walls no longer show stripes. They are no longer simplified to stay under
   50 MB, but keep every triangle of the case, the palm rest and the boards, and are Draco-compressed instead.
+- The left key-well board routes at the default layout: the number-row line and ground no longer both squeeze into the
+  narrow gap beside the Q column's Z-row diode. The router worked out the connections that overlapped each other at the
+  same time, so they kept leaving that gap together and coming back together; now they take turns, and both key-well
+  boards settle without leftover overlaps to fix.
 
 ### Settings
 
