@@ -57,8 +57,8 @@
 - The pictures and 3D models show each switch turned as on its board, with its pins at the socket.
 - `thumb_key_size = 1` builds: the case stopped where the thumb board came to exactly the clearance from its outer wall.
 - The controller board keeps the front stop of its rails off the bottom cover's ledge too, not only their sides.
-- With the thumb keys turned, the case top in front of N no longer has a crease around N's front outer corner: the fall
-  from the thumbs' lip now runs all the way out to the case's side there, instead of stopping 7 mm out.
+- The edge along the thumb keys' outer side, from N back to the case's side, rises in one curve: it no longer goes up,
+  down and up again.
 
 ## 1.2.0 - 2026-12-21
 

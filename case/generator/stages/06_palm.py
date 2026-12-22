@@ -968,7 +968,7 @@ PINKY_LIFT = setting('PINKY_LIFT', SIDE_RISE)  # the same for the arch: the less
 LIFT_FADE_FRONT = setting('LIFTFF', 30.0)  # lengths of the fades: behind the palm's crest,
 LIFT_FADE_BACK = setting('LIFTFB', 24.0)  # at the back corners of the main well,
 LIFT_FADE_SLOPE = setting('LIFTFS', 24.0)  # from the slope beside B (stage 07), which can't rise,
-LIFT_FADE_THUMBS = setting('LIFTFT', 12.0)  # from the thumbs' outer edge inward, and beside them from the crest
+LIFT_FADE_THUMBS = setting('LIFTFT', 12.0)  # from the thumbs' outer edge inward
 LIFT_MOST_TILT = 0.04  # the shelf can be tilted at least this much
 LIFT_REACH_FRONT = setting('LIFTRF', 6.0)  # the slope on the right ends at most this far in front of the thumbs
 lift_slope_corner = key_to_world(SLOPE_U2, np.array([[-9.0, 9.0, 0.0]]))[0, :2]
@@ -1088,6 +1088,27 @@ def side_lift(y):
     return np.interp(y, side_y, side_above)
 
 
+THUMB_SIDE_ROUND = 20.0  # length of the round where the thumbs' outer edge leaves its front corner's height
+
+
+def thumb_side_curve(points, old_z):
+    """The thumbs' outer edge, from N's front outer corner back: level at that corner's height, then rounding up onto
+    the side's slope over THUMB_SIDE_ROUND. Raised to the keycaps and pulled down onto the slope in turns, the edge
+    would rise, dip and rise again beside N.
+    """
+    y = points[:, 1]
+    on_side = np.flatnonzero((points @ thumb_side_normal > outer_edge - 1.0) & ~on_main_edge)
+    level = float(old_z[on_side[np.argmin(y[on_side])]])
+    slope_line = np.interp(y, side_y, side_old_z + side_above)
+    # the slope where it passes the corner's height, in front of the side's peak
+    ahead = np.flatnonzero(side_y < side_y[side_peak])
+    ahead = ahead[np.argsort(side_y[ahead])]
+    line_y, line_z = side_y[ahead], (side_old_z + side_above)[ahead]
+    meet = float(np.interp(level, line_z, line_y)) if line_z[0] < level < line_z[-1] else line_y[0]
+    slope = float(np.interp(meet, line_y, np.gradient(line_z, line_y)))
+    return level + hinge(slope_line - level, slope * THUMB_SIDE_ROUND / 2)
+
+
 LIFT_SMOOTH = setting('LSM', 2.0)  # the rim's lift is smoothed along the rim over this (gaussian sigma, mm)
 
 
@@ -1106,10 +1127,9 @@ def rim_lift(points, old_z):
     # along the rim, smoothed: the side's lift goes with y, and where the rim turns from the thumbs' front onto their
     # outer side (N's corner) y turns too, so its slope along the rim would change within the corner's short arc
     lift = gaussian_filter1d(lift, LIFT_SMOOTH / rim_step, mode='wrap')
-    # the thumbs' outer edge follows the slope exactly, behind the palm's crest
-    to_slope = np.interp(y, side_y, side_old_z + side_above) - old_z
-    on_slope = outer * ramp_up((y - CREST_Y) / LIFT_FADE_THUMBS)
-    on_slope = on_slope * ramp_up((side_y[side_peak] + 6 - y) / 6)
+    # the thumbs' outer edge is one curve: level with its front corner beside N, then a round onto the side's slope
+    to_slope = thumb_side_curve(points, old_z) - old_z
+    on_slope = outer * ramp_up((side_y[side_peak] + 6 - y) / 6)
     lift += blend_along_rim(on_slope, to_slope - lift)
     return lift + pinky_side_lift(x, y)
 
