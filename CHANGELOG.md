@@ -24,9 +24,13 @@
   column, and unlocking ZMK Studio moved from Esc to left Shift.
 - `curve_ps`, `curve_we` and `curve_rt` replace `curl_c0_c1`, `curl_c2_c3`, `curl_c4` and `curl_c5`. Each sets the tilt
   of every row of its columns to the home row: `[number row, Q row, Z row, bottom row]`, in degrees. A number turns only
-  its own row. The defaults keep the 1.2.0 angles, but for two changes. The R column now tilts like the T column: 5
-  degrees more at the number row, 2.5 at the Q row. The E column's bottom-row key tilts 0.7 degrees less, like the W
-  column's: in 1.2.0 they differed. New boards are needed.
+  its own row. By default the number and Q rows now turn in even steps from the home row, each column on one circle,
+  so their keys sit closer to the fingertip and face it more: 25 degrees a step for both pinky columns
+  (`[50, 25, ...]`), 23 for W and E, 24 for R, T and the inner column. The number row's keys move 2 to 3.5 mm toward
+  you and up to 2.8 mm up. The Z and bottom rows keep the 1.2.0 angles, but the E column's bottom-row key tilts 0.7
+  degrees less, like the W column's: in 1.2.0 they differed. The number row's range is 25 to 50. New boards are needed.
+- The default `back_margin` is 12 mm, was 9: the steeper number row ends further forward, and 12 keeps the case's back
+  where it was, with room for the controller.
 - A column left out (`outer_column`, `inner_column`) no longer holds the other keys back, nor stops the layout. So the
   layout depends on them now: after changing one, run `inputs`, then `build pcb`.
 - With `thumb_key_size = 1` the three lower thumb keys' switches, sockets and LEDs sit as on every other key, LED to the

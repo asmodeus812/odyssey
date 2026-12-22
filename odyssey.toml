@@ -22,11 +22,11 @@ thumb_key_size = 1        # u    length of the three lower thumb keys: 1, 1.25 o
                           #      At 1 their switches sit as on the key well, LED to the back
 
 # -- key well
-curve_ps = [40.7, 20.35, 14.1, 27.95] # deg  how far the keys of both pinky columns (c0 and c1) tilt up toward the
+curve_ps = [50.0, 25.0, 14.1, 27.95]  # deg  how far the keys of both pinky columns (c0 and c1) tilt up toward the
                           #      home row, row by row: [number row, Q row, Z row, bottom row]. Each number moves only
                           #      its row; the keys beyond it keep their gap to it
-curve_we = [33.2, 16.6, 14.1, 27.93]  # deg  the same for the W and E columns (c2 and c3)
-curve_rt = [40.7, 20.35, 14.1, 28.58] # deg  the same for the R, T and inner columns (c4, c5 and c6; T and the inner
+curve_we = [46.0, 23.0, 14.1, 27.93]  # deg  the same for the W and E columns (c2 and c3)
+curve_rt = [48.0, 24.0, 14.1, 28.58]  # deg  the same for the R, T and inner columns (c4, c5 and c6; T and the inner
                           #      column have no bottom-row key, the inner column no Z-row key)
 roll_c4 = 5.0             # deg  sideways tilt of column c4 into the well
 roll_c5 = 10.0            # deg  the same for c5
@@ -158,7 +158,7 @@ rim_thumb = 4.5           # mm   how high the lip around the thumb keys stands a
 keycap_height = 16.0      # mm   height of the keycap space kept free above each switch plate: 10 to 18
 
 # -- outline
-back_margin = 9.0         # mm   case strip behind the middle of the number-row keycaps, where it is thinnest: 7 to 30.
+back_margin = 12.0        # mm   case strip behind the middle of the number-row keycaps, where it is thinnest: 7 to 30.
                           #      Behind a cap's corners it can be 1.5 thinner
 pinky_margin = 11.0       # mm   case strip beside the pinky column: 3 to 30
 thumb_margin = 10.0       # mm   case strip outside the thumb cluster: 8 to 13

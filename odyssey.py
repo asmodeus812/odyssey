@@ -166,9 +166,9 @@ LAYOUT = {
     # (CURVE_RANGES).
     # More tips the R column's number-row key back over the E column's: where the step down to it then has too little
     # room, the layout moves the R column away until it has (as roll_c4); check_steps refuses what it can't
-    'curve_ps': ('CURVE_PS', (40.7, 20.35, 14.1, 27.95), None),
-    'curve_we': ('CURVE_WE', (33.2, 16.6, 14.1, 27.93), None),
-    'curve_rt': ('CURVE_RT', (40.7, 20.35, 14.1, 28.58), None),
+    'curve_ps': ('CURVE_PS', (50.0, 25.0, 14.1, 27.95), None),
+    'curve_we': ('CURVE_WE', (46.0, 23.0, 14.1, 27.93), None),
+    'curve_rt': ('CURVE_RT', (48.0, 24.0, 14.1, 28.58), None),
     # with too little roll, c3's keycaps can hold the step to c3 back, closer than skin_min over c4's board: check_steps
     # refuses those
     'roll_c4': ('ROLL_C4', 5.0, (0, 8)),
@@ -198,9 +198,10 @@ LAYOUT = {
 CURVE_ROWS = ('number row', 'Q row', 'Z row', 'bottom row')  # the rows of a curve_ setting, in its order
 # by row, the tilts a curve_ setting may give. Within them, rows of neighbouring columns can still disagree: the board
 # joins the Q column's Z-row key to the W column's bottom-row key, and the layout and inputs refuse what bends it
-# too tightly, or what brings the thumb keys too close, naming the rows. Beyond 45 the R column's number-row key
-# leans so far back over the E column's that the case's step between them can't be placed
-CURVE_RANGES = ((25, 45), (5, 30), (0, 25), (10, 40))
+# too tightly, or what brings the thumb keys too close, naming the rows. The defaults turn the number and Q rows in
+# even steps (Q row x 2 = number row). Beyond 50 the R column's number-row key leans so far back over the E column's
+# that the case's step between them can't be placed
+CURVE_RANGES = ((25, 50), (5, 30), (0, 25), (10, 40))
 # [layout] well_keycap_profile: the keycaps of the key well, a profile of case/source/layout/keycaps.py
 WELL_KEYCAP_PROFILE = 'WELL_KEYCAP_PROFILE'  # its environment variable
 KNOWN_SETTINGS = {

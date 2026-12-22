@@ -50,9 +50,9 @@ def setting(name, default):
 
 CURVE_ROWS = (0, 1, 3, 4)  # the rows of a curve setting, in its order: number, Q, Z and bottom row
 CURVE_DEFAULTS = {
-    'CURVE_PS': '40.7,20.35,14.1,27.95',
-    'CURVE_WE': '33.2,16.6,14.1,27.93',
-    'CURVE_RT': '40.7,20.35,14.1,28.58',
+    'CURVE_PS': '50,25,14.1,27.95',
+    'CURVE_WE': '46,23,14.1,27.93',
+    'CURVE_RT': '48,24,14.1,28.58',
 }
 CURVE_OF = {0: 'CURVE_PS', 1: 'CURVE_PS', 2: 'CURVE_WE', 3: 'CURVE_WE', 4: 'CURVE_RT', 5: 'CURVE_RT', 6: 'CURVE_RT'}
 
