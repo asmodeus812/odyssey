@@ -161,22 +161,22 @@ on_shelf = on_top & shapely.contains_xy(shelf_region, nodes[:, 0], nodes[:, 1])
 # ---------------------------------------------------------------- the bevel between c6 and the shelf
 # From c6's inner lip the top climbs in a straight slope, the bevel, and then rounds over onto the
 # shelf: z = lip + (shelf - lip) * bevel_profile(distance / width)
-BEVEL_ROUND_SHARE = setting('BEVROUND', 0.5)  # share of the width that the round takes up
+BEVEL_ROUND_SHARE = setting('BEVROUND', 0.75)  # share of the width that the round takes up
+BEVEL_LIP_SLOPE = 1.0 / (1.0 - 7.0 * BEVEL_ROUND_SHARE / 15.0)  # the straight slope's steepness, in climbs per width
 
 
-def bevel_profile(s, round_share):
+def bevel_profile(s):
     """How much of the climb is done at s (0 at the lip, 1 at the shelf).
 
-    A straight slope, then a round that starts and ends so gently that no line shows.
+    A straight slope, then a round whose steepness falls as (1 - t^2)^2. Its bend grows from nothing where it leaves
+    the slope and falls back to nothing on the shelf, and on the way changes as little as it can: one even arch over
+    the crest. Its shape is the same all along the lip, only scaled to the bevel's width and climb.
     """
-    slope = 1.0 / (1.0 - round_share / 2)
     s = np.clip(s, 0, 1)
-    t = np.clip((s - (1 - round_share)) / round_share, 0, 1)
-    straight = slope * s
-    rounded = slope * (1 - round_share) + slope * round_share * (
-        t - (t - np.sin(np.pi * t) / np.pi) / 2
-    )
-    return np.where(s <= 1 - round_share, straight, rounded)
+    t = np.clip((s - (1 - BEVEL_ROUND_SHARE)) / BEVEL_ROUND_SHARE, 0, 1)
+    straight = BEVEL_LIP_SLOPE * s
+    rounded = BEVEL_LIP_SLOPE * ((1 - BEVEL_ROUND_SHARE) + BEVEL_ROUND_SHARE * (t - 2 * t**3 / 3 + t**5 / 5))
+    return np.where(s <= 1 - BEVEL_ROUND_SHARE, straight, rounded)
 
 
 def find_c6_lip():
@@ -195,11 +195,10 @@ def find_c6_lip():
 
 c6_segments, c6_lip = find_c6_lip()
 
-# That round alone is so short that it would look like a crease. So it is made longer at both ends,
-# by at most BVEXT. It keeps clear of the display window, which needs a flat surface around it, and
-# gets its normal length again at the ends of the lip.
+# Where there is room the bevel is made wider, by at most BVEXT, so that its climb is gentler. It keeps clear of the
+# display window, which needs a flat surface around it, and gets its normal width again at the ends of the lip.
 # Without the inner column the display window stays out by the inner wall, where the thumb board holds it. That leaves
-# about 17 mm of room beside T's lip, so the room rule would always give the full length and a slope twice as wide as
+# about 17 mm of room beside T's lip, so the room rule would always give the full width and a slope much wider than
 # beside the inner column. A short extension keeps it about as narrow (12.3 mm from T's lip to the crest).
 MAX_EXTENSION = setting('BVEXT', 6.0 if INNER_COLUMN else 1.1)
 WINDOW_CLEARANCE = setting('BVWIN', 3.8)
@@ -226,11 +225,10 @@ def carry_bevel_to_thumbs(ring_z):
     run = to_thumbs[: int(np.argmax(thumb_share[to_thumbs] >= 1))]
     (x, y), rule = rim_points[run].T, ring_z[run]
     width = BEVEL_WIDTH + MAX_EXTENSION
-    round_share = (BEVEL_WIDTH * BEVEL_ROUND_SHARE + 2 * MAX_EXTENSION) / width
     beside_b = int(np.argmin(rule))
     shelf_z = shelf(x[beside_b] + width, y[beside_b])
     out = (x - x[beside_b]) / width
-    share = np.where(out > 0, bevel_profile(out, round_share), out / (1 - round_share / 2))
+    share = np.where(out > 0, bevel_profile(out), out * BEVEL_LIP_SLOPE)
     opening = np.array(CAP_OUTLINES['U2'].exterior.coords)
     local = np.linalg.inv(KEY['U2']['M']) @ np.c_[opening, plate_z(KEY['U2'], opening.T), np.ones(len(opening))].T
     u2_corner = opening[np.argmax(local[1] - local[0])]  # its corner beside B
@@ -305,11 +303,9 @@ def display_window_edge_x():
     return window_wall_x - OUTER_ROUND - WINDOW_TO_EDGE - 2 * WINDOW_HALF_W - WINDOW_CHAMFER
 
 
-# ---------------------------------------------------------------- the length of the bevel's round
+# ---------------------------------------------------------------- the width of the bevel
 def bevel_extension():
-    """How much longer the round is along c6's lip: positions on the lip, and the extra length
-    there.
-    """
+    """How much wider the bevel is along c6's lip: positions on the lip, and the extra width there."""
     along = np.linspace(0, c6_lip.length, int(c6_lip.length / 0.5) + 1)
     points = shapely.get_coordinates(shapely.line_interpolate_point(c6_lip, along))
     tangents = np.gradient(points, axis=0)
@@ -348,7 +344,6 @@ bevel_xy = nodes[on_bevel]
 bevel_foot = shapely.get_coordinates(shapely.line_interpolate_point(c6_lip, node_lip_pos[on_bevel]))
 bevel_dist = np.linalg.norm(bevel_xy - bevel_foot, axis=1)
 bevel_width = BEVEL_WIDTH + node_extension[on_bevel]
-bevel_round_share = (BEVEL_WIDTH * BEVEL_ROUND_SHARE + 2 * node_extension[on_bevel]) / bevel_width
 bevel_shelf_z = shelf(bevel_xy[:, 0], bevel_xy[:, 1])
 
 # The lip is a chain of straight pieces, one per key. Simply measuring each node from its nearest
@@ -422,7 +417,7 @@ def lip_sweep(samples):
     along = row_dot(offsets[node, sample], tangents[sample])
     lip_z = heights[sample] + climbs[sample] * along
     top_xy = bevel_xy[node] + (bevel_width[node] - out)[:, None] * outward[sample]
-    share = bevel_profile(out / bevel_width[node], bevel_round_share[node])
+    share = bevel_profile(out / bevel_width[node])
     z = lip_z + (shelf(top_xy[:, 0], top_xy[:, 1]) - lip_z) * share
     count = len(bevel_xy)
     # bincount adds up, for every node, the weighted values of its samples
@@ -468,7 +463,7 @@ def smooth_sweep(curve, length):
     c = curve(s)
     normals = right_of(unit_rows(curve.derivative()(s)[:, :2]))
     out = row_dot(bevel_xy - c[:, :2], normals)
-    share = bevel_profile(out / bevel_width, bevel_round_share)
+    share = bevel_profile(out / bevel_width)
     return c[:, 2] + (bevel_shelf_z - c[:, 2]) * share
 
 
@@ -611,7 +606,7 @@ def fall_to_thumbs():
     columns = np.flatnonzero(row_nodes[front] & row_nodes[front + 1])
     first, second = held_z.reshape(row_nodes.shape)[front : front + 2][:, columns]
     shelf_share = np.ones(len(nodes))
-    shelf_share[on_bevel] = bevel_profile(bevel_dist / bevel_width, bevel_round_share)
+    shelf_share[on_bevel] = bevel_profile(bevel_dist / bevel_width)
     lip = np.flatnonzero(on_thumb_edge)
     x, y = rim_points[lip].T
     ahead = (grid_y[front] - y) / COARSE_STEP
