@@ -136,7 +136,7 @@ def report_boards_in_case():
     in_clearance = body ^ flex_room
     print(
         'flex check: clearance inside case material %.3f mm3 = clips %.3f (intentional: in the lips\''
-        ' margin) + holders %.3f (intentional: the plate, and the rests that hold the PCB) + kept skin (collisions,'
+        ' margin) + holders %.3f (intentional: the plate, 0.3 above the PCB) + kept skin (collisions,'
         ' below) %.3f; exact board inside case %.3f mm3'
         % (
             in_clearance.volume(),

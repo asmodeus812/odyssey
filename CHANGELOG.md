@@ -47,6 +47,9 @@
 - The slope from the innermost column's keys up to the shelf rounds over onto it in one even arch, the same all along
   the lip, with or without the inner column. Without the inner column it is also about as narrow as beside the inner
   column: 12.3 mm from the openings' edge to the crest, was 16.
+- The strips under the key-well plates that held the board 0.15 mm lower outside the home row are gone. Nothing in the
+  case touches the board's pads: every key's board sits at its own height again, with the switch on it and the holder
+  0.3 mm above it, as in 1.1.0.
 
 ### Fixed
 
