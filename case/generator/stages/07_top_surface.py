@@ -686,7 +686,9 @@ def thumb_fall():
     """The top in front of the thumbs: pulled to the fall from their lip to the palm."""
     a = 3 * THUMB_LIP_LEVEL
     out = shapely.distance(thumb_opening, node_points)
-    near = on_top & ~in_opening & ~on_shelf & ~on_bevel & (out < THUMB_FALL)
+    # Not cut at THUMB_FALL: around the thumbs' outer corner the fall reaches farther (below), so a cut there left the
+    # fall's last part out, a ridge on its arc. The points past the fall's own reach drop out once that is known.
+    near = on_top & ~in_opening & ~on_shelf & ~on_bevel
     facing = np.zeros(len(rim_points), bool)
     for run in palm_lip_runs(on_thumb_edge):
         facing[run] = True
@@ -711,6 +713,8 @@ def thumb_fall():
     to_side = np.clip(way @ thumb_side_normal, 0, 1)
     to_edge = shapely.distance(case_outline.exterior, shapely.points(foot[:, 0], foot[:, 1]))
     reach = 1 / np.hypot(to_side / to_edge, np.sqrt(1 - to_side**2) / THUMB_FALL)
+    inside = out[which] < reach
+    which, lip_index, foot, way, to_side, reach = (v[inside] for v in (which, lip_index, foot, way, to_side, reach))
     end = foot + reach[:, None] * way
     end_points = shapely.points(end[:, 0], end[:, 1])
     # Beside the thumbs' outer ends the fall runs toward the outline and ends in its band, where the palm is not held.

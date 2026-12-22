@@ -57,38 +57,8 @@
 - The pictures and 3D models show each switch turned as on its board, with its pins at the socket.
 - `thumb_key_size = 1` builds: the case stopped where the thumb board came to exactly the clearance from its outer wall.
 - The controller board keeps the front stop of its rails off the bottom cover's ledge too, not only their sides.
-- The step between the Q and W columns no longer leaves a sliver where it comes out from under the lip behind the Q
-  column's number-row key, which stopped some builds' checks (`thumb_turn = 3` with 1.25u thumb keys): the round on its
-  top edge now grows in from nothing where the edge leaves the lip, instead of starting at full size at once.
-- `thumb_turn` no longer changes the case's top behind the key well: the grids the top is solved and sampled on were
-  laid from the case's outline, so turning the thumbs, which moves the outline's front and side, shifted them and
-  changed the top everywhere by up to half a mm. They now sit on fixed positions. The top of every build moves by up to
-  0.4 mm once, on the outer side and in front of the key well, as it is solved on the new grid.
-- `tools/assets.py inputs` no longer stops after 10 minutes while it places the keys: a curled layout on a busy computer
-  takes longer.
-- `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bends to 10.2
-  and 13.0 mm. `board_bend = "tight"` allows that, and with "safe" the message says so.
-- `inner_column = true` stopped the layout at the default `curve_rt` and asked for `well_row_gap = 0.33`: the T column's
-  number and Q rows could not move apart to the gap, as the inner column's number key sat against the T column's. The
-  inner column's keys now move with the T column's rows beside them, and its board bends a little less.
-- The 3D models keep the case's full detail; walls no longer show stripes. They are no longer simplified to stay under
-  50 MB, but keep every triangle of the case, the palm rest and the boards, and are Draco-compressed instead.
-- The left key-well board routes at the default layout: the number-row line and ground no longer both squeeze into the
-  narrow gap beside the Q column's Z-row diode. The router worked out the connections that overlapped each other at the
-  same time, so they kept leaving that gap together and coming back together; now they take turns, and both key-well
-  boards settle without leftover overlaps to fix.
-
-### Settings
-
-| Setting                                          | Default                  | Range                                | Note                                    |
-| ------------------------------------------------ | ------------------------ | ------------------------------------ | --------------------------------------- |
-| `board_bend`                                     | "safe"                   | "safe" or "tight"                    | Added, in `[case]`                      |
-| `thumb_turn`                                     | 3                        | -8 to 15                             | Added                                   |
-| `thumb_key_size`                                 | 1.25 → 1                 | 1, 1.25 or 1.5                       |                                         |
-| `curve_ps`                                       | 40.7, 20.35, 14.1, 27.95 | 25 to 45, 5 to 30, 0 to 25, 10 to 40 | Added, replaces `curl_c0_c1`            |
-| `curve_we`                                       | 33.2, 16.6, 14.1, 27.93  | as `curve_ps`                        | Added, replaces `curl_c2_c3`            |
-| `curve_rt`                                       | 40.7, 20.35, 14.1, 28.58 | as `curve_ps`                        | Added, replaces `curl_c4` and `curl_c5` |
-| `curl_c0_c1`, `curl_c2_c3`, `curl_c4`, `curl_c5` | 12.5, 5, 7.5, 12.5       |                                      | Removed                                 |
+- With the thumb keys turned, the case top in front of N no longer has a crease around N's front outer corner: the fall
+  from the thumbs' lip now runs all the way out to the case's side there, instead of stopping 7 mm out.
 
 ## 1.2.0 - 2026-12-21
 
