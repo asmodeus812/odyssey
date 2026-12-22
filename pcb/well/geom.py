@@ -59,7 +59,6 @@ from flex_layout import (  # noqa: E402
     LIP_W,
     OVERLAP,
     PCB_T,
-    S_BEND_EXCESS,
     SLOT,
     SLOT_BUFFER,
     Z_MID,
@@ -266,16 +265,12 @@ class KeyTree:
     def island(self, key):
         return self.poses[key].place(island_outline(self.cut.get(key)))
 
-    def attach(self, a, b, pivot=None, s_bend=None):
-        """Lay key b flat beside a. s_bend: direction and length of a joint that bends into an S."""
+    def attach(self, a, b, pivot=None):
+        """Lay key b flat beside a."""
         unfolded = unfold(self.frames[a], self.frames[b], pivot)
         offset = unfolded[:2, 3].copy()
         step = unfolded[2, 3]
         info = {'h': float(step)}
-        if s_bend is not None and abs(step) > 1e-6:
-            direction, length = s_bend
-            info['excess'] = S_BEND_EXCESS * step * step / length
-            offset = offset + info['excess'] * direction
         info['dihedral'] = dihedral(self.frames[a], self.frames[b])
         self.poses[b] = self.poses[a].compose(flat_angle(unfolded), offset)
         return info

@@ -41,7 +41,6 @@ BOARD_BENDS = {'safe': 0.06, 'tight': 1 / 9.5}
 BOARD_BEND = os.environ.get('BOARD_BEND', 'safe')  # the build passes board_bend on
 
 PARALLEL = 1e-6  # planes are parallel if the sine of their angle is below this
-S_BEND_EXCESS = 0.617  # a joint bent into an S is longer by this * step^2 / length
 MIRROR_X = np.diag([-1.0, 1, 1, 1])
 
 

@@ -38,9 +38,7 @@ TURN_PIECES = 16  # face_turns weighs a face by its area within TURN_REACH: it c
 # wall.
 SOLID_EDGE_DOT = -0.5
 
-# the standard case overlaps the boards by this much, at most
-MAX_BOARD_IN_CASE = {'c1r0': 1.10, 'c4r0': 0.09}  # mm3
-MAX_PARTS_IN_CASE = 1.198  # mm3
+MAX_BOARD_IN_CASE = 0.005  # mm3 of a key's board, and of all the boards' parts, that may be in the case: rounding
 MAX_SKIN_MIN_CONFLICTS = 0  # every part keeps its cover (case_steps.rule's BOARD_COVER, BEND_COVER)
 
 
@@ -89,14 +87,14 @@ def check_boards(gates, log):
     found = re.findall(r'(\S+) ([\d.]+) mm3', match.group(1)) if match else []
     volumes = {key: float(volume) for key, volume in found}
     gates.check(
-        'exact board in case per key <= now (c1r0 1.10, c4r0 0.09)',
-        bool(match) and all(v <= MAX_BOARD_IN_CASE.get(key, 0.005) + 1e-9 for key, v in volumes.items()),
+        'exact board in case per key <= %g' % MAX_BOARD_IN_CASE,
+        bool(match) and all(v <= MAX_BOARD_IN_CASE + 1e-9 for v in volumes.values()),
         ', '.join('%s %.2f' % item for item in volumes.items()) or 'none',
     )
     parts = number_in(log, r'inside the case less holders / clips ([\d.]+) mm3')
     gates.check(
-        'parts in case total <= now (1.198)',
-        parts is not None and parts <= MAX_PARTS_IN_CASE,
+        'parts in case total <= %g' % MAX_BOARD_IN_CASE,
+        parts is not None and parts <= MAX_BOARD_IN_CASE,
         '%s mm3' % parts,
     )
 
