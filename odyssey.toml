@@ -22,10 +22,12 @@ thumb_key_size = 1.25     # u    length of the three lower thumb keys: 1, 1.25 o
                           #      At 1 their switches sit as on the key well, LED to the back
 
 # -- key well
-curl_c0_c1 = 12.5         # deg  how far the top keys of c0 and c1 curl up towards you
-curl_c2_c3 = 5.0          # deg  the same for c2 and c3
-curl_c4 = 7.5             # deg  the same for c4
-curl_c5 = 12.5            # deg  the same for c5 and c6
+curve_ps = [40.7, 20.35, 14.1, 27.95] # deg  how far the keys of both pinky columns (c0 and c1) tilt up toward the
+                          #      home row, row by row: [number row, Q row, Z row, bottom row]. Each number moves only
+                          #      its row; the keys beyond it keep their gap to it
+curve_we = [33.2, 16.6, 14.1, 27.93]  # deg  the same for the W and E columns (c2 and c3)
+curve_rt = [40.7, 20.35, 14.1, 28.58] # deg  the same for the R, T and inner columns (c4, c5 and c6; T and the inner
+                          #      column have no bottom-row key, the inner column no Z-row key)
 roll_c4 = 5.0             # deg  sideways tilt of column c4 into the well
 roll_c5 = 10.0            # deg  the same for c5
 c6_counter_roll = 10.0    # deg  how much of c5's tilt is taken back for c6
@@ -65,9 +67,11 @@ upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front
 # -- columns
 outer_column = true       # the outer column: the keys outside the Q column, in every row (Tab, Shift). false leaves it
                           #      out: the Q column is then the outermost, and the same outer side stands beside it, so
-                          #      the case is narrower. `build pcb` makes the key-well board without it too
+                          #      the case is narrower. The other keys no longer make room for it: run inputs (see
+                          #      [layout]), then `build pcb` makes the key-well board without it too
 inner_column = false      # the inner column: the 3 keys beside 5, T and G. false leaves it out: the shelf behind the
                           #      thumbs sits lower and slopes less, and the case is lower at its back inner corner.
+                          #      The other keys no longer make room for it: run inputs (see [layout]), then
                           #      `build pcb` makes the key-well board without it too
 
 # -- palm rest

@@ -11,6 +11,13 @@
 
 ### Changed
 
+- `curve_ps`, `curve_we` and `curve_rt` replace `curl_c0_c1`, `curl_c2_c3`, `curl_c4` and `curl_c5`. Each sets the tilt
+  of every row of its columns to the home row: `[number row, Q row, Z row, bottom row]`, in degrees. A number turns only
+  its own row. The defaults keep the 1.2.0 angles, but for two changes. The R column now tilts like the T column: 5
+  degrees more at the number row, 2.5 at the Q row. The E column's bottom-row key tilts 0.7 degrees less, like the W
+  column's: in 1.2.0 they differed. New boards are needed.
+- A column left out (`outer_column`, `inner_column`) no longer holds the other keys back, nor stops the layout. So the
+  layout depends on them now: after changing one, run `inputs`, then `build pcb`.
 - With `thumb_key_size = 1` the three lower thumb keys' switches, sockets and LEDs sit as on every other key, LED to the
   back. 1.25 and 1.5 keep theirs along the long keycap, as before.
 - `U2` and `U3` sit as close behind the lower thumb keys as the case between their keycap openings and the thumb board
