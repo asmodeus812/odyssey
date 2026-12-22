@@ -196,12 +196,11 @@ def find_c6_lip():
 
 c6_segments, c6_lip = find_c6_lip()
 
-# Where there is room the bevel is made wider, by at most BVEXT, so that its climb is gentler. It keeps clear of the
-# display window, which needs a flat surface around it, and gets its normal width again at the ends of the lip.
-# Without the inner column the display window stays out by the inner wall, where the thumb board holds it. That leaves
-# about 17 mm of room beside T's lip, so the room rule would always give the full width and a slope much wider than
-# beside the inner column. A short extension keeps it about as narrow (12.3 mm from T's lip to the crest).
-MAX_EXTENSION = setting('BVEXT', 6.0 if INNER_COLUMN else 1.1)
+# Where there is room the bevel is made wider, up to SLOPE_WIDTH from the lip to where it meets the shelf, so that its
+# climb is gentler: beside the innermost column, with or without the inner column. At 13.1 it levels off about 12.3 mm
+# from the lip. It keeps clear of the display window, which needs a flat surface around it, and gets its least width
+# (BEVEL_WIDTH) again at the ends of the lip.
+SLOPE_WIDTH = setting('BVWIDE', 13.1)
 WINDOW_CLEARANCE = setting('BVWIN', 3.8)
 EXTENSION_TAPER = setting('BVTAPER', 10.0)
 
@@ -225,7 +224,7 @@ def carry_bevel_to_thumbs(ring_z):
     to_thumbs = (first + step * np.arange(count)) % count
     run = to_thumbs[: int(np.argmax(thumb_share[to_thumbs] >= 1))]
     (x, y), rule = rim_points[run].T, ring_z[run]
-    width = BEVEL_WIDTH + MAX_EXTENSION
+    width = SLOPE_WIDTH
     beside_b = int(np.argmin(rule))
     shelf_z = shelf(x[beside_b] + width, y[beside_b])
     out = (x - x[beside_b]) / width
@@ -315,7 +314,7 @@ def bevel_extension():
     window_x = display_window_edge_x()
     bevel_top_x = points[:, 0] + BEVEL_WIDTH * normals[:, 0]
     room = (window_x - WINDOW_CLEARANCE - bevel_top_x) / np.maximum(normals[:, 0], 0.3)
-    extension = np.clip(room, 0, MAX_EXTENSION)
+    extension = np.clip(room, 0, SLOPE_WIDTH - BEVEL_WIDTH)
     extension = minimum_filter1d(extension, 33, mode='nearest')
     extension = gaussian_filter1d(extension, 8.0, mode='nearest')
     from_end = c6_lip.length - along
@@ -603,7 +602,7 @@ def fall_to_thumbs():
     millimetres. So the shelf comes down to it over the bevel's whole width, in the curve of the fall in front of the
     thumbs (thumb_fall), and the bevel with it, by the shelf's share in its height: the inner lip keeps its own.
     """
-    width = BEVEL_WIDTH + MAX_EXTENSION
+    width = SLOPE_WIDTH
     # the first row of nodes that lies on them all the way from the inner lip; from it they are carried straight on
     bevel_front_y = c6_lip.coords[0][1] + max(width * c6_segments[0]['normal'][1], 0)
     front = int(np.searchsorted(grid_y, max(shelf_front_y, bevel_front_y), side='right'))

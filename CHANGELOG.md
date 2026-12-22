@@ -45,8 +45,10 @@
 - The portrait display screen spreads its lines over the whole height, with the same space above, between and below
   them, instead of packing them at the top. The caps lock line takes its space only while caps lock is on.
 - The slope from the innermost column's keys up to the shelf rounds over onto it in one even arch, the same all along
-  the lip, with or without the inner column. Without the inner column it is also about as narrow as beside the inner
-  column: 12.3 mm from the openings' edge to the crest, was 16.
+  the lip, with or without the inner column. It is also one width beside the innermost column, with or without the inner
+  column: at most 13.1 mm from the openings' edge to the shelf, levelling off about 12.3 mm from the edge, and narrower
+  where the display window comes close. It was about 16 mm without the inner column, and up to 16.3 mm beside the inner
+  column's number key.
 - The strips under the key-well plates that held the board 0.15 mm lower outside the home row are gone. Nothing in the
   case touches the board's pads: every key's board sits at its own height again, with the switch on it and the holder
   0.3 mm above it, as in 1.1.0.
