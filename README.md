@@ -109,6 +109,14 @@ flatpak install flathub org.blender.Blender
 The parts go to `bin/case/`. A build takes about 5 minutes and up to 6 GB of memory. `--low-memory` (Linux with systemd)
 stops it at 10 GB, before it can freeze your computer.
 
+```sh
+.venv/bin/python -m odyssey build rig
+```
+
+This makes a [test rig](#try-a-layout-on-a-test-rig) to try the layout with real switches and keycaps: printed arches
+that hold the keys, and a stand. The parts go to `bin/rig/`, in about a minute; `--config FILE` makes it for another
+settings file; if its keys sit elsewhere, placing them first takes 10 to 20 minutes more.
+
 ### Move the keys
 
 The settings under `[layout]` move the keys. Moved keys need new boards and a new case: see
@@ -179,12 +187,14 @@ thin printed arches, one per column, two pieces for the thumb keys, and a stand 
 the same height above the desk. Clip in switches and keycaps and type on it.
 
 ```sh
-.venv/bin/python tools/rig.py
+.venv/bin/python -m odyssey build rig
+.venv/bin/python -m odyssey build rig --config my_layout.toml
 ```
 
-It reads the layout in `case/generator/data/keyframes.json`, so run `tools/assets.py inputs` first, or give another
-layout with `--keys`. It writes both halves to `bin/rig/` (`--out` for another folder, `--halves L` for one half), as
-STL and 3MF, each part lying as it prints:
+It puts the keys where your settings put them, so you can try a change of `[layout]` before you run
+`tools/assets.py inputs`: if the layout in `case/generator/data/` was made with other settings, it makes one for these
+in `out/rig/` and leaves the repo's layout, case and boards as they are. It writes the halves of `[output] halves` to
+`bin/rig/` (`--out` for another folder), as STL and 3MF, each part lying as it prints. `build all` leaves it out.
 
 | File                                       | Part                                                                                      |
 | ------------------------------------------ | ----------------------------------------------------------------------------------------- |
@@ -196,9 +206,11 @@ STL and 3MF, each part lying as it prints:
   half takes about 3 hours: 2 for the arches and thumb pieces on one plate, 1 for the stand. One arch takes 20 minutes.
 - Clip the switches in, then push each tongue down into its pocket, from the outer column inwards, then the thumb
   pieces. Put the keycaps on last.
-- A tongue that is loose or tight in its pocket: make the stand again with a smaller or larger `--fit` (default 0.1 mm).
-- A stand holds the parts of the layout it was made for. To print only new arches for a changed layout, check first that
-  your stand still holds them: `--stand-of bin/rig/rig.json` (the `rig.json` written with your stand).
+- `tools/rig.py` makes the rig by itself, for a key layout file of your own (`--keys`), with these options:
+    - A tongue that is loose or tight in its pocket: make the stand again with a smaller or larger `--fit` (default 0.1
+      mm).
+    - A stand holds the parts of the layout it was made for. To print only new arches for a changed layout, check first
+      that your stand still holds them: `--stand-of bin/rig/rig.json` (the `rig.json` written with your stand).
 
 ### Case settings
 
@@ -631,13 +643,14 @@ building: connect the left half over USB, open ZMK Studio and, when it asks, hol
 
 `.venv/bin/python -m odyssey build all` makes everything in `bin/`, in this order:
 
-| Step       | What it does                                                       | Code                                  |
-| ---------- | ------------------------------------------------------------------ | ------------------------------------- |
-| `case`     | computes the case's shape, checks it and writes the files to print | `case/generator/`, `case/checks/`     |
-| `pcb`      | makes the circuit boards in KiCad, with their copper tracks        | `pcb/well/`, `thumbs/`, `controller/` |
-| `assembly` | writes the parts lists for JLCPCB; `pcb` does it too               | `pcb/assembly.py`, `pcb/lib/parts.py` |
-| `firmware` | compiles the ZMK firmware in a container, for each controller      | `firmware/`                           |
-| `renders`  | makes the pictures at the top of this page, in Blender             | `tools/render/`                       |
+| Step       | What it does                                                                             | Code                                  |
+| ---------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
+| `case`     | computes the case's shape, checks it and writes the files to print                       | `case/generator/`, `case/checks/`     |
+| `pcb`      | makes the circuit boards in KiCad, with their copper tracks                              | `pcb/well/`, `thumbs/`, `controller/` |
+| `assembly` | writes the parts lists for JLCPCB; `pcb` does it too                                     | `pcb/assembly.py`, `pcb/lib/parts.py` |
+| `firmware` | compiles the ZMK firmware in a container, for each controller                            | `firmware/`                           |
+| `renders`  | makes the pictures at the top of this page, in Blender                                   | `tools/render/`                       |
+| `rig`      | the [test rig](#try-a-layout-on-a-test-rig); only when you ask for it, not part of `all` | `tools/rig.py`                        |
 
 You can also run one step, for example `.venv/bin/python -m odyssey build pcb`. The command is in `odyssey.py`. Logs and
 half-finished files go to `out/`. `case`, `pcb` and `renders` also remake the 3D models in `bin/case/`.
@@ -653,8 +666,7 @@ the build says so before it starts.
   `case/generator/data/`, and both the case and the boards are built around it. `tools/assets.py` runs it. You need it
   only to move keys.
 - `components/` holds 3D models of switches, keycaps and other bought parts, for the pictures.
-- `tools/rig.py` makes the test rig in [Try a layout on a test rig](#try-a-layout-on-a-test-rig), from the case's switch
-  holders (`case/source/holders/`).
+- `tools/rig.py` makes the test rig for `build rig`, from the case's switch holders (`case/source/holders/`).
 
 The code calls keys by column and row. `c0r0` is in the outer column and the number row; `c6` is the inner column. The
 thumb keys are `U2` and `U3` (upper row) and `T3`, `T2` and `N` (lower row), from the key well inwards.

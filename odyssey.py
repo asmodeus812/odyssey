@@ -479,8 +479,8 @@ def check_board_bends(keyframes, cfg, env):
 
     case = cfg.get('case', {})
     columns = range(0 if case.get('outer_column', True) else 1, 7 if case.get('inner_column', False) else 6)
-    names = ('pinky_number_row_back', 'pinky_stagger', 'curl_c0_c1', 'curl_c2_c3', 'curl_c4', 'curl_c5')
-    settings = {name: float(env[LAYOUT[name][0]]) for name in names}
+    settings = {name: float(env[LAYOUT[name][0]]) for name in ('pinky_number_row_back', 'pinky_stagger')}
+    settings |= {name: list(curve_values(env, name).values()) for name in ('curve_ps', 'curve_we', 'curve_rt')}
     problems = geom.layout_bend_problems(keyframes, columns, settings)
     if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
         problems.append(
