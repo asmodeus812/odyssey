@@ -4,8 +4,8 @@
  * The display driver can't rotate. So the screen is drawn on a hidden 32x128 canvas, then copied, turned by
  * 90 degrees, to the visible 128x32 one.
  *
- * Top to bottom:
- *   left half:  USB or Bluetooth computer number, connected or not, battery, layer, caps lock
+ * Top to bottom, spread over the full height with the same space above, between and below them:
+ *   left half:  USB or Bluetooth computer number, connected or not, battery, layer, caps lock (only when on)
  *   right half: battery, connected to the left half or not
  */
 
@@ -43,6 +43,13 @@
 #define CF LV_COLOR_FORMAT_L8 /* smallest format lv_draw_sw_rotate handles */
 #define BUF_SIZE LV_CANVAS_BUF_SIZE(W, H, 8, LV_DRAW_BUF_STRIDE_ALIGN)
 
+#define ICON_H 14                     /* a line of montserrat_12 icons */
+#define TEXT_H 8                      /* a line of unscii_8 text, 4 characters wide */
+#define ICONS_H (ICON_H + 2 + ICON_H) /* two lines of icons */
+#define BATTERY_H (ICON_H + 4 + TEXT_H)
+#define CAPS_H 16
+#define LAYER_MAX 16 /* characters of the layer name: 4 lines */
+
 /* the same colours as ZMK's own screen */
 #define BG lv_color_white()
 #define FG lv_color_black()
@@ -55,8 +62,7 @@ struct status {
     bool connected; /* to the computer */
     bool bonded;    /* paired with a Bluetooth computer */
     int profile;
-    zmk_keymap_layer_index_t layer;
-    const char *layer_name;
+    char layer[LAYER_MAX + 1]; /* its name, or L and its number */
     bool caps;
 #else
     bool connected; /* to the left half */
@@ -95,7 +101,7 @@ static void draw_rect(int x, int y, int w, int h, lv_color_t color) {
     lv_canvas_finish_layer(portrait, &layer);
 }
 
-/* battery icon (or charging bolt) and percentage, 30 px tall */
+/* battery icon (or charging bolt) and percentage */
 static void draw_battery(int y, const struct status *s) {
     char pct[8];
     const char *icon = s->charging          ? LV_SYMBOL_CHARGE
@@ -110,46 +116,91 @@ static void draw_battery(int y, const struct status *s) {
     draw_text(y + 18, 8, &lv_font_unscii_8, FG, pct);
 }
 
+#if CENTRAL
+/* the computer: USB or Bluetooth and its number; under it OK: connected, X: paired but not connected, arrows:
+ * ready to pair */
+static void draw_computer(int y, const struct status *s) {
+    char out[16];
+
+    if (s->usb) {
+        snprintf(out, sizeof(out), "%s", LV_SYMBOL_USB);
+    } else {
+        snprintf(out, sizeof(out), "%s%d", LV_SYMBOL_BLUETOOTH, s->profile + 1);
+    }
+    draw_text(y, ICON_H, &lv_font_montserrat_12, FG, out);
+    draw_text(y + ICON_H + 2, ICON_H, &lv_font_montserrat_12, FG,
+              s->connected ? LV_SYMBOL_OK : (s->usb || s->bonded) ? LV_SYMBOL_CLOSE : LV_SYMBOL_REFRESH);
+}
+
+/* how tall the layer name is, 4 characters per line */
+static int layer_height(const struct status *s) {
+    lv_point_t size;
+
+    lv_text_get_size(&size, s->layer, &lv_font_unscii_8, 0, 0, W, LV_TEXT_FLAG_NONE);
+    return size.y;
+}
+
+static void draw_layer(int y, const struct status *s) {
+    draw_text(y, layer_height(s), &lv_font_unscii_8, FG, s->layer);
+}
+
+static void draw_caps(int y, const struct status *s) {
+    draw_rect(0, y, W, CAPS_H, FG);
+    draw_text(y + (CAPS_H - TEXT_H) / 2, TEXT_H, &lv_font_unscii_8, BG, "CAPS");
+}
+#else
+/* the link to the left half: Bluetooth, and under it connected or not */
+static void draw_link(int y, const struct status *s) {
+    draw_text(y, ICON_H, &lv_font_montserrat_12, FG, LV_SYMBOL_BLUETOOTH);
+    draw_text(y + ICON_H + 2, ICON_H, &lv_font_montserrat_12, FG, s->connected ? LV_SYMBOL_OK : LV_SYMBOL_CLOSE);
+}
+#endif
+
+/* one item of the screen */
+struct row {
+    int h;
+    bool line; /* a line in the middle of the space above it */
+    void (*draw)(int y, const struct status *s);
+};
+
+/* the rows, top to bottom, with the same space above the first, between them and below the last */
+static void draw_rows(const struct row *rows, int n, const struct status *s) {
+    int space = H;
+    int y = 0;
+
+    for (int i = 0; i < n; i++) {
+        space -= rows[i].h;
+    }
+    for (int i = 0; i < n; i++) {
+        int top = y + space * (i + 1) / (n + 1);
+
+        if (rows[i].line) {
+            draw_rect(4, (y + space * i / (n + 1) + top) / 2, W - 8, 1, FG);
+        }
+        rows[i].draw(top, s);
+        y += rows[i].h;
+    }
+}
+
 static void redraw(struct status s) {
     lv_canvas_fill_bg(portrait, BG, LV_OPA_COVER);
 
 #if CENTRAL
-    char out[16];
-    char layer[8];
+    const struct row rows[] = {
+        {ICONS_H, false, draw_computer},
+        {BATTERY_H, true, draw_battery},
+        {layer_height(&s), true, draw_layer},
+        {CAPS_H, false, draw_caps},
+    };
 
-    /* y 0 to 33: the computer. OK: connected; X: paired but not connected; arrows: ready to pair */
-    if (s.usb) {
-        snprintf(out, sizeof(out), "%s", LV_SYMBOL_USB);
-    } else {
-        snprintf(out, sizeof(out), "%s%d", LV_SYMBOL_BLUETOOTH, s.profile + 1);
-    }
-    draw_text(2, 14, &lv_font_montserrat_12, FG, out);
-    draw_text(18, 14, &lv_font_montserrat_12, FG,
-              s.connected ? LV_SYMBOL_OK : (s.usb || s.bonded) ? LV_SYMBOL_CLOSE : LV_SYMBOL_REFRESH);
-    draw_rect(4, 34, W - 8, 1, FG);
-
-    draw_battery(37, &s);
-    draw_rect(4, 67, W - 8, 1, FG);
-
-    /* y 71 to 102: layer name, 4 characters per line */
-    if (s.layer_name == NULL || s.layer_name[0] == '\0') {
-        snprintf(layer, sizeof(layer), "L%u", s.layer);
-    }
-    draw_text(71, 32, &lv_font_unscii_8, FG,
-              (s.layer_name == NULL || s.layer_name[0] == '\0') ? layer : s.layer_name);
-
-    /* y 112 to 127: caps lock */
-    if (s.caps) {
-        draw_rect(0, 112, W, 16, FG);
-        draw_text(116, 8, &lv_font_unscii_8, BG, "CAPS");
-    }
+    draw_rows(rows, s.caps ? 4 : 3, &s);
 #else
-    draw_battery(2, &s);
-    draw_rect(4, 34, W - 8, 1, FG);
+    const struct row rows[] = {
+        {BATTERY_H, false, draw_battery},
+        {ICONS_H, true, draw_link},
+    };
 
-    /* y 37 to 70: the link to the left half */
-    draw_text(37, 14, &lv_font_montserrat_12, FG, LV_SYMBOL_BLUETOOTH);
-    draw_text(53, 14, &lv_font_montserrat_12, FG, s.connected ? LV_SYMBOL_OK : LV_SYMBOL_CLOSE);
+    draw_rows(rows, 2, &s);
 #endif
 
     lv_draw_sw_rotate(lv_canvas_get_draw_buf(portrait)->data, lv_canvas_get_draw_buf(panel)->data,
@@ -163,7 +214,6 @@ static struct status get_status(const zmk_event_t *eh) {
         .battery = zmk_battery_state_of_charge(),
         .charging = zmk_usb_is_powered(),
 #if CENTRAL
-        .layer = zmk_keymap_highest_layer_active(),
 #if IS_ENABLED(CONFIG_ZMK_HID_INDICATORS)
         .caps = (zmk_hid_indicators_get_current_profile() & HID_INDICATOR_CAPS_LOCK) != 0,
 #endif
@@ -174,7 +224,14 @@ static struct status get_status(const zmk_event_t *eh) {
 
 #if CENTRAL
     s.usb = zmk_endpoint_get_selected().transport == ZMK_TRANSPORT_USB;
-    s.layer_name = zmk_keymap_layer_name(zmk_keymap_layer_index_to_id(s.layer));
+    zmk_keymap_layer_index_t layer = zmk_keymap_highest_layer_active();
+    const char *name = zmk_keymap_layer_name(zmk_keymap_layer_index_to_id(layer));
+
+    if (name == NULL || name[0] == '\0') {
+        snprintf(s.layer, sizeof(s.layer), "L%u", layer);
+    } else {
+        snprintf(s.layer, sizeof(s.layer), "%s", name);
+    }
     if (s.usb) {
         s.connected = zmk_usb_is_hid_ready();
     } else {
