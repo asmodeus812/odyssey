@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.2 - 2026-12-24
+
+The boards, the palm rest and the firmware are those of 1.3.1. A case printed from 1.3.1 needs no replacement.
+
+### Fixed
+
+- The key well's floor is smooth beside the 1.25u keycaps of the outer column.
+
 ## 1.3.1 - 2026-12-24
 
 The keys moved: you need new key-well boards and a new case. To keep the keys of 1.3.0, set `outer_key_size = 1`,
