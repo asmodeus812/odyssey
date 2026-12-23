@@ -3,8 +3,8 @@
     python -m odyssey build STAGE... [options]
 
 Stages:
-  case      the case: files to print (about 5 min, up to 10 GB of memory)
   pcb       the circuit boards: files to order, and 3D models (about half an hour; --no-route: a few minutes)
+  case      the case around the boards in pcb/: files to print (about 5 min, up to 10 GB of memory)
   assembly  the parts lists for JLCPCB to solder the parts, from the boards in pcb/ (`pcb` makes them too)
   firmware  the firmware files to copy onto the keyboard, for each controller (needs Docker or Podman)
   renders   pictures of the keyboard, from the case files in the output folder
@@ -12,7 +12,7 @@ Stages:
   rig       a test rig to try the layout before you build it: the keys on printed arches and a stand (a minute;
             10 to 20 more if the keys must first be placed for these settings; not part of all)
 
-case, pcb and renders also remake the 3D models of the left half, in bin/case/.
+pcb, case and renders also remake the 3D models of the left half, in bin/case/.
 
 Finished files go to a folder per stage in bin/ (or --out DIR). Logs and half-finished files go to out/.
 
@@ -35,7 +35,7 @@ import zipfile
 
 REPO = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(REPO, 'out')  # logs and intermediate files
-STAGES = ['case', 'pcb', 'assembly', 'firmware', 'renders']
+STAGES = ['pcb', 'case', 'assembly', 'firmware', 'renders']  # the case is made for the boards that pcb leaves in pcb/
 TEST_STAGES = ['rig']  # only when asked for: not part of all
 FORMATS = ('3mf', 'stl', 'obj', 'ply')
 HALVES = ('L', 'R')  # the right half is the left one mirrored in x
@@ -1297,6 +1297,9 @@ class Builder:
         say('  board models -> %s (log %s)' % (os.path.relpath(target), os.path.relpath(log)))
         boards = ['well_L', 'thumbs_L', 'controller_L', 'controller_R']
         run(['sh', 'pcb/render3d/render.sh', *boards], log, 3600, dict(self.env, OUT=target))
+        for half in HALVES:  # the case is made around these
+            name = 'controller_%s.glb' % half
+            shutil.copy(os.path.join(target, name), 'pcb/render3d/' + name)
 
     # ------------------------------------------------ assembly
     def stage_assembly(self):
@@ -1350,10 +1353,6 @@ class Builder:
             run(self.heavy(job), log, 1200, self.env)
             for board in ('well', 'thumbs'):
                 shutil.copy('%s_%s.glb' % (prefix, board), 'components/pcb_%s_L.glb' % board)
-            for half in HALVES:
-                name = 'controller_%s.glb' % half
-                if os.path.exists(os.path.join(boards, name)):
-                    shutil.copy(os.path.join(boards, name), 'pcb/render3d/' + name)
         else:
             say('  parts and boards stay in place (the case was not built here)')
 
