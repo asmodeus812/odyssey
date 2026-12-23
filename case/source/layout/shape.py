@@ -1,17 +1,18 @@
 """shape.py OUT.json: shape the columns of the measured base layout (base_keyframes.json).
 
 In order: the pinky columns c0 and c1 slide toward the user; c2r4 and c3r4 move in line with their column (row5.py);
-each row of each column turns to the tilt that its curve setting gives it; c4 and c5 roll into the well; the inner
-column c6 rolls along and is set to c5's plane; a column nearer than the profile's least gap to the next one in (c6 can
-be) moves apart to it, as the column gap moves it; with a well row gap, the rows of each column move together (c6's
-keys with the rows of c5 that they are placed from), and with a well column gap, then the columns sideways; and the
-pinky number-row keys c0r0 and c1r0 may move straight back. Stops if they would go past c2r0.
+each row of each column turns to the tilt that its curve setting gives it; c4 and c5 roll into the well; a column nearer
+than the profile's least gap to the next one in moves apart to it, as the column gap moves it; with a well row gap, the
+rows of each column move together, and with a well column gap, then the columns sideways. All that as if the inner
+column c6 were not there: it is placed last, its keys to c5's as those are to c4's (follow_c5). Then its rows and column
+move the same way, only c6's keys moving. Then the pinky number-row keys c0r0 and c1r0 may move straight back. Stops if
+they would go past c2r0.
 
 Environment, in degrees (odyssey.toml [layout] sets them):
   CURVE_PS, CURVE_WE, CURVE_RT  the tilt of the rows 0, 1, 3 and 4 to r2, toward it, of c0 and c1, of c2 and c3, of
-                                 c4, c5 and c6 (curve_rows): 4 numbers, separated by commas
+                                 c4 and c5 (curve_rows; c6 follows c5): 4 numbers, separated by commas
   ROLL_C4, ROLL_C5               roll
-  C6_COUNTER                     how much of c5's roll c6 takes back
+  C6_COUNTER                     how far c6 rolls back from where it stands to c5 as c5 to c4 (0)
 and in mm:
   PINKY_STAGGER                  how much further the pinky columns slide
   PINKY_NUMBER_ROW_BACK          how far c0r0 and c1r0 move straight back (level, along their column), at most
@@ -54,7 +55,7 @@ CURVE_DEFAULTS = {
     'CURVE_WE': '46,23,14.1,27.93',
     'CURVE_RT': '48,24,14.1,28.58',
 }
-CURVE_OF = {0: 'CURVE_PS', 1: 'CURVE_PS', 2: 'CURVE_WE', 3: 'CURVE_WE', 4: 'CURVE_RT', 5: 'CURVE_RT', 6: 'CURVE_RT'}
+CURVE_OF = {0: 'CURVE_PS', 1: 'CURVE_PS', 2: 'CURVE_WE', 3: 'CURVE_WE', 4: 'CURVE_RT', 5: 'CURVE_RT'}
 
 
 def curve(variable):
@@ -65,17 +66,14 @@ def curve(variable):
 
 CURVE = {column: curve(variable) for column, variable in CURVE_OF.items()}  # by column
 ROLL = {4: setting('ROLL_C4', 5.0), 5: setting('ROLL_C5', 10.0)}
-C6_COUNTER = setting('C6_COUNTER', 10.0)
+C6_COUNTER = setting('C6_COUNTER', 0.0)
 # The pinky slides until the top rim of c1r1 is this far above the bottom rim of c2r1, mm
 PINKY_RIM_OFFSET = 1.5 - setting('PINKY_STAGGER', 0.0)
 NUMBER_ROW_BACK = setting('PINKY_NUMBER_ROW_BACK', 0.0)  # mm c0r0 and c1r0 move straight back
-# c6 moves along c5's normal, but with this share of its y: all of it closes c6's rows, none of it
-# brings c6r0 too close to c5r0
-C6_LIFT_Y_SHARE = 0.5
 WELL_ROW_GAP = setting('WELL_ROW_GAP', 0.0)
 WELL_COLUMN_GAP = setting('WELL_COLUMN_GAP', 0.0)
 GAPS = {'well_row_gap': WELL_ROW_GAP, 'well_column_gap': WELL_COLUMN_GAP}
-# mm that a gap may move a row or a column: apart (c6, placed in c5's plane, needs up to 3.05 to clear c5), together
+# mm that a gap may move a row or a column: apart, together
 CLOSE_RANGE = (-4.0, 6.0)
 CLOSE_PASSES, CLOSE_DONE = 4, 0.01  # the rows and columns move again until none moves more than CLOSE_DONE mm
 # the columns that move as one piece, and the column they move toward, along its x (its r2's), in order (close_columns)
@@ -141,11 +139,6 @@ def column_hinge(frames, outer, inner):
     return (a + b) / 2
 
 
-def height_over_c5(frames, row):
-    """How much higher the middle of c6's plate is than c5's plane."""
-    return (np.linalg.inv(frames[name(5, row)]) @ frames[name(6, row)][:, 3])[2]
-
-
 def pinky_rim_offset(frames):
     """How far c1r1's top rim is above c2r1's bottom rim, in the frame of c2r1."""
     rim = frames['c1r1'] @ [0, envelopes.HOLDER_HOLE, 0, 1]
@@ -204,25 +197,23 @@ def roll_columns(frames):
                         frames[moved] = turn @ frames[moved]
 
 
-def roll_c6(frames, row, degrees):
-    """Roll a key of c6 about its edge toward c5."""
-    key = name(6, row)
-    pivot = column_hinge(frames, name(5, row), key)
-    frames[key] = rotation_about(pivot, frames[key][:3, 1], degrees) @ frames[key]
-
-
-def lift_c6(frames, row):
-    """Put the centre of a key of c6 in c5's plane."""
-    key = name(6, row)
-    c5_normal = frames[name(5, row)][:3, 2]
-    direction = c5_normal * [1, C6_LIFT_Y_SHARE, 1]
-    direction /= np.linalg.norm(direction)
-    frames[key] = frames[key].copy()
-    frames[key][:3, 3] -= height_over_c5(frames, row) / (direction @ c5_normal) * direction
+def follow_c5(frames):
+    """Make c6 of c5: each key stands to c5's of its row as that one stands to c4's (its place and its turn, in the axes
+    of the key beside it), then rolled back about its edge toward c5 by C6_COUNTER."""
+    for row in C6_ROWS:
+        c4, c5, key = frames[name(4, row)], frames[name(5, row)], name(6, row)
+        frames[key] = c5 @ np.linalg.inv(c4) @ c5
+        if abs(C6_COUNTER) > NEGLIGIBLE:
+            pivot = column_hinge(frames, name(5, row), key)
+            frames[key] = rotation_about(pivot, frames[key][:3, 1], C6_COUNTER) @ frames[key]
 
 
 # ---------------------------------------------------------------- the well row and column gaps: rows and columns move
 MEASURED = {}  # the frames before the well gaps move them
+COLUMNS = range(7)
+# the columns that take no part in the gaps: those not built (geom.LEFT_OUT: outer_column, inner_column), and c6 until
+# the others are placed (place_well)
+LEFT_OUT = set(geom.LEFT_OUT)
 
 
 def well_key(key, frame):
@@ -238,10 +229,9 @@ def column_keys(frames, column):
 
 
 def built(key):
-    """Whether a well key is built: its column is not left out (geom.LEFT_OUT: outer_column, inner_column). A column
-    that is left out is placed all the same, but holds no other key, and its own rows and columns do not move to the
-    gaps."""
-    return key[0] == 'c' and int(key[1]) not in geom.LEFT_OUT
+    """Whether a well key is built: its column is not left out (LEFT_OUT). A column that is left out is placed all the
+    same, but holds no other key, and its own rows and columns do not move to the gaps."""
+    return key[0] == 'c' and int(key[1]) not in LEFT_OUT
 
 
 def moved_steps(frames, moving):
@@ -250,7 +240,7 @@ def moved_steps(frames, moving):
     columns = {int(key[1]) for key in moving}
     return [column for column in sorted({c + d for c in columns for d in (-1, 0)} & set(range(6)))
             if not set(column_keys(frames, column) + column_keys(frames, column + 1)) <= set(moving)
-            and not {column, column + 1} & geom.LEFT_OUT]
+            and not {column, column + 1} & LEFT_OUT]
 
 
 STEP_ROOMS = {}  # step_rooms by the exact frames of its two columns
@@ -478,26 +468,19 @@ def add_move(moves, gap, what, moving, move):
     moves.depends[gap, what] = (keys and frozenset(keys), len(moves.done))
 
 
-def riding(column):
-    """The columns whose rows move with a column's: c6's keys with c5's (if c6 is built), as c6's are placed from them
-    (roll_c6, lift_c6)."""
-    return (column, 6) if column == 5 and 6 not in geom.LEFT_OUT else (column,)
-
-
-def close_rows(frames, moves, gap):
-    """In each column, the rows move toward r2 along the line between their middles, to well_row_gap (gap): r1 with r0,
-    then r0, and the same for r3 with r4, then r4. The keys of c6 move with the rows of c5 that they are placed from
-    (riding); the other columns stay, and their keys (those built) hold the moving ones too. Rows that cannot move again
-    (Moves.still) are not moved. Adds how far each moved, and what holds it, to moves (add_move); returns the most that
-    any moved.
+def close_rows(frames, moves, gap, columns=COLUMNS):
+    """In each of some columns (those built), the rows move toward r2 along the line between their middles, to
+    well_row_gap (gap): r1 with r0, then r0, and the same for r3 with r4, then r4. The other columns stay, and their
+    keys (those built) hold the moving ones too. Rows that cannot move again (Moves.still) are not moved. Adds how far
+    each moved, and what holds it, to moves (add_move); returns the most that any moved.
     """
     most = 0.0
-    for column in set(range(7)) - geom.LEFT_OUT:
+    for column in set(columns) - LEFT_OUT:
         rows = [row for row in ROWS if name(column, row) in frames]
         for row, toward in ((1, 2), (0, 1), (3, 2), (4, 3)):
             if row in rows:
                 outer = rows[: rows.index(row) + 1] if row < toward else rows[rows.index(row) :]
-                moving = [name(c, r) for c in riding(column) for r in outer if name(c, r) in frames]
+                moving = [name(column, r) for r in outer]
                 against = [key for key in frames if built(key) and key not in moving]
                 step = frames[name(column, toward)][:3, 3] - frames[name(column, row)][:3, 3]
                 what = '%s of c%d, to r%d,' % ('+'.join('r%d' % r for r in outer), column, toward)
@@ -509,15 +492,16 @@ def close_rows(frames, moves, gap):
     return most
 
 
-def close_columns(frames, moves, gap, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False):
-    """The columns move sideways, each as one piece carrying the ones further out, toward or away from the next column
-    in: c2 with c1 and c0 to c3, c1 with c0 to c2, c0 to c1; c4 with c5 and c6 to c3, c5 with c6 to c4, c6 to c5;
-    each along the x of the column it moves toward (its r2's: COLUMN_PIECES), to well_column_gap (gap), within reach
-    and to aim (close_up, with aim_steps). c3 stays. A column that cannot move again (Moves.still) is not moved. Adds
-    how far each moved, and what holds it, to moves (add_move); returns the most that any moved.
+def close_columns(frames, moves, gap, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False, columns=COLUMNS):
+    """Some columns (those built) move sideways, each as one piece carrying the ones further out that are placed, toward
+    or away from the next column in: c2 with c1 and c0 to c3, c1 with c0 to c2, c0 to c1; c4 with c5 and c6 to c3, c5
+    with c6 to c4, c6 to c5; each along the x of the column it moves toward (its r2's: COLUMN_PIECES), to
+    well_column_gap (gap), within reach and to aim (close_up, with aim_steps). c3 stays. A column that cannot move again
+    (Moves.still) is not moved. Adds how far each moved, and what holds it, to moves (add_move); returns the most that
+    any moved.
     """
     most = 0.0
-    for piece, toward in (piece for piece in COLUMN_PIECES if piece[0][0] not in geom.LEFT_OUT):
+    for piece, toward in (piece for piece in COLUMN_PIECES if piece[0][0] in set(columns) - LEFT_OUT):
         across = frames[name(toward, 2)][:3, 0]
         moving = [key for key in frames if key[0] == 'c' and int(key[1]) in piece]
         against = [key for key in frames if built(key) and key not in moving]
@@ -543,11 +527,12 @@ def settle(close, frames, moves, gap):
     return first
 
 
-def close_well(frames, gaps):
-    """The rows move first (well_row_gap), then the columns (well_column_gap), each once a round, as the rows decide
-    which keys of two columns are nearest; and again, until the columns no longer move (none more than CLOSE_DONE mm).
-    Rows that fell short, held by the next column's, move again before the columns do, as those may have moved since.
-    Stops if they still move after CLOSE_PASSES rounds. gaps: the two settings. Returns the moves (add_move).
+def close_well(frames, gaps, columns=COLUMNS):
+    """The rows of some columns move first (well_row_gap), then those columns (well_column_gap), each once a round, as
+    the rows decide which keys of two columns are nearest; and again, until the columns no longer move (none more than
+    CLOSE_DONE mm). Rows that fell short, held by the next column's, move again before the columns do, as those may have
+    moved since. Stops if they still move after CLOSE_PASSES rounds. gaps: the two settings. Returns the moves
+    (add_move).
     """
     moves, rounds, moved = Moves(), 0, True
     while moved:
@@ -560,28 +545,56 @@ def close_well(frames, gaps):
         if gaps['well_row_gap'] > NEGLIGIBLE:
             passes, most = 0, np.inf
             while most > CLOSE_DONE and passes < CLOSE_PASSES:
-                passes, most = passes + 1, close_rows(frames, moves, gaps['well_row_gap'])
+                passes, most = passes + 1, close_rows(frames, moves, gaps['well_row_gap'], columns)
                 if not any(gap == 'well_row_gap' for gap, *_ in shortfalls(moves)):
                     most = 0.0
         moved = gaps['well_column_gap'] > NEGLIGIBLE
-        moved = moved and close_columns(frames, moves, gaps['well_column_gap']) > CLOSE_DONE
+        moved = moved and close_columns(frames, moves, gaps['well_column_gap'], columns=columns) > CLOSE_DONE
     return moves
 
 
 def measure(frames):
-    """Take frames as the keys as measured, which the gaps start from (MEASURED)."""
+    """Take frames as the keys as shaped, which the gaps start from (MEASURED)."""
     MEASURED.clear()
     MEASURED.update({key: frame.copy() for key, frame in frames.items()})
 
 
-def clear_columns(frames):
+def clear_columns(frames, columns=COLUMNS):
     """A column that touches the next one in (touch_room), or whose step to it has too little room (step_rooms), moves
-    apart until it does not, as well_column_gap moves it (close_columns), but only apart. c6 can touch, as it is put in
-    c5's plane; a step can lack room where a curve or roll leans a column over the next.
+    apart until it does not, as well_column_gap moves it (close_columns), but only apart: a step can lack room where a
+    curve or roll leans a column over the next.
     """
-    measure(frames)
-    apart = functools.partial(close_columns, reach=(CLOSE_RANGE[0], 0.0), aim=touch_room, aim_steps=True)
+    apart = functools.partial(close_columns, reach=(CLOSE_RANGE[0], 0.0), aim=touch_room, aim_steps=True,
+                              columns=columns)
     settle(apart, frames, Moves(), envelopes.WELL_LEAST_GAP)
+
+
+def place_c6(frames, gaps):
+    """Place c6 beside c5 (follow_c5), once the other keys are placed. Then, if it is built, it clears c5
+    (clear_columns), and its rows and column move to the gaps (close_well, gaps), no other key moving. Returns the moves
+    to the gaps.
+    """
+    follow_c5(frames)
+    moves = Moves()
+    if 6 not in LEFT_OUT:
+        clear_columns(frames, (6,))
+        moves = close_well(frames, gaps, (6,))
+    return moves
+
+
+def place_well(frames, gaps):
+    """The keys of the well clear their next columns (clear_columns) and move to the gaps (close_well, gaps), as if c6
+    were not there; then c6 is placed (place_c6). Returns the moves of the rows and columns (add_move).
+    """
+    for key in column_keys(frames, 6):
+        del frames[key]
+    placed_last = {6} - LEFT_OUT  # c6, if it is built
+    LEFT_OUT.update(placed_last)
+    clear_columns(frames)
+    moves = close_well(frames, gaps) if any(gap > NEGLIGIBLE for gap in gaps.values()) else Moves()
+    LEFT_OUT.difference_update(placed_last)
+    moves.update(place_c6(frames, gaps))
+    return moves
 
 
 def shortfalls(moves):
@@ -595,7 +608,7 @@ def fits(gap, value):
     there.
     """
     frames = {key: frame.copy() for key, frame in MEASURED.items()}
-    return not shortfalls(close_well(frames, {**GAPS, gap: value}))
+    return not shortfalls(place_well(frames, {**GAPS, gap: value}))
 
 
 def report_well(moves):
@@ -630,11 +643,6 @@ def shaped(base, pinky_shift):
     row5.in_line(frames)
     curve_rows(frames)
     roll_columns(frames)
-    for row in C6_ROWS:
-        roll_c6(frames, row, -ROLL[5])
-        if abs(C6_COUNTER) > NEGLIGIBLE:
-            roll_c6(frames, row, C6_COUNTER)
-        lift_c6(frames, row)
     return frames
 
 
@@ -703,10 +711,10 @@ def main():
         layout = json.load(f)
     base = {key['id']: np.array(key['matrix']) for key in layout['keys']}
     frames = shaped(base, solve_pinky_shift(base))
-    clear_columns(frames)
+    measure(frames)
+    moves = place_well(frames, GAPS)
     if WELL_ROW_GAP > NEGLIGIBLE or WELL_COLUMN_GAP > NEGLIGIBLE:
-        measure(frames)
-        report_well(close_well(frames, GAPS))
+        report_well(moves)
     if NUMBER_ROW_BACK > NEGLIGIBLE:
         move_number_row_back(frames, NUMBER_ROW_BACK)
     moved = [key for key in frames if np.abs(frames[key] - base[key]).max() > 1e-7]

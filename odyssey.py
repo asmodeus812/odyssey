@@ -173,7 +173,8 @@ LAYOUT = {
     # refuses those
     'roll_c4': ('ROLL_C4', 5.0, (0, 8)),
     'roll_c5': ('ROLL_C5', 10.0, (4, 14)),  # with a large curve_rt, rows of c5 or c6 touch: the layout refuses those
-    'c6_counter_roll': ('C6_COUNTER', 10.0, (8, 20)),  # c5 and c6 must differ by a step: check_c6_step refuses less
+    # c5 and c6 meet without a step in the case; less: they would differ by one, and it has no room
+    'c6_counter_roll': ('C6_COUNTER', 0.0, (-2, 15)),
     'pinky_stagger': ('PINKY_STAGGER', 0.0, (-2, 6)),
     # at most level with c2r0, which depends on the curves and the stagger: shape.py refuses more
     'pinky_number_row_back': ('PINKY_NUMBER_ROW_BACK', 0.0, (0, 21.88)),
@@ -455,22 +456,6 @@ def check_openings(v):
         )
 
 
-def check_c6_step(keyframes, cfg):
-    """Refuse a [layout] whose c5 and c6 differ by less than a step: the case needs one between them (stage 03 makes it
-    by the same rule, case_keys.plane_difference, and stage 09 stops without it). keyframes: the layout's, before the
-    keys are lifted into the case, which moves them all by the same height.
-    """
-    v = {**generator_defaults(), **advanced_settings(cfg.get('case', {}).get('advanced', {}))}
-    shared = generator_module('case_keys')
-    column = {c: [key for key in shared.layout_keys(keyframes) if key['id'][:2] == 'c%d' % c] for c in (5, 6)}
-    difference = shared.plane_difference(column[5], column[6])
-    if abs(difference) < v['STEPDZ']:
-        raise BuildError(
-            'layout: c5 and c6 would differ by %.2f mm, less than a step (%g mm), which the case needs between them:'
-            ' set a larger c6_counter_roll' % (math.floor(abs(difference) * 100) / 100, v['STEPDZ'])
-        )
-
-
 def check_board_bends(keyframes, cfg, env):
     """Stop, in a few seconds and before anything is replaced, if a neck or a bridge of the key-well boards bends more
     than board_bend allows (pcb/lib/flex_layout.py, BOARD_BENDS); one line about the tightest strip if it bends more
@@ -518,7 +503,6 @@ def layout_keys(bld, target, log, env):
                 say('    ' + line.strip())
     keyframes = os.path.join(target, 'keyframes.json')
     check_board_bends(keyframes, bld.cfg, env)
-    check_c6_step(keyframes, bld.cfg)
     return keyframes
 
 

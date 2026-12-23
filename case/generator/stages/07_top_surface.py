@@ -39,8 +39,9 @@ Provides: top_spline                         the top before its edges are rounde
           slope_edge_offset                  distance from the slope's edge
           b_plate_z, u2_plate_z, plate_corners, u2_back_corner, LANDING_ROUND
                                              the plates it joins
-          corner_x, corner_y, CORNER_R, corner_weight, corner_low_side, corner_guide, fair_corner
+          corner_x, corner_y, CORNER_RADIUS, corner_weight
                                              the corner of B, c5r2 and c6r2
+          steady_sheet                       the sheet between given heights whose bend changes least
           c6_lip_ease                        what is added to the top beside c6's lip
           on_front_slope, front_slope_z      is a point on the slope in front of the thumbs? its height there, with
                                              the lip's rounded edge
@@ -96,18 +97,107 @@ def key_point(key_id, local_x, local_y):
     return key_to_world(KEY[key_id], np.array([[local_x, local_y, 0.0]]))[0]
 
 
+# ---------------------------------------------------------------- the slope beside B
+# The area between the B key (c5r3), c6r2 and the thumb key U2 has a shape of its own. The case's
+# top (stages 07 and 08) and the floor under the keys (stage 09) both use it, so they meet without a
+# step. From the thumbs toward B:
+#   flat     level with the top behind it
+#   edge     a straight line beside U2, where the flat turns down
+#   slope    straight down to the plate of B
+#   corner   between B, c5r2 and c6r2, where the end of column c6 slopes down
+# The "edge offset" of a point is its distance in x from the edge, positive toward the thumbs.
+PLATE_HALF = 9.0  # half of an 18 mm key plate
+
+
+def plate_corners(key_id):
+    """The corners of a key's plate seen from above, counter-clockwise from front left."""
+    h = PLATE_HALF
+    return key_to_world(KEY[key_id], np.array([[-h, -h, 0], [h, -h, 0], [h, h, 0], [-h, h, 0]]))[
+        :, :2
+    ]
+
+
+def b_plate_z(Q):
+    """Height of B's plate, extended as a plane, at the points Q."""
+    return plate_z(KEY['c5r3'], Q.T)
+
+
+def u2_plate_z(Q):
+    """Height of U2's plate, extended as a plane, at the points Q."""
+    return plate_z(SLOPE_U2, Q.T)
+
+
+u2_back_corner = key_to_world(SLOPE_U2, np.array([[-9.0, -9.0, 0.0], [-9.0, 9.0, 0.0]]))[1]
+u2_back_inner = key_to_world(SLOPE_U2, np.array([[9.0, 9.0, 0.0]]))[0]
+INNER_R2 = 'c%dr2' % INNER_COL
+c6r2_front_y = float(key_point(INNER_R2, -9.0, -9.0)[1])
+
+# the edge: x and z as functions of y (thumb_slope.slope_edge)
+SLOPE_EDGE = thumb_slope.slope_edge(SLOPE_U2['M'], setting('BSKO', 1.0), setting('BSZO', 0.0885), setting('BSZY', 0.036))
+SLOPE_EDGE_DX, SLOPE_EDGE_X0, SLOPE_EDGE_DZ, SLOPE_EDGE_Z0 = SLOPE_EDGE
+EDGE_ROUND = setting('BSR', 1.2)
+LANDING_ROUND = setting('BSL', 0.3)  # round where the slope meets B's plate
+
+
+def slope_edge_x(y):
+    return SLOPE_EDGE_DX * y + SLOPE_EDGE_X0
+
+
+def slope_edge_offset(Q):
+    return Q[:, 0] - slope_edge_x(Q[:, 1])
+
+
+# x, as a function of y, of the line where the slope meets B's plate: along the side of B's opening (thumb_slope)
+landing_line = thumb_slope.landing_line(KEY['c5r3']['M'], CAP_OUTLINES['c5r3'], setting('BSF', 0.3))
+
+
+def slope_plane(Q):
+    """The slope's height, and how steep it is along x."""
+    y = Q[:, 1]
+    gradient = thumb_slope.gradient(y, SLOPE_EDGE, landing_line, KEY['c5r3']['M'])
+    edge_x = slope_edge_x(y)
+    return SLOPE_EDGE_DZ * y + SLOPE_EDGE_Z0 + gradient * (Q[:, 0] - edge_x), gradient
+
+
+if thumb_slope.rise_at_u2(SLOPE_EDGE, landing_line, KEY['c5r3']['M'], SLOPE_U2['M'])[1] < 0:  # odyssey.py: check_slope
+    sys.exit(
+        'the upper thumb keys are too low beside the key well: raise layout.upper_thumb_height or'
+        ' upper_thumb_tilt, or lower roll_c5'
+    )
+
+
 # ---------------------------------------------------------------- the rim along c6's inner side
 # The rim's height follows the keys one by one there, which would leave a dent beside c6r2. From
 # c6r2's front corner to the middle of c6r1, one even curve replaces it. Without the inner column, the same along c5:
 # from the front corner of c5r2 (G), the key behind B, to the middle of c5r1.
-INNER_R2 = 'c%dr2' % INNER_COL
 c6r2_front_inner = key_point(INNER_R2, 9.0, -9.0)
+C6_RIM_FROM = c6r2_front_inner[1] + setting('C6R0', -0.3)  # y where that curve begins
+
+
+def edge_round(gradient):
+    """The height over which the slope beside B rounds into the flat behind it (slope_and_flat)."""
+    return np.maximum(gradient, 0.05) * EDGE_ROUND / 2
+
+
+def over_the_slope(ring_z):
+    """How far the lip in front of c6r2 has to come down, at each rim point (0 elsewhere). In front of c6r2 the slope
+    beside B climbs along the lip, up to c6r2's front inner corner. A steep c6 puts the lip's own height above the slope
+    even there: then the lip comes down, from the slope's edge on more and more, and at the corner it is where the slope
+    has rounded into the flat, so that the slope and the lip beside c6 meet there without a step.
+    """
+    offset = slope_edge_offset(rim_points)
+    beside_front = (np.abs(rim_points[:, 1] - c6r2_front_y) < 3) & (rim_points[:, 1] < C6_RIM_FROM)
+    front = np.flatnonzero((offset > 0) & beside_front)
+    corner = front[np.argmax(rim_points[front, 0])]
+    slope, gradient = (float(v[0]) for v in slope_plane(rim_points[[corner]]))
+    above = np.zeros(len(rim_points))
+    above[front] = smootherstep(offset[front] / offset[corner]) * max(ring_z[corner] - slope + edge_round(gradient), 0)
+    return above
 
 
 def even_out_c6_rim(ring_z):
     """The rim's heights with that curve."""
-    corner_x = c6r2_front_inner[0]
-    y_start = c6r2_front_inner[1] + setting('C6R0', -0.3)
+    corner_x, y_start = c6r2_front_inner[0], C6_RIM_FROM
     y_end = key_point('c%dr1' % INNER_COL, 9.0, 0.0)[1]
     beside_c6 = (rim_points[:, 0] > corner_x - 3) & (rim_points[:, 0] < corner_x + 8)
     rim = np.where(beside_c6 & (rim_points[:, 1] > y_start - 2) & (rim_points[:, 1] < y_end + 2))[0]
@@ -116,13 +206,13 @@ def even_out_c6_rim(ring_z):
     def rim_z(y):
         return np.interp(y, rim_points[rim, 1], ring_z[rim])
 
-    start_slope = 0.98 * (rim_z(y_end) - rim_z(y_start)) / (y_end - y_start)
+    above_slope = over_the_slope(ring_z) if INNER_COLUMN else np.zeros(len(ring_z))
+    start_z, end_z = rim_z(y_start) - above_slope.max(), rim_z(y_end)
+    start_slope = 0.98 * (end_z - start_z) / (y_end - y_start)
     end_slope = (rim_z(y_end + 1) - rim_z(y_end - 1)) / 2
-    curve = CubicHermiteSpline(
-        [y_start, y_end], rim_z(np.array([y_start, y_end])), [start_slope, end_slope]
-    )
+    curve = CubicHermiteSpline([y_start, y_end], [start_z, end_z], [start_slope, end_slope])
     moved = rim[(rim_points[rim, 1] > y_start) & (rim_points[rim, 1] < y_end)]
-    new_z = np.array(ring_z, float)
+    new_z = ring_z - above_slope
     new_z[moved] = curve(rim_points[moved, 1])
     return new_z
 
@@ -1046,73 +1136,7 @@ outline_dist = shapely.distance(case_outline.exterior, fine_points).reshape(fine
 opening_dist = shapely.distance(joined_opening, fine_points).reshape(fine_grid_x.shape)
 
 
-# ---------------------------------------------------------------- the slope beside B
-# The area between the B key (c5r3), c6r2 and the thumb key U2 has a shape of its own. The case's
-# top (stages 07 and 08) and the floor under the keys (stage 09) both use it, so they meet without a
-# step. From the thumbs toward B:
-#   flat     level with the top behind it
-#   edge     a straight line beside U2, where the flat turns down
-#   slope    straight down to the plate of B
-#   corner   between B, c5r2 and c6r2, where the end of column c6 slopes down
-# The "edge offset" of a point is its distance in x from the edge, positive toward the thumbs.
-PLATE_HALF = 9.0  # half of an 18 mm key plate
-
-
-def plate_corners(key_id):
-    """The corners of a key's plate seen from above, counter-clockwise from front left."""
-    h = PLATE_HALF
-    return key_to_world(KEY[key_id], np.array([[-h, -h, 0], [h, -h, 0], [h, h, 0], [-h, h, 0]]))[
-        :, :2
-    ]
-
-
-def b_plate_z(Q):
-    """Height of B's plate, extended as a plane, at the points Q."""
-    return plate_z(KEY['c5r3'], Q.T)
-
-
-def u2_plate_z(Q):
-    """Height of U2's plate, extended as a plane, at the points Q."""
-    return plate_z(SLOPE_U2, Q.T)
-
-
-u2_back_corner = key_to_world(SLOPE_U2, np.array([[-9.0, -9.0, 0.0], [-9.0, 9.0, 0.0]]))[1]
-u2_back_inner = key_to_world(SLOPE_U2, np.array([[9.0, 9.0, 0.0]]))[0]
-c6r2_front_y = float(key_point(INNER_R2, -9.0, -9.0)[1])
-
-# the edge: x and z as functions of y (thumb_slope.slope_edge)
-SLOPE_EDGE = thumb_slope.slope_edge(SLOPE_U2['M'], setting('BSKO', 1.0), setting('BSZO', 0.0885), setting('BSZY', 0.036))
-SLOPE_EDGE_DX, SLOPE_EDGE_X0, SLOPE_EDGE_DZ, SLOPE_EDGE_Z0 = SLOPE_EDGE
-EDGE_ROUND = setting('BSR', 1.2)
-LANDING_ROUND = setting('BSL', 0.3)  # round where the slope meets B's plate
-
-
-def slope_edge_x(y):
-    return SLOPE_EDGE_DX * y + SLOPE_EDGE_X0
-
-
-def slope_edge_offset(Q):
-    return Q[:, 0] - slope_edge_x(Q[:, 1])
-
-
-# x, as a function of y, of the line where the slope meets B's plate: along the side of B's opening (thumb_slope)
-landing_line = thumb_slope.landing_line(KEY['c5r3']['M'], CAP_OUTLINES['c5r3'], setting('BSF', 0.3))
-
-
-def slope_plane(Q):
-    """The slope's height, and how steep it is along x."""
-    y = Q[:, 1]
-    gradient = thumb_slope.gradient(y, SLOPE_EDGE, landing_line, KEY['c5r3']['M'])
-    edge_x = slope_edge_x(y)
-    return SLOPE_EDGE_DZ * y + SLOPE_EDGE_Z0 + gradient * (Q[:, 0] - edge_x), gradient
-
-
-if thumb_slope.rise_at_u2(SLOPE_EDGE, landing_line, KEY['c5r3']['M'], SLOPE_U2['M'])[1] < 0:  # odyssey.py: check_slope
-    sys.exit(
-        'the upper thumb keys are too low beside the key well: raise layout.upper_thumb_height or'
-        ' upper_thumb_tilt, or lower roll_c5'
-    )
-
+# ---------------------------------------------------------------- the slope beside B: its flat, its landing, the corner
 # ---- the flat behind the edge
 # Near the edge, the flat is straight along x. Toward c6r2 it begins to climb, to meet the rim
 # there.
@@ -1248,7 +1272,8 @@ def build_flat_sheet(step=0.2):
     straight = flat_z(y) + flat_rise(y) * (offset - flat_start_offset(y))
     front_y = rise_full_y + 2.3
     behind_rim = y - corner_y - THUMB_RIM_DY * (x - u2_back_corner[0])
-    over_c6r2 = (y > front_y - 0.8) & (offset > 10.5) & ~shapely.contains_xy(joined_opening, x, y)
+    beside_c6r2 = offset > slope_edge_offset(c6r2_front_inner[None])[0] + 0.2
+    over_c6r2 = (y > front_y - 0.8) & beside_c6r2 & ~shapely.contains_xy(joined_opening, x, y)
     pinned = (
         (offset > SOLVED_FROM_RIM) | (offset > SOLVED_FROM) & (behind_rim > RIM_ZONE) | over_c6r2
     )
@@ -1265,7 +1290,7 @@ flat_sheet = build_flat_sheet()
 def build_thumb_edge_sheet(step=0.2):
     """What brings the flat onto the edge behind the thumbs. Past its straight part nothing holds the flat there, and it
     bulges above the edge. This is the smoothest correction that puts it on the edge and goes back to 0 behind it, over
-    about THUMB_BAND.
+    about THUMB_BAND: at the latest beside c6r2, where the solved top takes over from the flat (in_b_slope).
     """
     corner_x, corner_y = slope_edge_x(u2_back_corner[1]), u2_back_corner[1]
     axis_x = np.arange(corner_x - 5, corner_x + SOLVED_FROM_RIM + 10, step)
@@ -1277,7 +1302,8 @@ def build_thumb_edge_sheet(step=0.2):
     on_edge &= shapely.distance(joined_opening.exterior, shapely.points(x, y)) < 1.5 * step
     missing = np.where(on_edge, top_spline.ev(y, x) - flat_sheet.ev(y, x), 0.0)
     weight = np.full(len(x), (step / THUMB_BAND) ** 4)
-    return thin_plate(axis_x, axis_y, np.zeros(len(x)), weight, on_edge | (offset > SOLVED_FROM_RIM), missing)
+    past_flat = (offset > SOLVED_FROM_RIM) | (y > rise_full_y + 1.5)
+    return thin_plate(axis_x, axis_y, np.zeros(len(x)), weight, on_edge | past_flat, missing)
 
 
 thumb_edge_sheet = build_thumb_edge_sheet()
@@ -1342,96 +1368,6 @@ def slope_with_nose(Q, slope):
     return soft_max(slope_landing(Q, slope), column, melt)
 
 
-# The corner itself is a sheet, pulled toward a rough shape. In that shape the step between c5 and
-# c6 goes on past the end of the column and gets lower and lower.
-END_FALL = setting('BSEG', 0.62)
-END_FALL_ROUND = setting('BSER', 0.3)
-END_FALL_WIDTH = setting('BSEW', 3.0)
-GUIDE_MELT = setting('BSEK', 0.9)
-FAIR_LENGTH = setting('BSFL', 0.2)  # the larger, the more the sheet smooths its rough shape
-
-
-def find_c6r2_lip_y():
-    """y of the opening's edge in front of c6r2. Column c6 is level up to there."""
-    from_corner = rim_points - c6r2_front_left
-    beside = (np.abs(rim_points[:, 0] - c6r2_front_left[0] - 2.5) < 0.8) & (
-        np.abs(from_corner[:, 1]) < 2.5
-    )
-    if not beside.any():
-        nearest = np.min(np.linalg.norm(from_corner[:, :2], axis=1))
-        # Between this edge and the thumb keys' opening the top is a strip that ends in a round beside B. When the
-        # strip is narrow, its round end reaches past the place where this edge is looked for.
-        sys.exit(
-            "the opening's edge in front of c6r2 is not found beside its corner: the top between it and the thumb "
-            "keys' opening is narrow there and ends in a round %.1f mm from the corner. Set a larger "
-            'layout.well_column_gap or a smaller layout.thumb_key_size' % nearest
-        )
-    return np.median(rim_points[beside, 1])
-
-
-if INNER_COLUMN:
-    c6r2_front_left = plate_corners('c6r2')[0]
-    c6r2_lip_y = find_c6r2_lip_y()
-
-
-def falling_column(Q):
-    t = np.maximum(c6r2_lip_y - Q[:, 1], 0)
-    w = 1 - smootherstep((Q[:, 0] - c6r2_front_left[0]) / END_FALL_WIDTH)
-    fall = w * END_FALL * t * t / (t + END_FALL_ROUND)
-    return plate_z(KEY['c6r2'], Q.T) - fall - (1 - w) * COLUMN_END_CURVE * t * t
-
-
-def step_share(Q):
-    """Where a point is between column c5 (0) and c6 (1), in x."""
-    middle_x = (plate_corners('c5r2')[1][0] + plate_corners('c6r2')[0][0]) / 2
-    return smootherstep((Q[:, 0] - middle_x) / 0.7 + 0.65)
-
-
-def corner_guide(Q, step_height_share, low=None):
-    """The corner's rough shape. The share says where each point is between c5 and c6."""
-    low = corner_low_side(Q) if low is None else low
-    slope = slope_plane(Q)[0]
-    column = soft_max(falling_column(Q), low, 0.25)
-    melt = np.maximum(
-        GUIDE_MELT * step_height_share * smootherstep((slope - low + 0.6) / 0.9), 0.02
-    )
-    return soft_max(
-        soft_max(slope, low, LANDING_ROUND), low + (column - low) * step_height_share, melt
-    )
-
-
-def fair_corner(guide, given, step=0.07, length_share=None):
-    """The corner as a sheet.
-
-    guide(Q)          the rough shape that it is pulled toward
-    given(Q)          (mask, z): points where it must have a given height
-    length_share(Q)   a factor for FAIR_LENGTH
-    """
-    reach = CORNER_RADIUS
-    axis_x = np.arange(corner_x - reach - 0.5, corner_x + reach + 0.5, step)
-    axis_y = np.arange(corner_y - reach - 0.5, corner_y + reach + 0.5, step)
-    Q = grid_points(axis_x, axis_y)
-    guide_z = guide(Q)
-    pinned, pinned_z = given(Q)
-    share = np.ones(len(Q)) if length_share is None else np.maximum(length_share(Q), 0.15)
-    weight = (step / (FAIR_LENGTH * share)) ** 4
-    return thin_plate(axis_x, axis_y, guide_z, weight, pinned, pinned_z)
-
-
-def corner_plates(Q):
-    """Which points are on the plates around the corner, and their heights."""
-    on_plate, z = np.zeros(len(Q), bool), np.zeros(len(Q))
-    for key_id in ('c5r3', 'c5r2', 'c6r2'):
-        inside = shapely.contains_xy(Polygon(plate_corners(key_id)), Q[:, 0], Q[:, 1])
-        on_plate |= inside
-        z[inside] = plate_z(KEY[key_id], Q[inside].T)
-    return on_plate, z
-
-
-if INNER_COLUMN:
-    corner_sheet = fair_corner(lambda Q: corner_guide(Q, step_share(Q)), corner_plates)
-
-
 # ---- the surface as a whole
 def b_slope_deck(Q):
     """The shape for the floor: the slope turns over onto U2's plate."""
@@ -1444,8 +1380,7 @@ def slope_and_flat(Q, z):
     offset = slope_edge_offset(Q)
     low = np.where(offset < 0, slope_with_nose(Q, slope), slope)
     flat = slope_flat(Q, z)
-    edge = soft_min(low, flat, np.maximum(gradient, 0.05) * EDGE_ROUND / 2)
-    return np.where(offset < 11.0, edge, flat)
+    return soft_min(low, flat, edge_round(gradient))
 
 
 def b_slope_floor(Q):
@@ -1457,12 +1392,7 @@ def b_slope_floor(Q):
 
 def b_slope_top(Q, z):
     """The top near B, at the points Q, before its edges are rounded. z is the solved top there."""
-    top = np.array(slope_and_flat(Q, z), float)
-    weight = corner_weight(Q) * (slope_edge_offset(Q) < 0)
-    near = weight > 0
-    if near.any():
-        top[near] += weight[near] * (corner_sheet.ev(Q[near, 1], Q[near, 0]) - top[near])
-    return top
+    return np.array(slope_and_flat(Q, z), float)
 
 
 # ---- without the inner column
@@ -1720,9 +1650,8 @@ def find_ring_roll_share():
     if INNER_COLUMN:
         floor_by_b = np.maximum(column_end(rim_points), b_plate_z(rim_points))
         wall_by_c6 = smootherstep((rim_points[:, 1] - 16.5) / 2.0) * (top - floor_by_b - 0.2)
-        full_wall = 9.0  # high enough for any round
         by_u2 = rim_points[:, 1] < 12
-        wall = np.where(by_u2, wall_by_u2, np.where(offset > 0, full_wall, wall_by_c6))
+        wall = np.where(by_u2, wall_by_u2, wall_by_c6)
         full = np.where(by_u2, full_by_u2, max(OPENING_ROUND, 1e-6))
     else:
         # the wall below the lip is high enough for the whole round all along

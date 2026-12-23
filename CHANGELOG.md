@@ -52,6 +52,14 @@
 - The strips under the key-well plates that held the board 0.15 mm lower outside the home row are gone. Nothing in the
   case touches the board's pads: every key's board sits at its own height again, with the switch on it and the holder
   0.3 mm above it, as in 1.1.0.
+- The inner column carries on from the T column: each of its keys stands to 5, T and G as those stand to 4, R and F,
+  tilted by the same angle again and turned the same way. Before, it lay flatter than T and was turned against it, by 8
+  degrees at its number key. Its rows are 0.6 mm apart, as in the other columns, its board bends to a radius of 18 mm at
+  the tightest, and no other key moves for it. The case joins it to the T column as it joins T to R. The middles of its
+  keys are 2.6 to 2.7 mm higher, and the case's edge and shelf beside them rise with them, by up to 5.6 mm at the back.
+  New boards are needed for `inner_column = true`.
+- `c6_counter_roll` is how far the inner column tilts back from there: default 0, from -2 to 15. It was 10 (8 to 20),
+  measured from the old layout. Leave it out of your settings, or set it to 0.
 - The controller board is smaller: 32 x 70.6 mm, was 45 x 86. Down the edge where the cables leave come the add-on
   connector, its pins, the key-well connector and its pins, in one line. The thumb connector and its pins are across the
   front. The power switch and the battery and case-switch sockets stay in front of the controller module. Pin numbers,
@@ -122,17 +130,18 @@
   0.4 mm once, on the outer side and in front of the key well, as it is solved on the new grid.
 - `tools/assets.py inputs` no longer stops after 10 minutes while it places the keys: a curled layout on a busy computer
   takes longer.
-- `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bends to 10.2
-  and 13.0 mm. The default `board_bend`, "tight", allows that.
+- `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bent to 10.2
+  and 13.0 mm.
+- The corner between B, G and the inner column's home-row key has no creases or pits: one even surface runs between the
+  slope beside B, the keys' plates and the wall in front of the inner column.
+- The case's slope beside B, toward the thumb keys, no longer has a dent up to 0.09 mm deep about halfway down B's side,
+  with or without the inner column.
 - The bend of the bridges between columns is measured with the length that is really free at each end, up to the solder
   pads that hold it. It was taken as free for 1.6 mm into both keys' pieces, though a pad holds it at 1.33 mm at one end
   and at the very edge at the other. The bridge between the W column's bottom key and Z bends to 10.1 mm on the left
   board and 11.2 mm on the right, not the 17.1 and 16.7 mm reported before. The keys, the boards' outlines and their
   parts stay where they are: the columns are spaced by the same rule as before. A changed layout that bends a bridge
   tighter than 9.5 mm, which could pass before, is refused.
-- `inner_column = true` stopped the layout at the default `curve_rt` and asked for `well_row_gap = 0.33`: the T column's
-  number and Q rows could not move apart to the gap, as the inner column's number key sat against the T column's. The
-  inner column's keys now move with the T column's rows beside them, and its board bends a little less.
 - The 3D models keep the case's full detail; walls no longer show stripes. They are no longer simplified to stay under
   50 MB, but keep every triangle of the case, the palm rest and the boards, and are Draco-compressed instead.
 - The left key-well board routes at the default layout: the number-row line and ground no longer both squeeze into the

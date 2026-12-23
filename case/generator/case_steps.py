@@ -821,6 +821,8 @@ def place_face(R, S, obstacles, needs=NEEDS, start=None):
             break  # it stands where it meets its needs
         lower = np.maximum(or_unlimited(found['need'], -NO_LIMIT), found['round'])
         in_well = S['ok'] & ~S['band'] & (found['height'] >= R.MIN_STEP_HEIGHT)
+        if not in_well.any():  # a low step, nowhere as tall at its face as between its plates: wherever it is in use
+            in_well = found['in_use'] & ~S['band']
         level = float(np.max(np.where(in_well, lower, -NO_LIMIT)))
         slant = np.sqrt(1 + S['lam'] ** 2)
         band_need = or_unlimited(found['board'], -NO_LIMIT) + R.BAND_COVER * slant

@@ -41,7 +41,6 @@ import tempfile
 import build123d as bd
 import matplotlib.tri as mtri
 from edgeband import constrained_delaunay, keep_inside, sample_ring
-from scipy.interpolate import PchipInterpolator
 import envelopes  # the keys' solids (case/source/layout, on the path case_keys sets): what the case removes for a key
 
 FLOOR_REACH = setting('FLB', 1.5)  # the floor goes on this far past the edge of the openings
@@ -1184,13 +1183,12 @@ floor_heights = np.maximum(np.minimum(floor_heights, cap_z), 0.5)
 
 
 # ---------------------------------------------------------------- the B slope on the floor
-# The floor near B takes the slope's shape (stage 07). First the slope itself, then the corner
-# between B, c5r2 and c6r2. Then the points shared with the shell get exactly the shell's height.
+# The floor near B takes the slope's shape (stage 07). First the slope itself, then the points shared with the shell get
+# exactly the shell's height. Last the corner between B, c5r2 and c6r2, which meets all of that.
 x_v, y_v = floor_xy.T
 edge_offset = slope_edge_offset(floor_xy)  # distance in x from the slope's edge, positive toward the thumbs
 by_opening = shapely.distance(joined_opening, vertex_points) < 1.6
 inside_opening = in_region(joined_opening, floor_xy)
-plain_z = floor_heights.copy()
 mesh = mtri.Triangulation(floor_xy[:, 0], floor_xy[:, 1], floor_triangles)
 
 
@@ -1204,6 +1202,7 @@ def mesh_interpolator(z):
 # In front of the slope, the side edge of U2's plate is moved over to line up with the slope's edge.
 EDGE_SHIFT_FROM_Y = setting('BSY0', -8.0)
 SLOPE_FULL_Y = setting('BSY1', 6.5)
+SLOPE_END_Y = 16.0  # from here on, the slope runs out into the floor behind it
 EDGE_SHIFT = setting('BSSH', 0.65)
 
 
@@ -1228,157 +1227,34 @@ def lay_slope():
         np.isnan(shifted), floor_heights[area], np.maximum(shifted, floor_heights[area])
     )
 
-    # along B: B's plate, extended to the opening's edge
-    along_b = smootherstep((y - 8.0) / 2.5) * (1 - smootherstep((y - 16.0) / 2.5)) * (offset < 0)
-    floor = floor + along_b * (b_plate_z(xy) - floor)
+    # what the slope comes down to: all along B its plate, extended to the opening's edge, as on the case's top
+    # (corner_low_side). The floor itself falls away from B toward U2, and would leave a groove beside B's plate
+    along_b = (1 - smootherstep((y - SLOPE_END_Y) / 2.5)) * (offset < 0)
+    low_side = floor + along_b * (b_plate_z(xy) - floor)
 
     # the slope on top of that
-    lowered_floor = floor - 0.4 * smootherstep((offset + 2.4) / 1.4) * (offset < 0.6)
-    slope = soft_max(b_slope_deck(xy), lowered_floor, LANDING_ROUND)
-    slope = np.where(offset > -1.0, np.minimum(slope, np.maximum(u2_plate_z(xy), floor)), slope)
+    lowered = low_side - 0.4 * smootherstep((offset + 2.4) / 1.4) * (offset < 0.6)
+    slope = soft_max(b_slope_deck(xy), lowered, LANDING_ROUND)
+    slope = np.where(offset > -1.0, np.minimum(slope, np.maximum(u2_plate_z(xy), low_side)), slope)
     share = smootherstep((y - SLOPE_FULL_Y + 6.5) / 6.5)
-    share = share * (1 - smootherstep((y - 16.0) / 2.5)) * (1 - smootherstep(offset / 7.0))
+    share = share * (1 - smootherstep((y - SLOPE_END_Y) / 2.5)) * (1 - smootherstep(offset / 7.0))
+    floor = np.where(y < SLOPE_FULL_Y, floor, low_side)  # it rises out of the floor in front, and runs out behind B
     floor_heights[area] = floor + share * (slope - floor)
 
 
 lay_slope()
 
-# ---- the corner of B, c5r2 and c6r2
-# The step between c5 and c6 ends here. It runs on under the rounded end of column c6, and the whole
-# corner is smoothed as one sheet (fair_corner, stage 07). Without the inner column there is no such corner.
-CORNER_SOFTNESS = setting('BSFS', 0.35)
-STEP_SOFTENS = setting('BSTP', 1.7)  # the step gets softer from this far before its end
-# next to the shell the corner is softer, so that no crease shows there
-JOIN_WIDTH = setting('BSJW', 1.2)
-JOIN_SOFTNESS = setting('BSJL', 0.6)
-
-
-
-def step_cross_section():
-    """Where a point is between the step's foot (0) and top (1), in x."""
-    front = floor_xy[step_end & (y_v < step_end_y + 0.3)]
-    front_z = floor_heights[step_end & (y_v < step_end_y + 0.3)]
-    low, high = plate_z(KEY['c5r2'], front.T), plate_z(KEY['c6r2'], front.T)
-    table = np.c_[front[:, 0], (front_z - low) / (high - low)]
-    table = table[np.argsort(table[:, 0])]
-    bins = np.unique((table[:, 0] / 0.05).round()) * 0.05
-    near_bin = [np.abs(table[:, 0] - x) < 0.05 for x in bins]
-    table = np.array([table[near].mean(0) for near in near_bin if near.any()])
-    table = np.r_[[[table[0, 0] - 0.15, 0.0]], table, [[table[-1, 0] + 0.15, 1.0]]]
-    table = table[np.r_[True, np.diff(table[:, 0]) > 1e-3]]
-    share = PchipInterpolator(table[:, 0], table[:, 1])
-    return lambda x: share(np.clip(x, table[0, 0], table[-1, 0]))
-
-
-
-
-def carried_step(Q):
-    """The corner's rough shape, with the step running on."""
-    x, y = Q.T
-    gap_x = c5_edge_x - 0.12
-    gap_floor = plain_floor(np.minimum(x, gap_x), np.clip(y, corner_y - 4, step_end_y))
-    plate_side = corner_low_side(Q)
-    carried_gap = gap_floor + 0.65 * np.maximum(x - gap_x, 0)
-    low = np.where(np.isnan(gap_floor) | (y > step_end_y), plate_side, carried_gap)
-    return corner_guide(Q, step_share_at(x), low)
-
-
-def on_built_step(Q, from_y):
-    """Which points are on the step behind from_y, and the floor's height at all points."""
-    z = sloped_floor(Q[:, 0], Q[:, 1])
-    return in_region(step_zone, Q) & (Q[:, 1] > from_y) & ~np.isnan(z), z
-
-
-def floor_corner_guide(Q):
-    z = carried_step(Q)
-    built, built_z = on_built_step(Q, step_end_y)
-    z[built] = built_z[built]
-    return z
-
-
-def floor_corner_given(Q):
-    """The heights that the corner must meet: those of the plates, the step and the shell."""
-    given, z = np.zeros(len(Q), bool), np.zeros(len(Q))
-    for key_id in ('c5r3', 'c5r2', 'c6r2'):
-        inside = in_region(plate_regions[key_ids.index(key_id)], Q)
-        given |= inside
-        z[inside] = plate_z(KEY[key_id], Q[inside].T)
-    built, built_z = on_built_step(Q, step_end_y + STEP_SOFTENS)
-    z[built] = built_z[built]
-    given |= built
-    on_shell = ~given & ~in_region(joined_opening, Q) & (corner_weight(Q) > 0.02)
-    z[on_shell] = b_slope_top(Q[on_shell], top_spline.ev(Q[on_shell, 1], Q[on_shell, 0]))
-    return given | on_shell, z
-
-
-def floor_corner_softness(Q):
-    """How soft the corner is at each point."""
-    from_wall = shapely.distance(joined_opening.exterior, xy_points(Q))
-    at_join = (1 - smootherstep(from_wall / JOIN_WIDTH)) * smootherstep(
-        (step_end_y + 0.5 - Q[:, 1]) / 1.0
-    )
-    base = CORNER_SOFTNESS * smootherstep(
-        (step_end_y + STEP_SOFTENS - Q[:, 1]) / (STEP_SOFTENS + 2.0)
-    )
-    return base + at_join * np.maximum(JOIN_SOFTNESS - base, 0)
-
-
-def lay_corner():
-    """Blend the floor around the corner into one smooth sheet.
-
-    share says how much of the sheet is taken at each floor vertex: 0 leaves the floor as it is.
-    """
-    sheet = fair_corner(floor_corner_guide, floor_corner_given, 0.05, floor_corner_softness)
-    weight = corner_weight(floor_xy)
-    in_corner = free & (weight > 0) & ~in_region(step_zone, floor_xy) & (edge_offset < 0)
-    near_step = shapely.distance(step_zone, vertex_points) < 1.0
-    softened_step = (on_step | free) & in_region(step_zone.buffer(0.02), floor_xy)
-    softened_step &= (corner_distance < CORNER_RADIUS + 1.0) & (y_v < step_end_y + STEP_SOFTENS)
-    area = in_corner | softened_step
-    near_step |= softened_step
-    # the gap between B and c5r2 keeps the floor it had
-    past_plates = smootherstep((x_v - c5_edge_x + 0.1) / 0.35)
-    fade_in = smootherstep((step_end_y + STEP_SOFTENS - y_v) / STEP_SOFTENS)
-    along_step = softened_step | (near_step & (y_v > step_end_y))
-    share = np.maximum(weight, 1.0 * near_step) * np.maximum(past_plates, 1.0 * softened_step)
-    share = share * np.where(along_step, fade_in, 1.0)
-    floor_heights[area] += share[area] * (sheet.ev(y_v[area], x_v[area]) - floor_heights[area])
-
-
-if INNER_COLUMN:
-    corner_distance = np.hypot(x_v - corner_x, y_v - corner_y)
-    step_end = on_step & (corner_distance < CORNER_RADIUS + 1.0)
-    if not step_end.any():
-        sys.exit(
-            'there is no step left between c5r2 and c6r2, which the case needs: use a larger c6_counter_roll in'
-            ' [layout]'
-        )
-    step_end_y = y_v[step_end].min()
-    c5_edge_x = plate_corners('c5r2')[1][0]
-    step_share_at = step_cross_section()
-    plain_floor = mesh_interpolator(plain_z)
-    sloped_floor = mesh_interpolator(floor_heights)
-    lay_corner()
-
 # ---- meeting the shell
 # the change that makes the floor meet the shell fades out over this width
 MATCH_WIDTH = setting('BSM', 1.2)
-# x distances from c6r2's corner
-STRIP_FROM, STRIP_FULL = setting('BSW0', 0.5), setting('BSW1', 2.5)
-WALL_START = setting('BSWS', 0.25)
+STRIP_FROM = 2.5  # x distance from c6r2's corner: from here on, the strip in front of c6r2 is as flat as its plate
 ring_vertex = cKDTree(floor_xy).query(shared_xy)[1]
 near_shell = free & by_opening & (edge_offset < 8.5) & (y_v > 4) & (y_v < 21)
 
 
-def shell_above_floor():
-    """How much higher the shell is than the floor at the shared points."""
-    return top_height(shared_xy) - OPENING_ROUND - floor_heights[ring_vertex]
-
-
 def match_ring():
     """Move the floor onto the shell at the shared ring points."""
-    before = floor_heights.copy()
-    difference = shell_above_floor()
+    difference = top_height(shared_xy) - OPENING_ROUND - floor_heights[ring_vertex]
     from_ring, nearest_ring = cKDTree(shared_xy).query(floor_xy[near_shell])
     from_plates = shapely.distance(all_plates, vertex_points[near_shell])
     fade = 1 - smootherstep(from_ring / MATCH_WIDTH)
@@ -1386,25 +1262,12 @@ def match_ring():
     fade = np.where(from_ring < 1e-3, 1.0, fade)
     floor_heights[near_shell] += fade * difference[nearest_ring]
 
-    # in the corner, spread the change smoothly up to the plates
-    at_ring = np.zeros(vertex_count, bool)
-    at_ring[ring_vertex] = True
-    spread = free & ~at_ring & inside_opening & (edge_offset < -0.5)
-    spread &= (x_v > 43.5) & (y_v > 15.5) & (y_v < 21.4)
-    change = np.zeros(vertex_count)
-    change[at_ring] = (floor_heights - before)[at_ring]
-    change[spread] = spsolve(
-        laplacian[spread][:, spread].tocsc(), -laplacian[spread][:, ~spread] @ change[~spread]
-    )
-    floor_heights[spread] = before[spread] + change[spread]
-
 
 def flatten_c6r2_strip():
-    """Make the strip in front of c6r2 as flat as its plate, right up to the opening's wall."""
+    """Make the strip in front of c6r2, past the corner, as flat as its plate, right up to the opening's wall."""
     front_left, front_right = plate_corners('c6r2')[:2]
     dx = x_v - front_left[0]
-    share = smootherstep((dx - STRIP_FROM) / (STRIP_FULL - STRIP_FROM))
-    share = share * (1 - smootherstep((dx - 8.0) / 5.0))
+    share = (dx >= STRIP_FROM) * (1 - smootherstep((dx - 8.0) / 5.0))
     strip = free & ~on_step & (share > 0)
     strip &= (y_v < front_right[1]) & (y_v > front_left[1] - 1.6)
     strip &= inside_opening | (shapely.distance(joined_opening, vertex_points) < 0.1)
@@ -1413,26 +1276,56 @@ def flatten_c6r2_strip():
     )
 
 
-def meet_wall_start():
-    """Where the wall in front of c6r2 begins, let the floor gradually part from the shell."""
-    at_start = (shared_xy[:, 0] > corner_x) & (shared_xy[:, 0] < corner_x + 5)
-    at_start &= shared_xy[:, 1] > corner_y - 2.5
-    wall = shell_above_floor()[at_start]
-    move = wall * (1 - smootherstep(wall / WALL_START))
-    wall_x = shared_xy[at_start, 0]
-    order = np.argsort(wall_x)
-    area = free & ~on_step & (corner_distance < 6.0) & (y_v > corner_y - 2.5) & (x_v > corner_x)
-    from_wall = shapely.distance(joined_opening.exterior, vertex_points[area])
-    floor_heights[area] += (1 - smootherstep(from_wall / 0.9)) * np.interp(
-        x_v[area], wall_x[order], move[order], 0, 0
-    )
+# ---- the corner of B, c5r2 and c6r2
+# Here meet: the slope beside B with the case's top above it, the plates of B and c5r2 and the gap between them, the end
+# of the step between c5 and c6 (or, where they differ by none, the free floor between them), c6r2's plate, and the
+# strip in front of that plate with the wall that begins beside it. One sheet is the floor between all of them, as in
+# the corner outside N (steady_sheet, stage 07): it has their heights where they are, and so meets each without an edge.
+# It takes the heights as it finds them: to a c6r2 that lies lower than the slope, it falls around the plate's corner as
+# the step does along its side. Without the inner column there is no such corner.
+CORNER_GAP = 1.0  # how far the corner reaches into the gap between B and c5r2
+WALL_FROM = 1.05  # x distance from c6r2's corner: the wall begins here; up to here the floor meets the shell's top
+SHELL_BAND = 0.5  # how much of the shell's top beside the opening the sheet continues
+CORNER_STEP = 0.05
+
+
+def lay_corner():
+    """Lay the corner's sheet into the floor."""
+    corner_right, corner_back = plate_corners('c6r2')[0]
+    step_end = on_step & (np.hypot(x_v - corner_x, y_v - corner_y) < CORNER_RADIUS + 1.0)
+    left, right = plate_corners('c5r2')[1][0] - CORNER_GAP, corner_right + STRIP_FROM
+    front, back = SLOPE_END_Y, y_v[step_end].min() if step_end.any() else corner_back
+
+    def in_corner(Q):
+        return (Q[:, 0] > left) & (Q[:, 0] < right) & (Q[:, 1] > front) & (Q[:, 1] < back)
+
+    margin = 0.6  # of what is around the corner, for the sheet to continue
+    axis_x = np.arange(left - margin, right + margin, CORNER_STEP)
+    axis_y = np.arange(front - margin, back + margin, CORNER_STEP)
+    Q = grid_points(axis_x, axis_y)
+    z = mesh_interpolator(floor_heights)(*Q.T)
+    given = in_region(all_plates, Q) | ~in_corner(Q)
+    # outside the opening, the shell's top up to where the wall begins, and nothing beside the wall
+    from_opening = shapely.distance(joined_opening, xy_points(Q))
+    outside = from_opening > 0
+    z[outside] = (top_height(Q) - roll(from_opening, lip_radius(Q), OPENING_ROUND))[outside]
+    given[outside] = ((Q[:, 0] < corner_right + WALL_FROM) & (from_opening < SHELL_BAND))[outside]
+    strip = (Q[:, 0] >= right) & (Q[:, 1] < back)
+    z[strip] = plate_z(KEY['c6r2'], Q[strip].T)
+    given |= strip
+    sheet = steady_sheet(axis_x, axis_y, given, np.where(given, z, 0.0))
+
+    at_shell = np.zeros(vertex_count, bool)  # these have the shell's height already (match_ring)
+    at_shell[ring_vertex] = shared_xy[:, 0] < corner_right + WALL_FROM
+    area = free & in_corner(floor_xy) & ~at_shell
+    floor_heights[area] = sheet.ev(y_v[area], x_v[area])
 
 
 if is_shared.any():  # else some wall is left below the lip all around (the wall beside B without the inner column)
     match_ring()
 if INNER_COLUMN:
     flatten_c6r2_strip()
-    meet_wall_start()
+    lay_corner()
 
 
 # ---------------------------------------------------------------- the floor as a solid

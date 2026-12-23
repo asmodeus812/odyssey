@@ -571,10 +571,13 @@ def extend_front_end(S, low):
 
     The added stations, and those past the low column's end, get the low plane from the lengthened low column (its
     last key's plane), and the face goes on along its line (line_past). They are marked "ext".
+
+    Not in front of the inner column: no wall is there but the slope beside B, and stage 09 ends the step in the corner.
     """
     valid = np.nonzero(S['valid'])[0]
     last, count = int(valid[-1]), len(S['P'])
-    if last + 1 < count and not S['ok'][last + 1]:
+    before_slope = INNER_COLUMN and S['lo'] == INNER_COL
+    if not before_slope and last + 1 < count and not S['ok'][last + 1]:
         start, forward = S['P'][-1], S['D'][-1]
         distances = [0.0]
         for column in (S['hi'], S['lo']):
@@ -744,14 +747,18 @@ C6_CHORD = setting('C6CHORD', 2.5)
 
 
 def inner_run(corners):
-    """Indices of the corners on the inner side."""
+    """Indices of the corners on the inner side: the run of edges facing inward through the innermost corner. Where the
+    column is the low one of a step, its step wall (add_step_wall) can leave another edge that faces so, at its back."""
     n = len(corners)
     edges = np.roll(corners, -1, 0) - corners
     faces_inner = (edges[:, 1] / np.linalg.norm(edges, axis=1)) > 0.3
-    starts = [i for i in range(n) if faces_inner[i] and not faces_inner[i - 1]]
-    if len(starts) != 1:
-        sys.exit('C6 FAIR RIM: c6 inner run not found (%d starts)' % len(starts))
-    run = [starts[0]]
+    innermost = int(np.argmax(corners[:, 0]))
+    first = innermost if faces_inner[innermost] else (innermost - 1) % n
+    if not faces_inner[first] or faces_inner.all():
+        sys.exit('C6 FAIR RIM: c6 inner run not found')
+    while faces_inner[first - 1]:
+        first -= 1
+    run = [first]
     while faces_inner[run[-1] % n]:
         run.append(run[-1] + 1)
     return [i % n for i in run]
