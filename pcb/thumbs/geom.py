@@ -111,7 +111,9 @@ HOLDER_HALF = 9.0  # half the width of N's holder
 TAB_PAST_HOLDER = 0.5  # N's tab ends this far past the holder, and only then can the arm bend
 TAB_HALF_WIDTH = ARM_WIDTH / 2 + 0.6
 KAPPA_MAX = BOARD_BENDS['safe']  # a strip that bends more, rad/mm: a warning, as on the key-well board
-BEND_MAX = BOARD_BENDS[BOARD_BEND]  # the tightest any strip may bend (board_bend)
+# the tightest each kind of strip may bend, rad/mm. The arm: a radius of 30 mm, where the surface stretches by 1 %,
+# whatever board_bend is. The necks: board_bend, as on the key-well board.
+BEND_MAX = {'arm': 1 / 30.0, 'neck': BOARD_BENDS[BOARD_BEND]}
 
 # ---- the "zone", where the connectors are, in U2's axes; x is measured toward U3
 ZONE_FRONT, ZONE_BACK = 8.0, 26.5
@@ -910,13 +912,13 @@ BEND_HINTS = {
 
 
 def check_bend(kind, a, b, kappa):
-    """A strip, the arm or a neck, that bends more than BEND_MAX (board_bend). kappa: its bend with its twist
+    """A strip, the arm or a neck, that bends more than its BEND_MAX. kappa: its bend with its twist
     (StripBend.surface_kappa), as on the key-well board."""
-    setting = '' if BOARD_BEND == 'safe' else f' with board_bend "{BOARD_BEND}"'
-    if kappa > BEND_MAX:
+    setting = '' if kind == 'arm' or BOARD_BEND == 'safe' else f' with board_bend "{BOARD_BEND}"'
+    if kappa > BEND_MAX[kind]:
         yield (
             f'the thumb board\'s {kind} between {a} and {b} bends to a radius of {1 / kappa:.1f} mm, but'
-            f' {1 / BEND_MAX:.1f} is the least{setting}: {BEND_HINTS[kind]}'
+            f' {1 / BEND_MAX[kind]:.1f} is the least{setting}: {BEND_HINTS[kind]}'
         )
 
 
@@ -931,9 +933,9 @@ def check_bends(joints):
 
 
 def bend_warnings(joints):
-    """The strips that bend more than KAPPA_MAX but no more than BEND_MAX: (kappa, a, b)."""
+    """The strips that bend more than KAPPA_MAX but no more than their BEND_MAX: (kappa, a, b)."""
     for joint in joints:
-        if KAPPA_MAX < joint['kappa'] <= BEND_MAX:
+        if KAPPA_MAX < joint['kappa'] <= BEND_MAX[joint['kind']]:
             yield joint['kappa'], joint['A'], joint['B']
 
 
@@ -1014,7 +1016,7 @@ def joint_report(joint):
         line += f", twist {joint['twist']:+.1f} deg"
     radius = f'radius {1 / kappa:.1f} mm' if kappa > 1e-6 else 'straight'
     line += f', kappa {kappa:.4f} rad/mm ({radius}), strain {100 * kappa * PCB_T / 2:.2f} %'
-    if kappa > BEND_MAX:
+    if kappa > BEND_MAX[joint['kind']]:
         line += '  HIGH'
     return line
 
