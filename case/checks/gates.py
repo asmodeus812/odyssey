@@ -312,6 +312,10 @@ def face_turns(step, mesh, visible, tree):
     TURN_REACH of each place, each by its area within that reach (case_steps.turn_model holds the face's turns as this
     measures them). A face's area within the reach: its share of TURN_PIECES^2 equal pieces whose centres are within.
     Only the places on the built face count: where the step runs on into the rim, its end would be all they reach.
+
+    The places are TURN_LENGTH apart, so a turn that lies across one of them reads low. The step between the Q and W
+    columns has one where its top starts to drop under the back lip: 3.25 degrees, measured from every place, over
+    MAX_TURN. It is known and kept: a flat face there would take room from the cap of the W column's number key.
     """
     every = int(round(TURN_LENGTH / np.median(np.linalg.norm(np.diff(step['P'], axis=0), axis=1))))
     stations = np.nonzero(step['valid'] & (np.abs(step['lam'] - step['lam0']) < 1e-6))[0][::every]

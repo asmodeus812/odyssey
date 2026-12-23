@@ -123,6 +123,11 @@
 | `back_margin`                                    | 9 → 12                   | 7 to 30                              |                                         |
 | `curl_c0_c1`, `curl_c2_c3`, `curl_c4`, `curl_c5` | 12.5, 5, 7.5, 12.5       |                                      | Removed                                 |
 
+### Known
+
+- The wall between the Q and W columns bends slightly, by about 6 degrees, behind the number row, where its top starts
+  to drop under the back lip. A flat wall would take room from the cap of the W column's number key.
+
 ## 1.2.0 - 2026-12-21
 
 ### Added
