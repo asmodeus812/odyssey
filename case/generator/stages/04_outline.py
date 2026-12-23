@@ -298,18 +298,7 @@ def thumb_side_x(y):
 # The boards, seen from above: the outer wall and their clearance are kept off them, as on the inner side
 # (kept_side_x). Keys turned on their columns reach past their openings, so the openings alone don't keep it.
 BOARD_WALL = FLEX_CLEARANCE + OUTER_WALL_T
-board_plan = unary_union(
-    [
-        Polygon(ring)
-        for ring in m3.Manifold.batch_boolean(
-            [board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF) + strip_halves(kid)
-             for kid in flat_pieces],
-            m3.OpType.Add,
-        )
-        .project()
-        .to_polygons()
-    ]
-)
+board_plan = unary_union([Polygon(ring) for ring in all_boards.project().to_polygons()])
 
 
 # The turned thumbs' board can reach out past their openings near the bend, beside the slanted side: it moves the side
@@ -357,11 +346,7 @@ shelf_side_x = main_opening.bounds[2] + setting('SHELFW', 40.61)
 # (turned thumbs' boards come out beside it), the whole inner side moves out. It keeps CONTROLLER_MARGIN from the
 # controller under the shelf as well. Where the thumbs' side runs nearly straight back, it meets the side beside the
 # shelf only far behind: no side keeps the controller then.
-board_side_x = BOARD_WALL + max(
-    mesh_from_solid(board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF) + strip_halves(kid))
-    .vertices[:, 0].max()
-    for kid in THUMB_IDS
-)
+board_side_x = BOARD_WALL + mesh_from_solid(boards_solid(THUMB_IDS)).vertices[:, 0].max()
 controller_side_x = controller_box.bounds[2] + CONTROLLER_MARGIN
 held_by = 'thumb board' if board_side_x >= controller_side_x else 'controller'
 kept_side_x = max(board_side_x, controller_side_x)
@@ -1109,7 +1094,7 @@ print(
 clearances = [
     *piece_rooms.items(),
     *((name, room) for name, _, room in connector_rooms),
-    *(('bend %s|%s' % (bend['a'], bend['b']), bend['m']) for bend in board_bends),
+    *((bend['name'], bend['m']) for bend in board_bends),
     *((lip.name + ' lip', solid) for lip, solid in zip(left_lips + extra_right_lips, lip_rooms)),
     ('T slide', thumb_slide_room),
 ]

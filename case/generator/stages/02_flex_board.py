@@ -1,8 +1,9 @@
 """Stage 02: where the circuit boards lie in the case.
 
 The boards of the keys are designed flat (pcb/well, pcb/thumbs) and then bent into the case: the
-piece of board under each key ends up parallel to the key's plate, and the strips between two keys bend from one to
-the other. Three sets of coordinates:
+piece of board under each key ends up parallel to the key's plate, and the rest bends from one to the other.
+board_layouts.BentBoard has the one shape of each board, the 3D model's too: every room, check and clearance of the
+case takes the boards from there. Three sets of coordinates:
   flat    the flat board
   local   on one key's piece, with z = 0 in the middle of the board's thickness
   world   in the case
@@ -19,15 +20,12 @@ Provides: well_layout, thumb_layout     the left layouts
                                         BOARD_UNION)
           BOARD_KEYS                    by key id: T (local to world), pose, island (local), board
                                         ('well' / 'thumb')
-          flat_pieces                   by key id: its flat piece of board, without the strips that bend
-          left_flat_pieces, right_flat_pieces
-                                        the same of the left boards only, and of the right ones
-          BENT_STRIPS                   the strips that bend between two keys, of both boards of both halves, each
-                                        with its board's keys (T, pose)
-          left_strips, right_strips     the same of one half
-          strip_half, strip_halves      the half of a strip on a key's side, and all of a key's, as solids
+          left_board, right_board, BOARDS
+                                        the boards of the left half, of the right one, and of both, as they lie: their
+                                        parts (BoardParts)
+          board_solid                   a key's parts of the boards as a solid, with clearance or without
+          loose_solid, boards_solid     the same of a loose part, and of the whole boards of some keys or of all
           local_to_flat, flat_to_local  points, by a key's pose
-          piece_to_local                a key's flat polygon to local
           board_slab, board_box         solids given in a key's local coordinates
           island_of, polygons_of        helpers
           BOARD_THICKNESS, BOARD_HALF   board thickness, and half of it
@@ -40,8 +38,10 @@ Stops:    if a board comes closer than SKIN_MIN to a plate of the other board's 
           rows go into each other on the upper row's way in.
 """
 
+from dataclasses import dataclass
+
 import matplotlib.tri as mtri
-from board_layouts import flat_to_local, local_to_flat, mirror_layout, read_strips
+from board_layouts import BentBoard, flat_to_local, local_to_flat, mirror_layout
 from thumb_way_in import (
     HOOK_REACH,
     MAX_ROWS_OVERLAP,
@@ -63,9 +63,8 @@ PCB_DIR = SETTINGS.get('PCBDIR', os.path.join(HERE, '..', '..', 'pcb'))
 BOARD_UNION = setting('BOARD_UNION', 1.0) > 0
 SKIN_MIN = setting('SKIN_MIN', 1.2)
 SKIN_BOARD_GAP = setting('SKIN_CLR', 0.2)
-PIECE_GRID = 0.4  # the boards are divided among the keys in squares of this size
-# A key's pieces of the left and the right board are joined snapped to this grid (mm): edges they share to within
-# rounding become one, so no needle is left between them to cross itself when the piece is moved to its key's axes
+# A key's flat parts of the left and the right board are joined snapped to this grid (mm): edges they share to within
+# rounding become one, so no needle is left between them
 PIECE_PRECISION = 1e-6
 
 
@@ -158,20 +157,63 @@ BOARD_KEYS = {
 }
 
 
-# ---------------------------------------------------------------- strips that bend
-# Between the keys' pieces, the board bends: each neck, bridge and arm is a strip that takes the shape that bends it the
-# least from one island to the other, with its twist (pcb/lib/flex_layout.py). The board's layout has that shape, the
-# strip's `strip`, and it is the one of the 3D model of the bent boards too (board_layouts.Strip). So a strip is no part
-# of either key's flat piece; each of its two keys has half of it as it bends (strip_half), wherever the case makes room
-# for that key's board. Only the U-shaped joints in front of the bottom row and the inner column's arm have no such
-# shape in the layout: they stay flat with the nearest key, and stage 03 makes room for their bend.
-ON_STRIP = 1e-4  # mm: board this close beside a strip's outline is on the strip, as its own sides are
+# ---------------------------------------------------------------- the boards as they lie
+# What the case holds of a board is flat in a key's plane: the keys' islands, the clips' lips and the area with the
+# connectors. Each neck, bridge and arm is a strip that bends along its curve, and each of its two keys has half of it.
+# The rest is loose: small corners beside the strips, and one joint, the plate that joins the W, E and R columns' bottom
+# keys to the connectors (board_layouts.BentBoard).
 STRIP_STEP = 0.5  # mm along a strip between its solid's cross sections: within 0.002 mm of its curve
+LOOSE_STEP = 0.5  # mm between the points of a loose part's solid
+JOIN = 0.05  # mm that a loose part's solid reaches into the board around it, so that no film is left between them
 
 
-def bent_strips(layout):
-    keys = {kid: dict(T=BOARD_KEYS[kid]['T'], pose=key['pose']) for kid, key in layout['keys'].items()}
-    return [(strip, keys) for strip in read_strips(layout)]
+@dataclass
+class LoosePart:
+    """A loose part of a board: its keys, its board (BentBoard) and its area there (BentBoard.loose_parts)."""
+
+    keys: list
+    board: BentBoard
+    area: Polygon
+
+    def is_same(self, other):
+        """Whether it lies where another one does, as most are on the left and the right board."""
+        same = self.keys == other.keys and abs(self.area.area - other.area.area) < 1e-3
+        if same:
+            ends = []
+            for part in (self, other):
+                corners = np.asarray(part.area.exterior.coords)
+                places = part.board.place(np.c_[corners, np.zeros(len(corners))])
+                ends.append([places.min(0), places.max(0)])
+            same = np.allclose(*ends, rtol=0, atol=1e-3)
+        return same
+
+
+@dataclass
+class BoardParts:
+    """The parts of some boards as they lie. held: by key, what lies flat in its plane, in its local coordinates;
+    strips: those that bend between two keys, each with its board's keys (T, pose); loose: the loose parts."""
+
+    held: dict
+    strips: list
+    loose: list
+
+    def joints(self):
+        """The loose parts that are joints between keys."""
+        return [part for part in self.loose if len(part.keys) > 1]
+
+
+def board_parts_of(layouts):
+    held, strips, loose = {}, [], []
+    for layout in layouts:
+        board = BentBoard(layout, {kid: BOARD_KEYS[kid]['T'] for kid in layout['keys']})
+        bent = shapely.union_all(board.strip_areas.geometries)
+        for kid, key in board.keys.items():
+            flat = shapely.union_all([area for owner, area in board.held if owner == kid])
+            flat = flat.intersection(board.outline).difference(bent)
+            held[kid] = shapely.transform(flat, lambda points: flat_to_local(key['pose'], points))
+        strips += [(strip, board.keys) for strip in board.strips]
+        loose += [LoosePart(keys, board, area) for keys, area in board.loose_parts()]
+    return BoardParts(held, strips, loose)
 
 
 def same_strip(a, b):
@@ -180,11 +222,21 @@ def same_strip(a, b):
     return (a.key, a.other) == (b.key, b.other) and np.allclose(*shapes, rtol=0, atol=1e-6)
 
 
-left_strips = bent_strips(well_layout) + bent_strips(thumb_layout)
-right_strips = bent_strips(right_well_layout) + bent_strips(right_thumb_layout) if BOARD_UNION else []
-BENT_STRIPS = left_strips + [
-    (strip, keys) for strip, keys in right_strips if not any(same_strip(strip, left) for left, _ in left_strips)
-]
+def both_boards(left, right):
+    """The parts of both halves' boards, those that they share once."""
+    held = {
+        kid: shapely.make_valid(shapely.union_all([piece, right.held[kid]], grid_size=PIECE_PRECISION))
+        for kid, piece in left.held.items()
+    }
+    left_strips = [strip for strip, _ in left.strips]
+    strips = [(strip, keys) for strip, keys in right.strips if not any(same_strip(strip, own) for own in left_strips)]
+    loose = [part for part in right.loose if not any(part.is_same(own) for own in left.loose)]
+    return BoardParts(held, left.strips + strips, left.loose + loose)
+
+
+left_board = board_parts_of([well_layout, thumb_layout])
+right_board = board_parts_of([right_well_layout, right_thumb_layout]) if BOARD_UNION else None
+BOARDS = both_boards(left_board, right_board) if BOARD_UNION else left_board
 
 
 def strip_half_places(strip, kid, grow=0.0):
@@ -215,83 +267,20 @@ def strip_half(strip, keys, kid, grow=0.0):
     return solid_from_mesh(points, np.array(faces))
 
 
-def strip_halves(kid, grow=0.0, strips=BENT_STRIPS):
+def strip_halves(kid, grow=0.0, parts=BOARDS):
     """The halves of the strips on a key's side, in the world, grown by `grow` all round."""
-    halves = [strip_half(strip, keys, kid, grow) for strip, keys in strips if kid in (strip.key, strip.other)]
+    halves = [strip_half(strip, keys, kid, grow) for strip, keys in parts.strips if kid in (strip.key, strip.other)]
     return m3.Manifold.batch_boolean(halves or [m3.Manifold()], m3.OpType.Add)
 
 
-# ---------------------------------------------------------------- pieces of board
-def stiff_regions(well, thumbs):
-    """Parts of the boards that belong to one key even where another is nearer: those with the cable
-    connectors. Returns them by key, for each board.
-    """
-    strip_key, zone_key = 'c3r4', 'U2'
-    strip_pose, zone_pose = well['keys'][strip_key]['pose'], thumbs['keys'][zone_key]['pose']
-    strip = [Polygon(local_to_flat(strip_pose, well['strip'][part])) for part in ('poly', 'spine')]
-    zone = Polygon(local_to_flat(zone_pose, thumbs['zone']['poly']))
-    return {strip_key: unary_union(strip)}, {zone_key: zone}
-
-
-def board_pieces(layout, board, stiff):
-    """Divide a board, without its strips that bend, among its keys: each key gets the squares nearest to its island."""
-    outline = Polygon(layout['outline'][0], layout['outline'][1:]).buffer(0)
-    ids = [kid for kid in BOARD_KEYS if BOARD_KEYS[kid]['board'] == board]
-    islands = [
-        Polygon(local_to_flat(layout['keys'][kid]['pose'], BOARD_KEYS[kid]['island']))
-        for kid in ids
-    ]
-    # cover the board with small squares, and give each to the nearest island
-    g = PIECE_GRID
-    x0, y0, x1, y1 = outline.bounds
-    grid = np.meshgrid(np.arange(x0 - g, x1 + g, g), np.arange(y0 - g, y1 + g, g))
-    x, y = grid[0].ravel(), grid[1].ravel()
-    on_board = shapely.intersects_xy(outline.buffer(g), x, y)
-    x, y = x[on_board], y[on_board]
-    points = shapely.points(x, y)
-    nearest = np.argmin(np.vstack([shapely.distance(island, points) for island in islands]), 0)
-    taken = unary_union(list(stiff.values())).buffer(0.01)
-    bent = unary_union([strip.flat(keys[strip.key]['pose']).buffer(ON_STRIP) for strip, keys in bent_strips(layout)])
-    pieces = {}
-    for i, kid in enumerate(ids):
-        kx, ky = x[nearest == i], y[nearest == i]
-        squares = shapely.box(kx - g / 2, ky - g / 2, kx + g / 2, ky + g / 2)
-        piece = shapely.coverage_union_all(squares).intersection(outline).difference(taken)
-        if kid in stiff:
-            piece = unary_union([piece, stiff[kid].intersection(outline.buffer(0.01))])
-        pieces[kid] = shapely.make_valid(piece.difference(bent).buffer(0))
-    return pieces
-
-
-def layout_pieces(well, thumbs):
-    well_stiff, thumb_stiff = stiff_regions(well, thumbs)
-    return {**board_pieces(well, 'well', well_stiff), **board_pieces(thumbs, 'thumb', thumb_stiff)}
-
-
-def right_pieces_in_left_layout():
-    """The pieces of the mirrored right boards, each moved to its key's place on the left board."""
-    poses = {
-        kid: lay['keys'][kid]['pose']
-        for lay in (right_well_layout, right_thumb_layout)
-        for kid in lay['keys']
-    }
-
-    def moved(kid, piece):
-        left, right = BOARD_KEYS[kid]['pose'], poses[kid]
-        return shapely.transform(piece, lambda P: local_to_flat(left, flat_to_local(right, P)))
-
-    return {
-        kid: moved(kid, piece)
-        for kid, piece in layout_pieces(right_well_layout, right_thumb_layout).items()
-    }
-
-
-left_flat_pieces = layout_pieces(well_layout, thumb_layout)
-right_flat_pieces = right_pieces_in_left_layout() if BOARD_UNION else {}
-flat_pieces = {}
-for kid, piece in left_flat_pieces.items():
-    right_piece = [right_flat_pieces[kid]] if kid in right_flat_pieces else []
-    flat_pieces[kid] = shapely.make_valid(shapely.union_all([piece] + right_piece, grid_size=PIECE_PRECISION))
+def loose_solid(part, grow=0.0):
+    """A loose part of a board, as it bends, in the world, grown by `grow` all round."""
+    if grow:
+        area = part.area.buffer(grow, quad_segs=8)  # round corners: its own can be sharp, beside a strip
+    else:
+        area = part.area.buffer(JOIN).intersection(part.board.outline)
+    flat = slab(np.eye(4), area, -BOARD_HALF - grow, BOARD_HALF + grow)
+    return flat.refine_to_length(LOOSE_STEP).warp_batch(lambda points: part.board.place_beside(points, part.area))
 
 
 # ---------------------------------------------------------------- solids in local coordinates
@@ -305,36 +294,29 @@ def board_box(kid, cx, cy, width, depth, z0, z1):
     return board_slab(kid, shapely.box(cx - half_w, cy - half_d, cx + half_w, cy + half_d), z0, z1)
 
 
-def piece_to_local(kid, piece):
-    pose = BOARD_KEYS[kid]['pose']
-    return shapely.transform(piece, lambda P: flat_to_local(pose, P))
+def board_solid(kid, grow=0.0, parts=BOARDS, corners='mitre', without=None):
+    """A key's parts of the boards as they lie, in the world, grown by `grow` all round: what lies flat in its plane
+    (less the local polygon `without`), its halves of the strips, and its loose parts."""
+    held = parts.held[kid] if without is None else parts.held[kid].difference(without)
+    held = held.buffer(grow, join_style=corners, quad_segs=8) if grow else held
+    loose = [loose_solid(part, grow) for part in parts.loose if part.keys == [kid]]
+    return m3.Manifold.batch_boolean(
+        [board_slab(kid, held, -BOARD_HALF - grow, BOARD_HALF + grow), strip_halves(kid, grow, parts), *loose],
+        m3.OpType.Add,
+    )
+
+
+def boards_solid(kids=BOARD_KEYS, grow=0.0, parts=BOARDS, corners='mitre'):
+    """All that the boards have at some keys, as board_solid, with the joints between those and others."""
+    solids = [board_solid(kid, grow, parts, corners) for kid in kids]
+    solids += [loose_solid(part, grow) for part in parts.joints() if set(part.keys) & set(kids)]
+    return m3.Manifold.batch_boolean(solids, m3.OpType.Add)
 
 
 # ---------------------------------------------------------------- boards beside the other board's plates
 # Each key's plate is part of the case, so it stays SKIN_MIN from the boards. The keys' own boards lie under
 # their plates, but one board can pass beside a key of the other (the thumb board's zone behind U2 beside
 # c6's plates): that only the key layout sets, so it is measured here, before anything is built.
-def board_surface_points(kid, step=0.2):
-    """Points on both faces and the edges of a key's piece of board, and of its halves of the strips, in the world."""
-    region = piece_to_local(kid, flat_pieces[kid])
-    x0, y0, x1, y1 = region.bounds
-    grid = np.meshgrid(np.arange(x0, x1 + step, step), np.arange(y0, y1 + step, step))
-    inside = shapely.contains_xy(region, grid[0].ravel(), grid[1].ravel())
-    flat = [np.c_[grid[0].ravel()[inside], grid[1].ravel()[inside]]]
-    for polygon in polygons_of(region):
-        for ring in [polygon.exterior, *polygon.interiors]:
-            flat.append(np.asarray(ring.segmentize(step / 2).coords, float))
-    flat = np.vstack(flat)
-    faces = [np.c_[flat, np.full(len(flat), z), np.ones(len(flat))] for z in (-BOARD_HALF, BOARD_HALF)]
-    points = [(np.vstack(faces) @ BOARD_KEYS[kid]['T'].T)[:, :3]]
-    for strip, keys in BENT_STRIPS:
-        if kid in (strip.key, strip.other):
-            across = np.linspace(-strip.width / 2, strip.width / 2, int(np.ceil(strip.width / step)) + 1)
-            section = [(w, z) for w in across for z in (-BOARD_HALF, BOARD_HALF)]
-            points.append(strip_points(strip, keys, strip_half_places(strip, kid), section))
-    return np.vstack(points)
-
-
 def nearest_to_plate(key, points):
     """The distance from a key's plate (its 18 mm square, or longer for a longer key) to the nearest of the
     points, and that point in the key's axes."""
@@ -350,7 +332,7 @@ def check_boards_beside_plates():
     """Stop if a board comes closer than SKIN_MIN to a plate of a key on the other board."""
     worst = (np.inf, None, None, None)
     for kid in BOARD_KEYS:
-        points = board_surface_points(kid)
+        points = mesh_from_solid(boards_solid([kid]).refine_to_length(0.4)).vertices
         for plate_kid, plate_key in KEY.items():
             if plate_kid in BOARD_KEYS and BOARD_KEYS[plate_kid]['board'] != BOARD_KEYS[kid]['board']:
                 gap, where = nearest_to_plate(plate_key, points)

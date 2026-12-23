@@ -97,10 +97,7 @@ def board_without_lips(kid):
     lips = [lip.poly.buffer(0.01) for lip in left_lips + extra_right_lips if lip.kid == kid] or [
         Polygon()
     ]
-    region = piece_to_local(kid, flat_pieces[kid]).difference(unary_union(lips))
-    region = region.buffer(TAB_BOARD_GAP, join_style=2)
-    slab = board_slab(kid, region, -BOARD_HALF - TAB_BOARD_GAP, BOARD_HALF + TAB_BOARD_GAP)
-    return slab + strip_halves(kid, TAB_BOARD_GAP)
+    return board_solid(kid, TAB_BOARD_GAP, without=unary_union(lips))
 
 
 def island_with_parts(kid):
@@ -114,8 +111,9 @@ def contains_point(solid, point):
 
 key_spaces = m3.Manifold.batch_boolean([key_space(key) for key in KEYS], m3.OpType.Add)
 clip_keep_out = m3.Manifold.batch_boolean(
-    [board_without_lips(kid) for kid in flat_pieces]
-    + [island_with_parts(kid) for kid in flat_pieces]
+    [board_without_lips(kid) for kid in BOARD_KEYS]
+    + [loose_solid(part, TAB_BOARD_GAP) for part in BOARDS.joints()]
+    + [island_with_parts(kid) for kid in BOARD_KEYS]
     + [room for *_, room in connector_rooms]
     + lip_rooms,
     m3.OpType.Add,

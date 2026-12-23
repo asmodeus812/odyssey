@@ -38,8 +38,7 @@ Provides: STEPS, step_walls             the steps; their walls behind the number
                                         for stage 09
           all_part_samples              points on the boards, sockets, connectors and bends' rooms, and the
                                         cover each keeps, for stages 07 and 09
-          FLEX_CLEARANCE, BEND_REACH, grown_board, contacts, bend_hull
-                                        the boards' clearance and bends
+          FLEX_CLEARANCE                the boards' clearance
           connectors, connector_room    the connectors; the room for one
           part_movers                   the settings that move the parts of some keys up or down
           MIN_STEP_HEIGHT, STEP_ROUND, STATION_SPACING, FACE_BEND, MERGE_DISTANCE, STEP_CAP_GAP,
@@ -61,7 +60,7 @@ Provides: STEPS, step_walls             the steps; their walls behind the number
           past_c1_x                     x just past column c1
           piece_rooms                   by key id: the clearance of its piece (the boards' rooms, at the end)
           piece_solids, all_boards      the boards' exact solids: one per key / all
-          board_bends                   dicts with the keys a and b, the room m and the bend itself part
+          board_bends                   what bends between the keys: bend_rooms' dicts
           connector_rooms               (name, key id, clearance solid) of each connector
           left_lips, extra_right_lips   the left boards' lips; the right ones that lie elsewhere
           lip_rooms                     clearance of left_lips + extra_right_lips
@@ -319,68 +318,27 @@ def part_samples(keys):
     boards, sockets = [], []
     for key in keys:
         i = key['id']
-        boards.append(board_slab(i, piece_to_local(i, flat_pieces[i]), -BOARD_HALF, BOARD_HALF) + strip_halves(i))
+        boards.append(board_solid(i))
         island = Polygon(BOARD_KEYS[i]['island']).buffer(-case_steps.SOCKET_INSET)
         sockets.append(board_slab(i, island, -BOARD_HALF - case_steps.SOCKET_HEIGHT, -BOARD_HALF))
     return solid_samples(boards + sockets, 0.02)
 
 
-# The boards' bends, as the boards' rooms (below) make room for them and stage 13 measures them
 FLEX_CLEARANCE = STEP_RULE.FLEX_CLEARANCE  # clearance around the boards
-BEND_REACH = setting('FX_JB', 2.5)  # a bend covers this much of both pieces
-
-
-def grown_board(kid, piece):
-    """A flat piece of a key's board and its halves of the strips, with clearance around them."""
-    region = piece_to_local(kid, piece).buffer(FLEX_CLEARANCE, join_style=2)
-    slab = board_slab(kid, region, -BOARD_HALF - FLEX_CLEARANCE, BOARD_HALF + FLEX_CLEARANCE)
-    return slab + strip_halves(kid, FLEX_CLEARANCE)
-
-
-def contacts(a, b):
-    """Where the flat pieces of two keys meet on the flat board: at the U-shaped joints, which are no strips."""
-    regions = []
-    same_board = BOARD_KEYS[a]['board'] == BOARD_KEYS[b]['board']
-    if same_board and flat_pieces[a].distance(flat_pieces[b]) <= 0.05:
-        overlap = flat_pieces[a].buffer(0.05).intersection(flat_pieces[b].buffer(0.05))
-        regions = [q for q in polygons_of(overlap) if q.area >= 0.05]
-    return regions
-
-
-def ball_corners(radius, segments=24):
-    """The corners of a ball whose faces touch the round ball of radius from outside: a hull of copies of it holds all
-    that is within radius of the hull's corners."""
-    ball = m3.Manifold.sphere(1.0, segments).to_mesh()
-    corners, faces = np.asarray(ball.vert_properties)[:, :3], np.asarray(ball.tri_verts)
-    a, b, c = corners[faces[:, 0]], corners[faces[:, 1]], corners[faces[:, 2]]
-    normals = np.cross(b - a, c - a)
-    inner = np.abs((normals * a).sum(1) / np.linalg.norm(normals, axis=1)).min()
-    return corners * (radius / inner)
-
-
-FLEX_BALL = ball_corners(FLEX_CLEARANCE)
-
-
-def bend_hull(a, b, contact, grown=True):
-    """The hull of the two pieces' ends where they meet: the bend itself. grown: the room for the bend, all that is
-    within FLEX_CLEARANCE of it (the hull with that ball at each corner), which the top and the floor keep BEND_COVER
-    below them (all_part_samples) and stage 13 makes room for.
-    """
-    near = contact.buffer(BEND_REACH)
-    ends = []
-    for kid in (a, b):
-        piece = flat_pieces[kid].intersection(near)
-        ends.append(board_slab(kid, piece_to_local(kid, piece), -BOARD_HALF, BOARD_HALF))
-    bend = m3.Manifold.batch_boolean(ends, m3.OpType.Add).hull()
-    if grown:
-        corners = np.asarray(bend.to_mesh().vert_properties)[:, :3]
-        bend = m3.Manifold.hull_points((corners[:, None, :] + FLEX_BALL[None]).reshape(-1, 3))
-    return bend
 
 
 def strip_bend_solid(strip, keys, grow=0.0):
     """A strip that bends between two keys, whole."""
     return strip_half(strip, keys, strip.key, grow) + strip_half(strip, keys, strip.other, grow)
+
+
+def bend_rooms():
+    """The rooms for what bends between keys, all that is within FLEX_CLEARANCE of it: of each strip and of each loose
+    joint (BoardParts.joints). The top and the floor keep BEND_COVER over them (all_part_samples), and stage 13 makes
+    room for them. As dicts: name, the keys kids, the room m."""
+    bends = [((strip.key, strip.other), strip_bend_solid(strip, keys, FLEX_CLEARANCE)) for strip, keys in BOARDS.strips]
+    bends += [(part.keys, loose_solid(part, FLEX_CLEARANCE)) for part in BOARDS.joints()]
+    return [dict(name='bend ' + '|'.join(kids), kids=list(kids), m=room) for kids, room in bends]
 
 
 # ---------------------------------------------------------------- connectors
@@ -452,16 +410,10 @@ def all_part_samples():
     cover that the top (stage 07) and the floor (stage 09) keep above each (case_steps.rule): BOARD_COVER,
     and BEND_COVER over the bends' rooms.
     """
-    ids = list(flat_pieces)
-    bends = [
-        bend_hull(a, b, contact)
-        for i, a in enumerate(ids)
-        for b in ids[i + 1 :]
-        for contact in contacts(a, b)
-    ] + [strip_bend_solid(strip, keys, FLEX_CLEARANCE) for strip, keys in BENT_STRIPS]
+    bends = [bend['m'] for bend in bend_rooms()]
     # rooms of their own: measuring the shared ones here would change how later stages join them
     rooms = [connector_room(c) for c in connectors]
-    board_points = np.vstack([part_samples([dict(id=kid) for kid in ids]), solid_samples(rooms, 0.02)])
+    board_points = np.vstack([part_samples([dict(id=kid) for kid in BOARD_KEYS]), solid_samples(rooms, 0.02)])
     bend_points = solid_samples(bends, 0.02)
     covers = np.r_[np.full(len(board_points), BOARD_COVER), np.full(len(bend_points), BEND_COVER)]
     return np.r_[board_points, bend_points], covers
@@ -996,8 +948,8 @@ joined_opening = orient(Polygon(joined_opening.exterior), 1.0)
 # are the switch's socket (1.85 mm), smaller parts, and the switch's pins (2.7 mm).
 #
 # A board needs space (its "room") for:
-#   pieces      each key's piece of board, with its parts
-#   bends       the strips that bend between two pieces (stage 02), and the places where two pieces meet
+#   pieces      each key's part of the board (stage 02's board_solid), with what is on it
+#   bends       what bends between the keys (bend_rooms)
 #   connectors  the cable connectors, and their solder joints on the other side
 #   lips        ledges on the board's edge. Clips hold some of them (stage 14), and others lie in
 #               pockets. Hooks also hold the thumb board's back edge (stage 14).
@@ -1018,30 +970,12 @@ def grown_island(kid):
     )
 
 
-piece_rooms, piece_solids = {}, []
-for kid, piece in flat_pieces.items():
-    piece_solids.append(board_slab(kid, piece_to_local(kid, piece), -BOARD_HALF, BOARD_HALF) + strip_halves(kid))
-    piece_rooms[kid] = grown_board(kid, piece) + grown_island(kid)
+piece_solids = {kid: board_solid(kid) for kid in BOARD_KEYS}
+piece_rooms = {kid: board_solid(kid, FLEX_CLEARANCE) + grown_island(kid) for kid in BOARD_KEYS}
 
 
 # ---------------------------------------------------------------- bends
-board_bends = []
-piece_ids = list(flat_pieces)
-for i, a in enumerate(piece_ids):
-    for b in piece_ids[i + 1 :]:
-        board_bends += [
-            dict(a=a, b=b, m=bend_hull(a, b, contact), part=bend_hull(a, b, contact, grown=False))
-            for contact in contacts(a, b)
-        ]
-board_bends += [
-    dict(
-        a=strip.key,
-        b=strip.other,
-        m=strip_bend_solid(strip, keys, FLEX_CLEARANCE),
-        part=strip_bend_solid(strip, keys),
-    )
-    for strip, keys in BENT_STRIPS
-]
+board_bends = bend_rooms()
 
 # ---------------------------------------------------------------- connectors (listed above)
 connector_rooms = [(c.name, c.kid, connector_room(c)) for c in connectors]
@@ -1156,16 +1090,6 @@ def thumb_slide():
     return m3.Manifold.batch_boolean(swept, m3.OpType.Add)
 
 
-def in_plan(kid, region, z):
-    """The outline, seen from above, of a local polygon of a key at a local height."""
-    to_world = BOARD_KEYS[kid]['T']
-
-    def project(points):
-        return (np.c_[points, np.full(len(points), z), np.ones(len(points))] @ to_world.T)[:, :2]
-
-    return shapely.transform(region.buffer(FLEX_CLEARANCE, join_style=2), project)
-
-
 thumb_slide_room = thumb_slide()
 flex_room = m3.Manifold.batch_boolean(
     [
@@ -1177,20 +1101,16 @@ flex_room = m3.Manifold.batch_boolean(
     ],
     m3.OpType.Add,
 )
-all_boards = m3.Manifold.batch_boolean(piece_solids, m3.OpType.Add)
+all_boards = boards_solid()
 flex_plan = unary_union(
     [
-        in_plan(kid, piece_to_local(kid, flat_pieces[kid]), BOARD_HALF + FLEX_CLEARANCE)
-        for kid in flat_pieces
+        Polygon(ring)
+        for room in [*piece_rooms.values(), *(bend['m'] for bend in board_bends)]
+        for ring in room.project().to_polygons()
     ]
-    + [
-        in_plan(kid, Polygon(BOARD_KEYS[kid]['island']), -BOARD_HALF - PARTS_DEPTH - FLEX_CLEARANCE)
-        for kid in flat_pieces
-    ]
-    + [Polygon(ring) for bend in board_bends for ring in bend['m'].project().to_polygons()]
 )
 print(
-    'flex: %d pieces, %d bend hulls, %d connectors, %d lips (%d tabbed); clearance %.0f mm3, board'
+    'flex: %d pieces, %d bends, %d connectors, %d lips (%d tabbed); clearance %.0f mm3, board'
     ' %.0f mm3; %.1fs'
     % (
         len(piece_rooms),

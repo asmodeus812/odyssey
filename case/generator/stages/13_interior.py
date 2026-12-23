@@ -225,11 +225,11 @@ def named_board_parts():
     cover (case_steps.rule), a board with its socket, a connector's room, a bend's room."""
     socket_bottom = -BOARD_HALF - 1.85
     parts = []
-    for kid, solid in zip(flat_pieces, piece_solids):
+    for kid, solid in piece_solids.items():
         island = Polygon(BOARD_KEYS[kid]['island']).buffer(-0.3)
         parts.append((kid, [kid], solid + board_slab(kid, island, socket_bottom, -BOARD_HALF)))
     parts += [(name, [kid], room) for name, kid, room in connector_rooms]
-    parts += [('bend %s|%s' % (bend['a'], bend['b']), [bend['a'], bend['b']], bend['m']) for bend in board_bends]
+    parts += [(bend['name'], bend['kids'], bend['m']) for bend in board_bends]
     return parts
 
 
@@ -467,10 +467,11 @@ open_interior = m3.Manifold.batch_boolean([
 open_interior = (open_interior - m3.Manifold.batch_boolean([keep for keep, _ in step_keeps], m3.OpType.Add)
                  + m3.Manifold.batch_boolean([band for _, band in step_keeps], m3.OpType.Add)) ^ inside_walls
 inside_walls = None
-# A key's own board lies flat, 0.3 mm below its holder, but a strip rises from it as it bends, under the holder's edge:
-# there the holder keeps the boards' clearance as the rest of the case does.
+# A key's own board lies flat, 0.3 mm below its holder, but what bends rises from it, under the holder's edge: there the
+# holder keeps the boards' clearance as the rest of the case does.
 all_holders = m3.Manifold.batch_boolean(holders, m3.OpType.Add) - m3.Manifold.batch_boolean(
-    [strip_halves(kid, SKIN_BOARD_GAP) for kid in flat_pieces], m3.OpType.Add)
+    [strip_halves(kid, SKIN_BOARD_GAP) for kid in BOARD_KEYS]
+    + [loose_solid(part, SKIN_BOARD_GAP) for part in BOARDS.loose], m3.OpType.Add)
 
 
 def collar(key, depth=COLLAR_DEPTH):
@@ -581,22 +582,19 @@ def lip_pockets():
     return m3.Manifold.batch_boolean(pockets, m3.OpType.Add) ^ below_walls
 
 
-# Around the boards: each key's piece of board, with its halves of the strips as they bend, and its socket, grown by
-# SKIN_BOARD_GAP all round. The holders make room for the strips too (all_holders above). The grid's interior top keeps
+# Around the boards as they lie (stage 02) and the sockets: grown by SKIN_BOARD_GAP all round. The holders make room for
+# what bends too (all_holders above). The grid's interior top keeps
 # that gap over the boards, but beside a board's edge its wall falls between the grid's corners, up to a grid square
 # nearer. The room is exact: every edge keeps the gap. It stays SKIN_MIN below the visible surface, as that keeps
 # BOARD_COVER (SKIN_MIN + SKIN_BOARD_GAP) to the boards and their sockets (case_steps.rule, stage 20's check).
-def room_around(kid):
-    region = piece_to_local(kid, flat_pieces[kid]).buffer(SKIN_BOARD_GAP, quad_segs=8)
+def socket_room(kid):
     island = Polygon(BOARD_KEYS[kid]['island']).buffer(SKIN_BOARD_GAP - case_steps.SOCKET_INSET, quad_segs=8)
-    return (board_slab(kid, region, -BOARD_HALF - SKIN_BOARD_GAP, BOARD_HALF + SKIN_BOARD_GAP)
-            + strip_halves(kid, SKIN_BOARD_GAP)
-            + board_slab(kid, island, -BOARD_HALF - case_steps.SOCKET_HEIGHT - SKIN_BOARD_GAP,
-                         -BOARD_HALF))
+    return board_slab(kid, island, -BOARD_HALF - case_steps.SOCKET_HEIGHT - SKIN_BOARD_GAP, -BOARD_HALF)
 
 
 channel_cut, lip_pocket_cut = ribbon_channels(), lip_pockets()
-board_rooms = m3.Manifold.batch_boolean([room_around(kid) for kid in flat_pieces], m3.OpType.Add)
+board_rooms = m3.Manifold.batch_boolean(
+    [boards_solid(grow=SKIN_BOARD_GAP, corners='round'), *map(socket_room, BOARD_KEYS)], m3.OpType.Add)
 below_walls = None
 interior_cuts = (
     m3.Manifold.batch_boolean([hollow, lip_pocket_cut, channel_cut, board_rooms], m3.OpType.Add) - all_holders

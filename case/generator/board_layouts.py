@@ -1,7 +1,7 @@
 """The boards' layouts (pcb/well and pcb/thumbs layout_<side>.json): a right board's mirrored into the left half's
 frame, a key's points on the flat board and on its own piece, and the strips of board that bend between two keys as they
-lie in the case. Shared by the case (stage 02), thumb_way_in and the 3D model of the bent boards (place_pcb.py), which
-also takes from here how the rest of a board lies (BentBoard).
+lie in the case, and how a whole board does (BentBoard). Shared by the case (stage 02), thumb_way_in and the 3D model of
+the bent boards (place_pcb.py).
 """
 
 import os
@@ -247,6 +247,30 @@ class BentBoard:
         held = shapely.union_all(self.held_areas.geometries).difference(shapely.union_all(self.strip_areas.geometries))
         return self.outline.difference(held)
 
+    def loose_parts(self):
+        """The parts of the flat board that are loose: (keys, area) of each. A joint between keys that no strips join,
+        as the plate to the connectors, has those keys; a part beside a strip or at one key has the key nearest to it.
+        """
+        parts = []
+        for area in shapely.get_parts(self.bending().difference(shapely.union_all(self.strip_areas.geometries))):
+            if area.area > 1e-3:
+                touched = self.held_areas.query(area, predicate='dwithin', distance=0.01)
+                keys = sorted({self.held[i][0] for i in touched})
+                if self.joined_by_strips(keys):
+                    keys = list(self.held_key(np.array(area.representative_point().coords)))
+                parts.append((keys, area))
+        return parts
+
+    def joined_by_strips(self, keys):
+        """Whether strips between these keys join them all (or there is only one)."""
+        joined = set(keys[:1])
+        for _ in keys:
+            for strip in self.strips:
+                pair = {strip.key, strip.other}
+                if pair & joined and pair <= set(keys):
+                    joined |= pair
+        return joined == set(keys)
+
     def held_key(self, points):
         """The key in whose plane the held part nearest to each point (x, y on the flat board) is."""
         nearest = self.held_areas.nearest(shapely.points(points[:, :2]))
@@ -309,28 +333,36 @@ class BentBoard:
             placed[~known] = spsolve((loose.T @ loose).tocsc(), -loose.T @ (fixed @ placed[known]))
         self.middle = np.full((*on_board.shape, 3), np.nan)
         self.middle[on_board] = placed
-        along_y, along_x = (slopes(self.middle, axis) for axis in (0, 1))
-        normal = np.cross(along_x, along_y)
+        self.along_y, self.along_x = (slopes(self.middle, axis) / GRID for axis in (0, 1))
+        normal = np.cross(self.along_x, self.along_y)
         self.normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True)
 
     def place(self, points):
         """Points of the flat board (x, y, z from the middle of the board), in the case."""
         placed, known = self.place_known(points)
-        at = (points[~known, :2] - self.corner) / GRID
-        cell = np.clip(np.floor(at).astype(int), 0, np.array(self.middle.shape[1::-1]) - 2)
-        (u, v), (i, j) = (at - cell).T[:, :, None], cell.T
-
-        def between(grid):
-            front, back = (grid[row, i] * (1 - u) + grid[row, i + 1] * u for row in (j, j + 1))
-            return front * (1 - v) + back * v
-
-        normal = between(self.normal)
-        placed[~known] = between(self.middle) + points[~known, 2:] * (
+        normal = self.on_grid(self.normal, points[~known])
+        placed[~known] = self.on_grid(self.middle, points[~known]) + points[~known, 2:] * (
             normal / np.linalg.norm(normal, axis=1, keepdims=True)
         )
         if not np.isfinite(placed).all():
             raise ValueError('points beside the board: a bent board has no place for them')
         return placed
+
+    def place_beside(self, points, area):
+        """Points of a loose part of the flat board (area), as place, and points beside it: those go straight on from
+        its edge, the way it runs there."""
+        nearest = shapely.get_coordinates(shapely.shortest_line(area, shapely.points(points[:, :2])))[::2]
+        beside = points[:, :2] - nearest
+        along_x, along_y = (self.on_grid(along, nearest) for along in (self.along_x, self.along_y))
+        return self.place(np.c_[nearest, points[:, 2]]) + beside[:, :1] * along_x + beside[:, 1:] * along_y
+
+    def on_grid(self, values, points):
+        """The grid's values at points of the flat board, between the grid's points."""
+        at = (points[:, :2] - self.corner) / GRID
+        cell = np.clip(np.floor(at).astype(int), 0, np.array(self.middle.shape[1::-1]) - 2)
+        (u, v), (i, j) = (at - cell).T[:, :, None], cell.T
+        front, back = (values[row, i] * (1 - u) + values[row, i + 1] * u for row in (j, j + 1))
+        return front * (1 - v) + back * v
 
 
 def slopes(grid, axis):

@@ -333,9 +333,9 @@ class KeyTree:
         return sign, y_a, y_b, np.linalg.inv(self.frames[a]) @ self.frames[b]
 
     def add_bridge(self, a, b, y_a, width=BRIDGE_WIDTH):
-        """Add a bridge from the side of key a, at y_a, to key b (bridge_ends). Its length on the flat board, and the
-        curve that the case and the 3D model take, are those of the bridge that spaces the keys (spacing_kappa); how
-        tightly it bends is measured with what is free of it at each end.
+        """Add a bridge from the side of key a, at y_a, to key b (bridge_ends). Its length on the flat board is
+        that of the bridge that spaces the keys (spacing_kappa); how it bends, for the checks, the case and the 3D
+        model, is measured with what is free of it at each end.
         """
         sign, y_a, y_b, relative = self.bridge_ends(a, b, y_a, width)
         spaced = bridge_bend(relative, sign, y_a, y_b, width, SPACING_FREE)
@@ -355,7 +355,7 @@ class KeyTree:
             'bend_kappa': bend.kappa,
             'twist': math.degrees(bend.twist),
             'free': free,  # of its length, in a's island and in b's
-            'strip': strip_record(spaced, a, (island_edge(sign) - sign * SPACING_FREE[0], y_a), (sign, 0.0)),
+            'strip': strip_record(bend, a, (island_edge(sign) - sign * free[0], y_a), (sign, 0.0)),
         }
         self.joints.append(Joint('bridge', a, b, info))
 

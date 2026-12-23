@@ -80,21 +80,17 @@ if SETTINGS.get('FLEXDUMP'):
 MAX_BOARD_OVERLAP = 0.5  # mm3
 
 
-def exact_board(kid, pieces, strips=BENT_STRIPS):
-    return board_slab(kid, piece_to_local(kid, pieces[kid]), -BOARD_HALF, BOARD_HALF) + strip_halves(kid, strips=strips)
-
-
 def socket_under(kid, island, inset=0.3):
     """The space of a key's switch socket: simplified to its whole island."""
     region = Polygon(island).buffer(-inset)
     return board_slab(kid, region, -BOARD_HALF - SOCKET_DEPTH, -BOARD_HALF)
 
 
-def overlap_with_case(pieces, strips, layouts):
-    """How much of one half's boards is inside the case, as volumes."""
-    boards = m3.Manifold.batch_boolean([exact_board(kid, pieces, strips) for kid in pieces], m3.OpType.Add)
+def overlap_with_case(parts, layouts):
+    """How much of one half's boards (BoardParts) is inside the case, as volumes."""
+    boards = boards_solid(parts=parts)
     islands = {}
-    for kid in pieces:
+    for kid in BOARD_KEYS:
         layout = next(lay for lay in layouts if kid in lay['keys'])
         islands[kid] = island_of(layout, kid).exterior.coords
     sockets = m3.Manifold.batch_boolean(
@@ -106,14 +102,14 @@ def overlap_with_case(pieces, strips, layouts):
 
 
 def report_boards_in_case():
-    overlap = overlap_with_case(left_flat_pieces, left_strips, (well_layout, thumb_layout))
+    overlap = overlap_with_case(left_board, (well_layout, thumb_layout))
     print(
         'flex check: by side: left boards: exact board in the case %.3f mm3, board + sockets less holders'
         ' / clips %.3f mm3' % overlap
     )
     if overlap[1] > MAX_BOARD_OVERLAP:
-        volumes = ((body ^ exact_board(kid, left_flat_pieces, left_strips)).volume() for kid in left_flat_pieces)
-        by_key = sorted(zip(volumes, left_flat_pieces))[::-1]
+        volumes = ((body ^ boards_solid([kid], parts=left_board)).volume() for kid in BOARD_KEYS)
+        by_key = sorted(zip(volumes, BOARD_KEYS))[::-1]
         sys.exit(
             'the circuit boards do not fit: %.1f mm3 of them is inside the case, most under %s. The case comes nearest'
             ' the boards where it is low or narrow: higher rims (rim_side, rim_front, rim_back, rim_thumb) or wider'
@@ -121,13 +117,13 @@ def report_boards_in_case():
             ' board_clearance, make room, and so does [layout] closer to the defaults.'
             % (overlap[1], ', '.join('%s (%.1f mm3)' % (kid, volume) for volume, kid in by_key[:3] if volume > 0.005))
         )
-    if right_flat_pieces:
+    if right_board:
         print(
             'flex check: by side: right boards (mirrored, = in the right case): exact board in the case'
             ' %.3f mm3, board + sockets less holders / clips %.3f mm3'
-            % overlap_with_case(right_flat_pieces, right_strips, (right_well_layout, right_thumb_layout))
+            % overlap_with_case(right_board, (right_well_layout, right_thumb_layout))
         )
-    overlaps = [(kid, (body ^ exact_board(kid, flat_pieces)).volume()) for kid in flat_pieces]
+    overlaps = [(kid, (body ^ boards_solid([kid])).volume()) for kid in BOARD_KEYS]
     print(
         'flex check: exact board inside case material per key: '
         + ', '.join('%s %.2f mm3' % overlap for overlap in overlaps if overlap[1] > 0.005)
@@ -205,11 +201,11 @@ def sample_part(part):
 
 
 key_parts = {
-    kid: exact_board(kid, flat_pieces) + socket_under(kid, BOARD_KEYS[kid]['island'])
-    for kid in flat_pieces
+    kid: piece_solids[kid] + socket_under(kid, BOARD_KEYS[kid]['island'])
+    for kid in BOARD_KEYS
 }
 connector_parts = [(name, room) for name, _, room in connector_rooms]
-bend_parts = [('bend %s|%s' % (bend['a'], bend['b']), bend['m']) for bend in board_bends]
+bend_parts = [(bend['name'], bend['m']) for bend in board_bends]
 all_parts = list(key_parts.items()) + connector_parts + bend_parts
 # The cover that each part keeps below the visible surface (case_steps.rule, as stages 07 and 09 build it): BOARD_COVER
 # over a board with its socket and over a connector's room, BEND_COVER over a bend's room
@@ -415,8 +411,8 @@ def report_reach():
     open_count = len(open_pieces)
     open_pieces = None
     targets = []
-    for kid in flat_pieces:
-        middle = piece_to_local(kid, flat_pieces[kid]).representative_point().coords[0]
+    for kid in BOARD_KEYS:
+        middle = BOARDS.held[kid].representative_point().coords[0]
         targets.append((kid, (BOARD_KEYS[kid]['T'] @ [*np.asarray(middle), 0, 1])[:3]))
     for c in connectors:
         centre = [c.x, c.y, -BOARD_HALF - c.height / 2, 1]
@@ -465,7 +461,7 @@ def switch_solid(key):
 
 def section_layers():
     """What the pictures show: (solid, fill colour, edge colour, opacity, drawing order)."""
-    sockets = [socket_under(kid, BOARD_KEYS[kid]['island'], inset=1.0) for kid in flat_pieces]
+    sockets = [socket_under(kid, BOARD_KEYS[kid]['island'], inset=1.0) for kid in BOARD_KEYS]
     switches = [switch_solid(key) for key in KEYS]
     return (
         (body, '0.75', 'k', 1.0, 1),
