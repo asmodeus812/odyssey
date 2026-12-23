@@ -81,8 +81,8 @@ if SETTINGS.get('FLEXDUMP'):
 MAX_BOARD_OVERLAP = 0.5  # mm3
 
 
-def exact_board(kid, pieces):
-    return board_slab(kid, piece_to_local(kid, pieces[kid]), -BOARD_HALF, BOARD_HALF)
+def exact_board(kid, pieces, strips=BENT_STRIPS):
+    return board_slab(kid, piece_to_local(kid, pieces[kid]), -BOARD_HALF, BOARD_HALF) + strip_halves(kid, strips=strips)
 
 
 def socket_under(kid, island, inset=0.3):
@@ -91,10 +91,9 @@ def socket_under(kid, island, inset=0.3):
     return board_slab(kid, region, -BOARD_HALF - SOCKET_DEPTH, -BOARD_HALF)
 
 
-def overlap_with_case(pieces, layouts):
+def overlap_with_case(pieces, strips, layouts):
     """How much of one half's boards is inside the case, as volumes."""
-    necks = [s_neck_solid(joint) for joint in S_NECKS]  # the same on both halves
-    boards = m3.Manifold.batch_boolean([exact_board(kid, pieces) for kid in pieces] + necks, m3.OpType.Add)
+    boards = m3.Manifold.batch_boolean([exact_board(kid, pieces, strips) for kid in pieces], m3.OpType.Add)
     islands = {}
     for kid in pieces:
         layout = next(lay for lay in layouts if kid in lay['keys'])
@@ -108,13 +107,14 @@ def overlap_with_case(pieces, layouts):
 
 
 def report_boards_in_case():
-    overlap = overlap_with_case(left_flat_pieces, (well_layout, thumb_layout))
+    overlap = overlap_with_case(left_flat_pieces, left_strips, (well_layout, thumb_layout))
     print(
         'flex check: by side: left boards: exact board in the case %.3f mm3, board + sockets less holders'
         ' / clips %.3f mm3' % overlap
     )
     if overlap[1] > MAX_BOARD_OVERLAP:
-        by_key = sorted(((body ^ exact_board(kid, left_flat_pieces)).volume(), kid) for kid in left_flat_pieces)[::-1]
+        volumes = ((body ^ exact_board(kid, left_flat_pieces, left_strips)).volume() for kid in left_flat_pieces)
+        by_key = sorted(zip(volumes, left_flat_pieces))[::-1]
         sys.exit(
             'the circuit boards do not fit: %.1f mm3 of them is inside the case, most under %s. The case comes nearest'
             ' the boards where it is low or narrow: higher rims (rim_side, rim_front, rim_back, rim_thumb) or wider'
@@ -126,7 +126,7 @@ def report_boards_in_case():
         print(
             'flex check: by side: right boards (mirrored, = in the right case): exact board in the case'
             ' %.3f mm3, board + sockets less holders / clips %.3f mm3'
-            % overlap_with_case(right_flat_pieces, (right_well_layout, right_thumb_layout))
+            % overlap_with_case(right_flat_pieces, right_strips, (right_well_layout, right_thumb_layout))
         )
     overlaps = [(kid, (body ^ exact_board(kid, flat_pieces)).volume()) for kid in flat_pieces]
     print(

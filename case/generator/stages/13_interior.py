@@ -467,7 +467,10 @@ open_interior = m3.Manifold.batch_boolean([
 open_interior = (open_interior - m3.Manifold.batch_boolean([keep for keep, _ in step_keeps], m3.OpType.Add)
                  + m3.Manifold.batch_boolean([band for _, band in step_keeps], m3.OpType.Add)) ^ inside_walls
 inside_walls = None
-all_holders = m3.Manifold.batch_boolean(holders, m3.OpType.Add)
+# A key's own board lies flat, 0.3 mm below its holder, but a strip rises from it as it bends, under the holder's edge:
+# there the holder keeps the boards' clearance as the rest of the case does.
+all_holders = m3.Manifold.batch_boolean(holders, m3.OpType.Add) - m3.Manifold.batch_boolean(
+    [strip_halves(kid, SKIN_BOARD_GAP) for kid in flat_pieces], m3.OpType.Add)
 
 
 def collar(key, depth=COLLAR_DEPTH):
@@ -578,14 +581,16 @@ def lip_pockets():
     return m3.Manifold.batch_boolean(pockets, m3.OpType.Add) ^ below_walls
 
 
-# Around the boards: each key's piece of board and its socket, grown by SKIN_BOARD_GAP all round. The grid's interior
-# top keeps that gap over the boards, but beside a board's edge its wall falls between the grid's corners, up to a grid
-# square nearer. The room is exact: every edge keeps the gap. It stays SKIN_MIN below the visible surface, as that keeps
+# Around the boards: each key's piece of board, with its halves of the strips as they bend, and its socket, grown by
+# SKIN_BOARD_GAP all round. The holders make room for the strips too (all_holders above). The grid's interior top keeps
+# that gap over the boards, but beside a board's edge its wall falls between the grid's corners, up to a grid square
+# nearer. The room is exact: every edge keeps the gap. It stays SKIN_MIN below the visible surface, as that keeps
 # BOARD_COVER (SKIN_MIN + SKIN_BOARD_GAP) to the boards and their sockets (case_steps.rule, stage 20's check).
 def room_around(kid):
     region = piece_to_local(kid, flat_pieces[kid]).buffer(SKIN_BOARD_GAP, quad_segs=8)
     island = Polygon(BOARD_KEYS[kid]['island']).buffer(SKIN_BOARD_GAP - case_steps.SOCKET_INSET, quad_segs=8)
     return (board_slab(kid, region, -BOARD_HALF - SKIN_BOARD_GAP, BOARD_HALF + SKIN_BOARD_GAP)
+            + strip_halves(kid, SKIN_BOARD_GAP)
             + board_slab(kid, island, -BOARD_HALF - case_steps.SOCKET_HEIGHT - SKIN_BOARD_GAP,
                          -BOARD_HALF))
 

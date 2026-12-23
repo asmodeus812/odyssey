@@ -27,9 +27,9 @@ from trimesh.visual.material import PBRMaterial
 
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 sys.path.insert(0, os.path.join(REPO, 'tools', 'render'))
-sys.path.insert(0, os.path.join(REPO, 'pcb', 'lib'))
+sys.path.insert(0, os.path.join(REPO, 'case', 'generator'))
+from board_layouts import flat_to_local, read_strips, to_world  # noqa: E402
 from ctrl_pose import ctrl_pose  # noqa: E402
-from flex_layout import elastica_run  # noqa: E402
 
 BOARD_MID_Z = 0.255  # height of the middle of the board in its model
 PAGE_MARGIN = 20  # distance from a board to the corner of its KiCad page
@@ -86,103 +86,6 @@ def save_glb(path, parts):
 
 
 # ---------------------------------------------------------------- folding
-def to_key(pose, points):
-    """Points on the flat board, in the axes of a key."""
-    angle, x, y = pose
-    c, s = np.cos(angle), np.sin(angle)
-    return (np.asarray(points, float) - [x, y]) @ np.array([[c, -s], [s, c]])
-
-
-def from_key(pose, points):
-    """Points in the axes of a key, on the flat board."""
-    angle, x, y = pose
-    c, s = np.cos(angle), np.sin(angle)
-    return np.asarray(points, float) @ np.array([[c, s], [-s, c]]) + [x, y]
-
-
-@dataclass
-class Strip:
-    """A strip of board that bends between two keys (a joint's `strip` in the layout): it leaves `key`'s island at
-    `start` and runs `along` (in that key's axes) for `length` to `other`'s, bending and twisting as the layout
-    measured it (pcb/lib/flex_layout.py strip_record)."""
-
-    key: str
-    other: str
-    start: np.ndarray
-    along: np.ndarray
-    length: float
-    width: float
-    bend_start: np.ndarray
-    twist: float
-
-    @property
-    def side(self):
-        return np.array([-self.along[1], self.along[0]])
-
-    def flat(self, pose):
-        """Its outline on the flat board."""
-        half = self.width / 2
-        corners = [(0, -half), (self.length, -half), (self.length, half), (0, half)]
-        local = [self.start + u * self.along + w * self.side for u, w in corners]
-        return shapely.Polygon(from_key(pose, local))
-
-    def bend(self, u, w, z):
-        """Points of it, u along it, w across and z up from the middle of the board, where they are once it bends, in
-        its key's axes: along its curve (flex_layout's elastica), twisted about it evenly along its length."""
-        curve, _, _ = elastica_run(u, np.repeat(self.bend_start[None, :], len(u), axis=0))
-        along3, side3, up = np.r_[self.along, 0.0], np.r_[self.side, 0.0], np.array([0.0, 0.0, 1.0])
-        heading, twist = curve[:, 2:3], (self.twist * u / self.length)[:, None]
-        normal = -np.sin(heading) * along3 + np.cos(heading) * up
-        side = np.cos(twist) * side3 + np.sin(twist) * normal
-        normal = np.cos(twist) * normal - np.sin(twist) * side3
-        middle = np.r_[self.start, 0.0] + curve[:, :1] * along3 + curve[:, 1:2] * up
-        return middle + w[:, None] * side + z[:, None] * normal
-
-    def place(self, local, keys):
-        """Points of it in its key's axes as they lie flat (x, y, z from the middle of the board), in the case (keys:
-        FXK). The layout measures the strip as if it ran straight ahead, and the case holds some pieces a little lower
-        (stage 02), so its far end misses the other key's piece by a few tenths of a mm: that is spread along it, so
-        that it meets both pieces."""
-        flat = local[:, :2] - self.start
-        u, w, z = flat @ self.along, flat @ self.side, local[:, 2]
-        key, other = keys[self.key], keys[self.other]
-        bent = to_world(key, self.bend(u, w, z))
-        far = self.start + self.length * self.along + w[:, None] * self.side
-        far_flat = from_key(key['pose'], far)
-        meets = to_world(other, np.c_[to_key(other['pose'], far_flat), z])
-        misses = meets - to_world(key, self.bend(np.full(len(u), self.length), w, z))
-        share = np.clip(u / self.length, 0.0, 1.0)
-        share = share * share * (3 - 2 * share)  # 0 at its start, 1 at its end, level at both
-        return bent + share[:, None] * misses, np.linalg.norm(misses, axis=1).max(initial=0.0)
-
-
-def to_world(key, local):
-    """Points in a key's axes (z from the middle of the board), in the case. key: its FXK entry."""
-    return (np.c_[local, np.ones(len(local))] @ key['T'].T)[:, :3]
-
-
-def read_strips(layout_path):
-    """The strips that bend, as the layout measured them."""
-    with open(layout_path) as f:
-        joints = json.load(f)['joints']
-    strips = []
-    for joint in (j for j in joints if 'strip' in j):
-        record = joint['strip']
-        strips.append(
-            Strip(
-                record['key'],
-                joint['B'] if record['key'] == joint['A'] else joint['A'],
-                np.array(record['start']),
-                np.array(record['along']),
-                record['length'],
-                record['width'],
-                np.array(record['bend_start']),
-                record['twist'],
-            )
-        )
-    return strips
-
-
 def nearest_piece(points, pieces):
     """For each point on the flat board, the nearest piece and its distance."""
     points = shapely.points(points[:, 0], points[:, 1])
@@ -240,14 +143,15 @@ def fold_board(board, glb, layout_path, fold):
     offset_x, offset_y = page_offset(layout_path)
     ids = [key for key in fold['FLATP'] if keys[key]['board'] == board]
     pieces = [fold['FLATP'][key] for key in ids]
-    strips = read_strips(layout_path)
+    with open(layout_path) as f:
+        strips = read_strips(json.load(f))
     strip_outlines = [strip.flat(keys[strip.key]['pose']) for strip in strips]
 
     def to_flat(points):
         return np.c_[points[:, 0] - offset_x, offset_y + points[:, 1]]
 
     def to_local(key, points):
-        return np.c_[to_key(keys[key]['pose'], to_flat(points)), points[:, 2] - BOARD_MID_Z]
+        return np.c_[flat_to_local(keys[key]['pose'], to_flat(points)), points[:, 2] - BOARD_MID_Z]
 
     parts = {}
     most_missed = 0.0

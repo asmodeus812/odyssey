@@ -21,9 +21,10 @@ a piece called the spine connects them.
 To find the flat shape, the islands are unfolded one after the other, starting from c5r3. A neck gets
 the length that bends it the least (flex_layout.least_bend): the switches hold both its ends flat, and
 a neck a little longer bows, one a little shorter pulls straight. Its bend is the tightest along that
-curve, and where it bends both ways, an S-neck (pinky_number_row_back moves c0r0 and c1r0 back and
-below their column's arc), the layout file has its curve. At the other joints one island may end up
-higher than the other, so the joint bends into an S.
+curve. Where a key lies below its column's arc (pinky_number_row_back moves c0r0 and c1r0 back), the
+curve bends both ways, an S-neck. At the other joints one island may end up higher than the other, so
+the joint bends into an S. The layout file has each strip's curve (its `strip`), for the case and the
+3D model.
 
 Flat coordinates, in mm: x to the right, y to the back ("north"), seen from the keycaps. KiCad's y
 is the other way round.
@@ -152,7 +153,6 @@ LIP_CLEARANCE = 0.5  # gap from a lip to anything else
 
 KAPPA_MAX = BOARD_BENDS['safe']  # the tightest bend that the key layout gives a strip, rad/mm
 BEND_MAX = BOARD_BENDS[BOARD_BEND]  # the tightest the boards may have (board_bend); tighter than KAPPA_MAX: a warning
-S_STEP = 0.5  # mm between the points of a neck's curve in the layout file
 NUMBER_ROW = ('c0r0', 'c1r0')  # the keys that pinky_number_row_back moves back
 NUMBER_ROW_LEVEL = 'c2r0'  # ... at most until they are level with this one
 
@@ -302,8 +302,6 @@ class KeyTree:
             'bend_kappa': bend.kappa,
             'wid': NECK_WIDTH,
         }
-        if bends_both_ways(bend):
-            info['curve'] = neck_curve(bend, a_frame)[0]
         front = a if np.array_equal(a_frame, np.eye(4)) else b  # neck_bend measures from the front key
         info['strip'] = strip_record(bend, front, (0.0, ISLAND_NORTH), (0.0, 1.0))
         self.joints.append(Joint('neck', a, b, info))
@@ -401,22 +399,6 @@ def neck_bend(frame_a, frame_b):
             NECK_BENDS.clear()
         NECK_BENDS[key] = strip_bend(back, (0.0, ISLAND_NORTH), (0.0, ISLAND_SOUTH), (0.0, 1.0), NECK_WIDTH)
     return NECK_BENDS[key], (np.eye(4) if a_in_front else back)
-
-
-def neck_curve(bend, frame):
-    """A neck's middle line, every S_STEP mm, as y and z in the axes of one of its keys (frame: its frame in the axes
-    of the front key, neck_bend), and its bend at each point.
-    """
-    points, bends = bend.points(S_STEP)
-    local = np.linalg.inv(frame) @ np.array([[0.0, ISLAND_NORTH + u, v, 1.0] for u, v in points]).T
-    return local[1:3].T.tolist(), bends
-
-
-def bends_both_ways(bend):
-    """Whether a strip bends both ways: then it leaves the corner between the islands (an S-neck), and the case needs
-    its curve."""
-    _, bends = bend.points(S_STEP)
-    return min(bends) < -0.1 * bend.kappa and max(bends) > 0.1 * bend.kappa
 
 
 def bridge_bend(relative, sign, y_a, y_b, width):

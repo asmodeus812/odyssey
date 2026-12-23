@@ -319,7 +319,7 @@ def part_samples(keys):
     boards, sockets = [], []
     for key in keys:
         i = key['id']
-        boards.append(board_slab(i, piece_to_local(i, flat_pieces[i]), -BOARD_HALF, BOARD_HALF))
+        boards.append(board_slab(i, piece_to_local(i, flat_pieces[i]), -BOARD_HALF, BOARD_HALF) + strip_halves(i))
         island = Polygon(BOARD_KEYS[i]['island']).buffer(-case_steps.SOCKET_INSET)
         sockets.append(board_slab(i, island, -BOARD_HALF - case_steps.SOCKET_HEIGHT, -BOARD_HALF))
     return solid_samples(boards + sockets, 0.02)
@@ -331,13 +331,14 @@ BEND_REACH = setting('FX_JB', 2.5)  # a bend covers this much of both pieces
 
 
 def grown_board(kid, piece):
-    """A flat piece of a key's board, with clearance around it."""
+    """A flat piece of a key's board and its halves of the strips, with clearance around them."""
     region = piece_to_local(kid, piece).buffer(FLEX_CLEARANCE, join_style=2)
-    return board_slab(kid, region, -BOARD_HALF - FLEX_CLEARANCE, BOARD_HALF + FLEX_CLEARANCE)
+    slab = board_slab(kid, region, -BOARD_HALF - FLEX_CLEARANCE, BOARD_HALF + FLEX_CLEARANCE)
+    return slab + strip_halves(kid, FLEX_CLEARANCE)
 
 
 def contacts(a, b):
-    """Where the pieces of two keys meet on the flat board."""
+    """Where the flat pieces of two keys meet on the flat board: at the U-shaped joints, which are no strips."""
     regions = []
     same_board = BOARD_KEYS[a]['board'] == BOARD_KEYS[b]['board']
     if same_board and flat_pieces[a].distance(flat_pieces[b]) <= 0.05:
@@ -375,6 +376,11 @@ def bend_hull(a, b, contact, grown=True):
         corners = np.asarray(bend.to_mesh().vert_properties)[:, :3]
         bend = m3.Manifold.hull_points((corners[:, None, :] + FLEX_BALL[None]).reshape(-1, 3))
     return bend
+
+
+def strip_bend_solid(strip, keys, grow=0.0):
+    """A strip that bends between two keys, whole."""
+    return strip_half(strip, keys, strip.key, grow) + strip_half(strip, keys, strip.other, grow)
 
 
 # ---------------------------------------------------------------- connectors
@@ -452,7 +458,7 @@ def all_part_samples():
         for i, a in enumerate(ids)
         for b in ids[i + 1 :]
         for contact in contacts(a, b)
-    ] + [s_neck_solid(joint, FLEX_CLEARANCE) for joint in S_NECKS]
+    ] + [strip_bend_solid(strip, keys, FLEX_CLEARANCE) for strip, keys in BENT_STRIPS]
     # rooms of their own: measuring the shared ones here would change how later stages join them
     rooms = [connector_room(c) for c in connectors]
     board_points = np.vstack([part_samples([dict(id=kid) for kid in ids]), solid_samples(rooms, 0.02)])
@@ -991,7 +997,7 @@ joined_opening = orient(Polygon(joined_opening.exterior), 1.0)
 #
 # A board needs space (its "room") for:
 #   pieces      each key's piece of board, with its parts
-#   bends       the places where two pieces meet, and the S-necks that hang free between two (stage 02)
+#   bends       the strips that bend between two pieces (stage 02), and the places where two pieces meet
 #   connectors  the cable connectors, and their solder joints on the other side
 #   lips        ledges on the board's edge. Clips hold some of them (stage 14), and others lie in
 #               pockets. Hooks also hold the thumb board's back edge (stage 14).
@@ -1014,7 +1020,7 @@ def grown_island(kid):
 
 piece_rooms, piece_solids = {}, []
 for kid, piece in flat_pieces.items():
-    piece_solids.append(board_slab(kid, piece_to_local(kid, piece), -BOARD_HALF, BOARD_HALF))
+    piece_solids.append(board_slab(kid, piece_to_local(kid, piece), -BOARD_HALF, BOARD_HALF) + strip_halves(kid))
     piece_rooms[kid] = grown_board(kid, piece) + grown_island(kid)
 
 
@@ -1027,8 +1033,14 @@ for i, a in enumerate(piece_ids):
             dict(a=a, b=b, m=bend_hull(a, b, contact), part=bend_hull(a, b, contact, grown=False))
             for contact in contacts(a, b)
         ]
-board_bends += [  # the S-necks hang free: their own solids
-    dict(a=joint['A'], b=joint['B'], m=s_neck_solid(joint, FLEX_CLEARANCE), part=s_neck_solid(joint)) for joint in S_NECKS
+board_bends += [
+    dict(
+        a=strip.key,
+        b=strip.other,
+        m=strip_bend_solid(strip, keys, FLEX_CLEARANCE),
+        part=strip_bend_solid(strip, keys),
+    )
+    for strip, keys in BENT_STRIPS
 ]
 
 # ---------------------------------------------------------------- connectors (listed above)
@@ -1175,6 +1187,7 @@ flex_plan = unary_union(
         in_plan(kid, Polygon(BOARD_KEYS[kid]['island']), -BOARD_HALF - PARTS_DEPTH - FLEX_CLEARANCE)
         for kid in flat_pieces
     ]
+    + [Polygon(ring) for bend in board_bends for ring in bend['m'].project().to_polygons()]
 )
 print(
     'flex: %d pieces, %d bend hulls, %d connectors, %d lips (%d tabbed); clearance %.0f mm3, board'

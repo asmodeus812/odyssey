@@ -118,6 +118,13 @@
   Q keys, which carries a socket pad, and 0.09 to 0.17 mm at the tabs of the R column on the right half. The case
   touched the right board at the back corner of the W column's number key. Now every edge keeps at least 0.2 mm; the
   case's top and everything away from the boards are unchanged.
+- The case makes room for every strip of the boards between two keys, bridges, necks and the thumb board's arm, along the
+  curve that it bends in, as the 3D model draws it. Only the necks that bend both ways had theirs: the others were taken
+  as flat with the nearest key. The bridge from the W column's bottom key to Z rises 0.34 mm by the edge of Z's switch
+  holder, where the case left 0.3 mm over a flat board, so the holder touched it at Z's front right corner: up to 0.03
+  mm into it on the left half. Now the holders keep `board_clearance` to the strips as the rest of the case does: Z's
+  holder is cut back by up to 0.26 of its 4.7 mm there. The outside of the case and the boards are unchanged. The
+  U-shaped joints in front of the bottom row have no such curve in the layout and stay as they were.
 
 ### Settings
 

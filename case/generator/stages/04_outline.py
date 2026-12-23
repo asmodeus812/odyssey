@@ -292,8 +292,8 @@ board_plan = unary_union(
     [
         Polygon(ring)
         for ring in m3.Manifold.batch_boolean(
-            [board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF) for kid in flat_pieces]
-            + [s_neck_solid(joint) for joint in S_NECKS],
+            [board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF) + strip_halves(kid)
+             for kid in flat_pieces],
             m3.OpType.Add,
         )
         .project()
@@ -348,7 +348,8 @@ shelf_side_x = main_opening.bounds[2] + setting('SHELFW', 40.61)
 # controller under the shelf as well. Where the thumbs' side runs nearly straight back, it meets the side beside the
 # shelf only far behind: no side keeps the controller then.
 board_side_x = BOARD_WALL + max(
-    mesh_from_solid(board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF)).vertices[:, 0].max()
+    mesh_from_solid(board_slab(kid, piece_to_local(kid, flat_pieces[kid]), -BOARD_HALF, BOARD_HALF) + strip_halves(kid))
+    .vertices[:, 0].max()
     for kid in THUMB_IDS
 )
 controller_side_x = controller_box.bounds[2] + CONTROLLER_MARGIN

@@ -282,7 +282,7 @@ def elastica_fit(end, turn, lengths, start):
 
 def least_bend(end, turn):
     """The length of strip from (0, 0) to `end`, heading `turn` there, that bends the least: its length, its tightest
-    bend (rad/mm) and its start (kappa0, nx, ny), for elastica_points. A slightly bent beam (beam_shape) says about
+    bend (rad/mm) and its start (kappa0, nx, ny), for elastica_run. A slightly bent beam (beam_shape) says about
     how much longer than the straight line it is: lengths from a quarter to 4 times that are tried, each from that
     beam's shape; then narrower around the best, each from the shape at the nearest length tried, until the best's
     neighbours bend within LEAST_BEND_CLOSE of it. A strip may take more than one shape: the one that bends the least
@@ -344,16 +344,6 @@ def beam_starts(end, turn, lengths):
     return start
 
 
-def elastica_points(length, start, spacing):
-    """Points along an elastica, about `spacing` apart, as [(u, v)], and its bend at each (rad/mm, + up)."""
-    steps = max(int(math.ceil(length / spacing)), 1)
-    parts = length * np.arange(1, steps + 1) / steps  # each point is the end of a part of the strip
-    reached, _, _ = elastica_run(parts, np.repeat(start[None, :], steps, axis=0))
-    points = [(0.0, 0.0)] + [(float(u), float(v)) for u, v, _ in reached]
-    bends = np.gradient(np.r_[0.0, reached[:, 2]], length / steps)
-    return points, [float(bend) for bend in bends]
-
-
 @dataclass
 class StripBend:
     """How a strip of board between two islands bends and twists (strip_bend)."""
@@ -377,11 +367,6 @@ class StripBend:
         shear = rate * PCB_T
         greatest = stretch / 2 + math.hypot(stretch / 2, shear / 2)
         return 2 * greatest / PCB_T
-
-    def points(self, spacing):
-        """Its middle line, about `spacing` apart, as (u, v) from where it leaves the first island, and its bend at
-        each point."""
-        return elastica_points(self.length, self.start, spacing)
 
     def fit_range(self, limit):
         """How much shorter and longer it may be before it bends more than `limit` (fit_range)."""
@@ -435,8 +420,9 @@ def strip_bend(relative, point_a, point_b, along, width, along_b=None):
 
 
 def strip_record(bend, key, start, along):
-    """How a strip bends, for the 3D model of the bent board (case/scripts/place_pcb.py): it leaves `key`'s island at
-    `start`, heading `along` (x, y in that key's axes), and bends as `bend` (a StripBend) says."""
+    """How a strip bends, for the case's room around it and the 3D model of the bent board (board_layouts.Strip in
+    case/generator): it leaves `key`'s island at `start`, heading `along` (x, y in that key's axes), and bends as
+    `bend` (a StripBend) says."""
     return {
         'key': key,
         'start': [float(v) for v in start],

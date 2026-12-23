@@ -99,7 +99,8 @@ def board_without_lips(kid):
     ]
     region = piece_to_local(kid, flat_pieces[kid]).difference(unary_union(lips))
     region = region.buffer(TAB_BOARD_GAP, join_style=2)
-    return board_slab(kid, region, -BOARD_HALF - TAB_BOARD_GAP, BOARD_HALF + TAB_BOARD_GAP)
+    slab = board_slab(kid, region, -BOARD_HALF - TAB_BOARD_GAP, BOARD_HALF + TAB_BOARD_GAP)
+    return slab + strip_halves(kid, TAB_BOARD_GAP)
 
 
 def island_with_parts(kid):
