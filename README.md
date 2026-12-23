@@ -69,7 +69,7 @@ The flat cables (FFC: flexible flat cable, 1.0 mm pitch) connect the key-well an
 | JST PH 2-pin lead, pre-crimped      | 2                           | any, with a JST PHR-2 plug; 26 AWG, 200 mm                           | [BerryBase](https://www.berrybase.de/en/cable-lipo-compatible-with-2-pin-jst-ph-2.0mm-connector-awg26-20cm)                                                                                    | Back-wall power switch to controller board; trim to length                              |
 | Controller                          | 2                           | nice!nano v2                                                         | [splitkb](https://splitkb.com/products/nice-nano), [Typeractive](https://typeractive.xyz/products/nice-nano)                                                                                   |                                                                                         |
 | Controller socket                   | 4 (2 per controller)        | any 1x12 female header, 2.54 mm, 8.5 mm tall                         | [LCSC](https://www.lcsc.com/product-detail/C2905419.html)                                                                                                                                      | Not the low-profile type: the case has the controller's USB port at this height         |
-| Reset button                        | 2                           | XKB TS-1187A-B-A-B                                                   | [LCSC](https://www.lcsc.com/product-detail/C318884.html)                                                                                                                                       |                                                                                         |
+| Reset button                        | 2                           | XUNPU TS-1002-04326                                                  | [LCSC](https://www.lcsc.com/product-detail/C455089.html)                                                                                                                                       | 6 x 6 mm, 4.3 mm high, with legs through the board                                      |
 | Slide switch, back wall             | 2                           | G-Switch SS-12F13-G070                                               | [LCSC](https://www.lcsc.com/product-detail/C2848930.html)                                                                                                                                      | The wall cutout is sized for it                                                         |
 | Slide switch, controller board      | 2 (optional)                | SS-12F44-G5                                                          | [LCSC](https://www.lcsc.com/product-detail/C2998807.html)                                                                                                                                      | A spare on the board, with legs to solder. Leave it out if you fit the back-wall switch |
 | USB-C panel extender                | 2                           | CoolGear CG-U3CMCF-PM                                                | [CoolGear](https://www.coolgear.com/?p=11118), [DigiKey](https://www.digikey.com/en/products/detail/coolgear/CG-U3CMCF-PM/13561470)                                                            | The wall cutout is sized for it                                                         |
@@ -338,7 +338,7 @@ Upload each of the six zip files in `bin/pcb/` to JLCPCB as its own design, with
 | ----------------------- | ---------------- | ---------------------- |
 | Key-well board (L, R)   | 138.1 x 132.9 mm | FR4, 2 layers, 0.6 mm  |
 | Thumb board (L, R)      | 58.1 x 60.9 mm   | FR4, 2 layers, 0.6 mm  |
-| Controller board (L, R) | 45.1 x 86.1 mm   | FR4, 2 layers, 1.6 mm  |
+| Controller board (L, R) | 32.1 x 70.7 mm   | FR4, 2 layers, 1.6 mm  |
 
 - Change the thickness to 0.6 mm for the key-well and thumb boards. They are standard FR4, not flex boards. Slots cut
   each board into one island per key, joined by narrow bridges, so it bends to follow the curved key well.
@@ -447,9 +447,10 @@ Do each step for both halves.
     If JLCPCB soldered the parts, only check the connector's legs: cut any that stick out more than 1 mm.
 
 2. Solder what is still missing on the controller board: the nice!nano socket, the reset button, the two JST sockets J7
-   (battery) and J8 (power switch), and the 16-pin J3 and 10-pin J5 flat-cable connectors. Leave the slide switch place
-   marked `PWR` empty: the back-wall switch does that job. If you fit the display, add a 2x4 header on J2. Put the
-   nice!nano in its socket and [flash it](#flash-the-firmware).
+   (battery, marked `BAT`) and J8 (power switch, marked `BTN`), and the 16-pin J3 and 10-pin J5 flat-cable connectors.
+   Solder the short parts first, the nice!nano socket last. Cut the reset button's legs to about 1 mm. Leave the slide
+   switch place marked `PWR` empty: the back-wall switch does that job. If you fit the display, add a 2x4 header on J2.
+   Put the nice!nano in its socket and [flash it](#flash-the-firmware).
 3. Press the M3 inserts into the 4 posts in the case and the 4 posts in the palm rest. Set the iron to its lowest
    setting (about 200 °C) and press slowly: resin softens fast. Epoxy works too.
 4. Lay the key-well and thumb boards into the case from below. The bridges bend so each key island sits under its key
@@ -498,8 +499,8 @@ Before you connect the battery or USB, use a multimeter to check that pins 1, 2 
 and 3 of the other. If they don't, the cable is reversed: turn one end over and check again.
 [`firmware/CROSSCHECK.md`](firmware/CROSSCHECK.md) lists every pin.
 
-To wire by hand instead of using flat cables, use the 2.54 mm headers next to the connectors. Connect pin 1 to pin 1,
-pin 2 to pin 2, and so on.
+To wire by hand instead of using flat cables, use the 2.54 mm headers next to the connectors. On the controller board
+they are in line with them. Connect pin 1 to pin 1, pin 2 to pin 2, and so on.
 
 ### Connector and header pins
 

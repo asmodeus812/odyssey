@@ -30,7 +30,7 @@ LAYERS = {'F': pcbnew.F_Cu, 'B': pcbnew.B_Cu}
 # mm
 ARC_ERROR = 0.01
 MIN_VIA_SPACING = 0.62  # of one net, centre to centre: hole-to-hole rule, with a margin
-POWER_NETS = ('VCC', 'GND')
+POWER_NETS = ('VCC', 'GND', 'B+', 'BAT+')
 POWER_WIDTH = 0.3
 SIGNAL_WIDTH = 0.2
 
@@ -62,10 +62,11 @@ def board_outline(board):
 
 
 def rule_areas(board):
-    """The outlines of the areas without any copper (the lips) and of those that only bar vias (the
+    """The outlines of the areas without any copper (the lips, a screw's head) and of those that only bar vias (the
     parts of the board that bend)."""
     keepouts, via_keepouts = [], []
-    for zone in board.Zones():
+    in_footprints = [zone for footprint in board.GetFootprints() for zone in footprint.Zones()]
+    for zone in [*board.Zones(), *in_footprints]:
         if zone.GetIsRuleArea():
             outlines = [ring['outer'] for ring in rings_of(zone.Outline())]
             if zone.GetDoNotAllowTracks():

@@ -5,8 +5,8 @@
 
 The board holds the nice!nano, a power switch, a reset button, sockets for the battery (J7) and for
 a power switch in the case (J8), and three flat-cable connectors: to the key-well board (16 pins),
-to the thumb board (10) and for add-ons (8). They are at the board's edges, each with a pin header
-with the same connections just inside it.
+to the thumb board (10) and for add-ons (8). Each has a pin header with the same connections beside it, in
+line with it: add-on and key well down the edge that their cables leave over, the thumbs across the front.
 
 Based on a controller board licensed under CC BY 4.0 (see LICENSE).
 """
@@ -93,30 +93,34 @@ NANO_ROLES = {
 
 # ---------------------------------------------------------------- placement
 # mm: x from the outer edge, y from the top
-WIDTH, HEIGHT = 45.0, 86.0
+WIDTH, HEIGHT = 32.0, 70.6
 CORNER_RADIUS = 1.5
 # where the boards are on the KiCad page
 PAGE_X = {'left': 100.0, 'right': 155.0}
 PAGE_Y = 50.0
 
-# the middle of each part
+# The middle of each part's pins. No pad is nearer than 2.4 mm to a long edge: the case's rails hold those.
 LAYOUT = {
-    'nano': (11.5, 29.0),  # covers x 2.6 to 20.4, y 12.5 to 45.5
-    'addon': (41.2, 12.5),
-    'addon_header': (31.0, 12.5),
-    'well': (41.2, 52.0),
-    'well_header': (31.5, 52.0),
-    'thumb': (21.0, 82.2),  # at the bottom edge, as the other two are at the inner edge
-    'thumb_header': (21.0, 72.5),
-    'hole': (40.4, 28.0),
-    'reset': (23.0, 58.5),
-    'power': (8.0, 58.5),
-    'battery': (16.0, 65.5),  # between the buttons and J6
-    'power_button': (8.5, 50.5),
-    'label': (6.2, 70.6),
+    'nano': (10.9, 29.0),  # covers x 2 to 19.8, y 12.5 to 45.5; the USB plug is over the board behind it
+    'reset': (21.5, 5.3),  # beside the USB plug
+    # for an M3 screw: room for a head 6.9 mm wide on both faces, clear of the rails and under the USB plug
+    'hole': (5.85, 5.85),  # as far from the side as from the back edge
+    # one column down the inner edge
+    'addon': (27.9, 7.0),
+    'addon_header': (27.43, 17.87),
+    'well': (27.9, 32.76),
+    'well_header': (27.43, 52.71),
+    # in front of the nano
+    'power': (10.9, 49.0),
+    'battery': (14.9, 56.9),
+    'power_button': (7.1, 56.9),
+    # across the front
+    'thumb': (24.4, 66.45),
+    'thumb_header': (11.25, 66.45),
+    'label': (13.4, 3.0),
 }
 
-# pin count, names of connector and header, direction of the pin rows, printed label
+# pin count, names of connector and header, direction of the pin rows, printed name
 CONNECTORS = {
     'addon': (8, 'J1', 'J2', 'y', 'ADD-ON'),
     'well': (16, 'J3', 'J4', 'y', 'KEY WELL'),
@@ -263,10 +267,9 @@ def turn_until(footprint, fits):
 
 def centre_pins(footprint, x, y):
     """Move a footprint until the middle of its pins is at (x, y)."""
-    count = len(footprint.Pads())
-    pins = [pad_xy(footprint, number) for number in range(1, count + 1)]
-    middle_x = sum(pin[0] for pin in pins) / count
-    middle_y = sum(pin[1] for pin in pins) / count
+    pins = [(pcbnew.ToMM(pad.GetPosition().x), pcbnew.ToMM(pad.GetPosition().y)) for pad in footprint.Pads()]
+    middle_x = sum(pin[0] for pin in pins) / len(pins)
+    middle_y = sum(pin[1] for pin in pins) / len(pins)
     footprint.SetPosition(point(x - middle_x, y - middle_y))
 
 
@@ -369,43 +372,43 @@ class ControllerBoard:
         centre_pins(header, *self.to_page(name + '_header'))
         return header
 
-    def mark_pin1(self, footprint, pin_count, distance):
-        """Print a "1" next to pin 1."""
-        x1, y1 = pad_xy(footprint, 1)
-        dx, dy = pin_vector(footprint, pin_count - 1, 1)
-        length = math.sqrt(dx**2 + dy**2)
-        self.add_text('1', x1 + distance * dx / length, y1 + distance * dy / length, 0.8)
+    def label_pins(self, place, footprint, pin_count, name, name_offset, mark_offsets):
+        """Print a name beside a connector or header, and a "1" beside its pin 1, on the side of pin 1's row.
 
-    def label_connector(self, name):
-        """Print the connector's name between it and its header, a little nearer the connector."""
-        _, reference, header_reference, axis, label = CONNECTORS[name]
-        x, y = self.to_page(name)
-        header_x, header_y = self.to_page(name + '_header')
-        text = f'{label} {reference}/{header_reference}'
-        if axis == 'y':
-            x = (x + header_x) / 2 + math.copysign(0.4, x - header_x)
-            self.add_text(text, x, y, 0.8, 90 * self.inward)
+        The offsets are from its middle, toward the inner edge or, for those across the front, toward the front.
+        mark_offsets: where the "1" goes if pin 1 is in the outer or back row, and in the inner or front one.
+        """
+        x, y = self.to_page(place)
+        x1, y1 = pad_xy(footprint, 1)
+        if runs_along(pin_vector(footprint, 1, pin_count - 1), 'y'):
+            mark = mark_offsets[(x1 - x) * self.inward > 0]
+            self.add_text('1', x + mark * self.inward, y1, 0.8)
+            if name:
+                self.add_text(name, x + name_offset * self.inward, y, 0.8, 90 * self.inward)
         else:
-            y = (y + header_y) / 2 + math.copysign(0.4, y - header_y)
-            self.add_text(text, x, y, 0.8)
+            self.add_text('1', x1, y + mark_offsets[y1 > y], 0.8)
+            self.add_text(name, x - math.copysign(1.2, x1 - x), y + name_offset, 0.8)
 
     def add_connector(self, name, nets):
-        pin_count = CONNECTORS[name][0]
+        pin_count, reference, header_reference, _, label = CONNECTORS[name]
         cable = self.add_cable_connector(name)
         header = self.add_header(name, cable)
         for footprint in (cable, header):
             self.set_nets(footprint, dict(enumerate(nets, 1)))
-        if name == 'well':
-            # this cable turns a corner, so the mark also says which end pin 1 is; kept off the board's edge
-            x1, y1 = pad_xy(cable, 1)
-            self.add_text('1 BACK', x1 - self.inward, y1 - 2.6, 0.8)
+        if name == 'addon':  # the reset button is beside the connector, so its name is with the header's
+            cable_name, header_name = '', f'{label} {reference}/{header_reference}'
         else:
-            self.mark_pin1(cable, pin_count, 2.6)
-        self.mark_pin1(header, pin_count, 2.3)
-        self.label_connector(name)
+            cable_name, header_name = f'{label} {reference}', f'{label} {header_reference}'
+        if name == 'thumb':
+            self.label_pins(name, cable, pin_count, cable_name, 3.2, (3.2, 3.2))
+            self.label_pins(name + '_header', header, pin_count, header_name, -3.8, (-3.8, 3.4))
+        else:
+            self.label_pins(name, cable, pin_count, cable_name, -4.05, (-2.65, -2.65))
+            self.label_pins(name + '_header', header, pin_count, header_name, -5.0, (-3.6, 3.15))
 
     def add_reset(self):
-        button = self.place(parts.load('reset', self.folder), 'SW1', *self.to_page('reset'))
+        button = self.place(parts.load('reset', self.folder), 'SW1', 0, 0, 90)
+        centre_pins(button, *self.to_page('reset'))
         self.set_nets(button, {1: 'RST', 2: 'GND'})
 
     def add_power_switch(self):
@@ -433,12 +436,10 @@ class ControllerBoard:
             self.add_connector(name, nets[name])
         self.add_reset()
         self.add_power_switch()
-        battery = self.add_jst('J7', 'battery', {1: 'BAT+', 2: 'GND'})
+        self.add_jst('J7', 'battery', {1: 'BAT+', 2: 'GND'})
         # parallel to the slide switch SW2, so SW2 must be off for this one to work
         self.add_jst('J8', 'power_button', {1: 'BAT+', 2: 'B+'})
-        hole = parts.load_footprint(f'{parts.KICAD_LIB}/MountingHole.pretty', 'MountingHole_3.2mm_M3')
-        self.place(hole, 'H1', *self.to_page('hole'), back=False)
-        return battery
+        self.place(parts.load_footprint(parts.OWN_LIB, 'ScrewHole_M3'), 'H1', *self.to_page('hole'), back=False)
 
     # ---- outline and printed text
     def new_edge(self, shape_type):
@@ -475,24 +476,23 @@ class ControllerBoard:
             arc.SetArcAngleAndEnd(pcbnew.EDA_ANGLE(90, pcbnew.DEGREES_T))
             self.board.Add(arc)
 
-    def add_labels(self, battery):
-        x, y = self.to_page('label')
-        self.add_text(self.side.upper(), x, y, 1.0)
-        x, y = self.to_page('reset')
-        self.add_text('RST', x, y + 3.6, 0.9)
-        # beside the battery socket, each beyond its own pin: the header J6 is below it
-        dx, dy = pin_vector(battery, 2, 1)
-        length = math.sqrt(dx**2 + dy**2)
-        for number, sign, outwards in ((1, '+', 4.0), (2, '-', -4.0)):
-            x, y = pad_xy(battery, number)
-            self.add_text(sign, x + outwards * dx / length, y + outwards * dy / length, 1.2)
-        x, y = self.to_page('power')
-        self.add_text('PWR', x + 8.8 * self.inward, y, 0.9)  # toward the inner edge, as J8 is above
-        # "+" is the battery, "S" the switched side
-        x, y = self.to_page('power_button')
-        for mark, inwards in (('+', 4.1), ('S', -4.1)):
-            self.add_text(mark, x + inwards * self.inward, y, 0.8)
-        self.add_text('BTN', x + 6.6 * self.inward, y, 0.9)
+    def add_labels(self):
+        """Print the names of the other parts: beside each (dx toward the inner edge, dy to the front)."""
+        labels = [
+            ('label', self.side.upper(), 0, 0, 1.0),
+            ('reset', 'RST', 0, 5.9, 0.9),
+            ('power', 'PWR', 8.6, 0, 0.9),
+            ('battery', 'BAT', 0, 4.2, 0.8),
+            ('power_button', 'BTN', 0, 4.2, 0.8),
+            # behind each socket's pins: "+" is the battery, "S" the switched side
+            ('battery', '+', 1.0, -3.9, 0.8),
+            ('battery', '-', -1.0, -3.9, 0.8),
+            ('power_button', '+', 1.0, -3.9, 0.8),
+            ('power_button', 'S', -1.0, -3.9, 0.8),
+        ]
+        for place, text, dx, dy, size in labels:
+            x, y = self.to_page(place)
+            self.add_text(text, x + dx * self.inward, y + dy, size)
 
     def save(self):
         path = os.path.join(self.folder, f'controller_{self.side[0].upper()}.kicad_pcb')
@@ -538,9 +538,9 @@ def write_project(board_path):
 def build(side):
     controller = ControllerBoard(side)
     set_design_rules(controller.board)
-    battery = controller.add_parts()
+    controller.add_parts()
     controller.add_outline()
-    controller.add_labels(battery)
+    controller.add_labels()
     controller.save()
 
 

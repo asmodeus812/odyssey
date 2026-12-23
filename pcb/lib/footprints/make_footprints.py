@@ -6,9 +6,11 @@ the makers' drawings (mm, y down):
   Hotswap_MX_CPG151101S11-16   HanElectricity's switch socket, with the holes of a 5-pin MX switch
   HDGC_1.0-B-{8,10,16}P        flat-cable connectors, with contacts on both sides and legs through the board
   SW_Slide_SS-12F44-G5         Dealon's slide switch
+  ScrewHole_M3                 a hole for an M3 screw, with room for its head or nut on both sides
 and makes SK6812MINI-E_RM_W2, an LED, from KiCad's footprint in upstream/, with its pads moved out by 0.075 mm.
 """
 
+import math
 import os
 import sys
 
@@ -48,6 +50,24 @@ def path(points, layer):
 
 def rectangle(half_x, half_y, layer):
     return polygon([(-half_x, -half_y), (half_x, -half_y), (half_x, half_y), (-half_x, half_y)], layer)
+
+
+def circle(radius, layer):
+    width = LINE_WIDTHS[layer.split('.')[1]]
+    return (
+        f'\t(fp_circle (center 0 0) (end {radius:g} 0) (stroke (width {width}) (type solid)) (fill none)'
+        f' (layer "{layer}"))\n'
+    )
+
+
+def keep_out(points):
+    """An area without copper, on both sides."""
+    rules = '(tracks not_allowed) (vias not_allowed) (copperpour not_allowed) (pads allowed) (footprints allowed)'
+    return (
+        '\t(zone (net 0) (net_name "") (layers "F.Cu" "B.Cu") (hatch edge 0.5) (connect_pads (clearance 0))\n'
+        f'\t\t(min_thickness 0.25) (keepout {rules}) (fill (thermal_gap 0.5) (thermal_bridge_width 0.5))\n'
+        f'\t\t(polygon (pts {points_text(points)})))\n'
+    )
 
 
 def smd_pad(number, x, y, width, height, side='F'):
@@ -142,6 +162,16 @@ def make_slide_switch():
     return footprint('SW_Slide_SS-12F44-G5', description, 'through_hole', text, 4.2)
 
 
+def make_screw_hole():
+    """The case's sizes (odyssey.toml): screw_hole, screw_head_diameter. No copper and no part may be under the head."""
+    hole, head = 3.4, 6.9
+    text = plain_hole(0, 0, hole)
+    text += ''.join(circle(head / 2, layer) for layer in ('F.CrtYd', 'B.CrtYd'))
+    corners = [(head / 2 * math.cos(math.pi * i / 24), head / 2 * math.sin(math.pi * i / 24)) for i in range(48)]
+    text += keep_out(corners)
+    return footprint('ScrewHole_M3', 'A hole for an M3 screw', 'exclude_from_pos_files exclude_from_bom', text, 4.5)
+
+
 def replace_one(text, old, new):
     assert text.count(old) == 1, old
     return text.replace(old, new)
@@ -166,6 +196,7 @@ def main():
         'Hotswap_MX_CPG151101S11-16': make_socket(),
         'SK6812MINI-E_RM_W2': make_led(),
         'SW_Slide_SS-12F44-G5': make_slide_switch(),
+        'ScrewHole_M3': make_screw_hole(),
         **{f'HDGC_1.0-B-{n}P': make_cable_connector(n) for n in CABLE_PIN_COUNTS},
     }
     for name, text in footprints.items():

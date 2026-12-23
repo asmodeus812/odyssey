@@ -1,4 +1,4 @@
-"""Draws the copper connections of the key-well and thumb boards.
+"""Draws the copper connections of all boards.
 
     python3 route_pf.py board.json routes.json [--iters N] [--resume]
 
@@ -84,7 +84,7 @@ VIA_DRILL = 0.3
 PAD_INSET = 0.05  # a track ends at least this far inside its pad
 TRACK_WIDTH = {'signal': 0.2, 'power': 0.3}
 
-POWER_NETS = {'VCC', 'GND'}
+POWER_NETS = {'VCC', 'GND', 'B+', 'BAT+'}
 COPPER_KINDS = ('signal', 'power', 'via')
 HALF_WIDTH = {
     'signal': TRACK_WIDTH['signal'] / 2,

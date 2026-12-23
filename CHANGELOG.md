@@ -52,6 +52,15 @@
 - The strips under the key-well plates that held the board 0.15 mm lower outside the home row are gone. Nothing in the
   case touches the board's pads: every key's board sits at its own height again, with the switch on it and the holder
   0.3 mm above it, as in 1.1.0.
+- The controller board is smaller: 32 x 70.6 mm, was 45 x 86. Down the edge where the cables leave come the add-on
+  connector, its pins, the key-well connector and its pins, in one line. The thumb connector and its pins are across the
+  front. The power switch and the battery and case-switch sockets stay in front of the controller module. Pin numbers,
+  signals and where pin 1 is on each connector and header are the same.
+- The controller board's reset button is XUNPU TS-1002-04326 (LCSC C455089), with legs through the board, was XKB
+  TS-1187A-B-A-B. It is at the back edge, beside the USB plug.
+- The controller board has one hole for an M3 screw, in the back corner across from the reset button, with room for a
+  head 6.9 mm wide on both faces. The hole near the add-on connector is gone.
+- The controller boards' tracks are drawn by the router of the other boards, in about 10 seconds each.
 
 ### Fixed
 

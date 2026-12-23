@@ -90,13 +90,12 @@ PARTS = {
         [('1', 1.0, 0), ('2', -1.0, 0)],
     ),
     'reset': Part(
-        'XKB TS-1187A-B-A-B',
-        'C318884',
-        'Button_Switch_SMD',
-        'SW_Push_1P1T_XKB_TS-1187A',
-        'TS-1187A-B-A-B.step',  # KiCad has no model of it
-        [('1', -3.0, -1.85), ('1', 3.0, -1.85), ('2', -3.0, 1.85), ('2', 3.0, 1.85)],
-        (0, 0, 0.05),
+        'XUNPU TS-1002-04326',
+        'C455089',
+        'Button_Switch_THT',
+        'SW_PUSH_6mm_H4.3mm',
+        KICAD_MODELS + '/Button_Switch_THT.3dshapes/SW_PUSH_6mm_H4.3mm.step',
+        [('1', -3.25, -2.25), ('1', 3.25, -2.25), ('2', -3.25, 2.25), ('2', 3.25, 2.25)],
     ),
     'slide_switch': Part(
         'SS-12F44-G5',

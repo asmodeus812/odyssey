@@ -1,9 +1,10 @@
 #!/bin/sh
-# route.sh well|thumbs L|R: draw the copper tracks of a board that build.sh has made, then run KiCad's
+# route.sh well|thumbs|controller L|R: draw the copper tracks of a board that build.sh has made, then run KiCad's
 # checks. If the router leaves tracks that touch, repair.py reroutes those.
 # RESUME=1 goes on from the last tracks. ITERS: the router's most passes. PF_DEADLINE: its time, in seconds.
 # PF_GROUP: the nets it routes at the same time (route_pf.py): 8 on the key-well boards, and one at a time
-# on the thumb boards, whose 19 nets don't settle in groups (and take a minute anyway).
+# on the thumb boards, whose 19 nets don't settle in groups (and take a minute anyway), and on the controller
+# boards (10 s). PF_RES: its grid step, mm. PF_VIA: the price of a via; a higher one gives fewer of them.
 # The key-well boards stop by passes, so that a slow machine makes the same board; their times only end a hang.
 # PY: a python with numpy, shapely, scipy and trimesh
 set -eu
@@ -13,14 +14,19 @@ PY=${PY:-python3}
 name=$1
 side=$2
 if [ "$name" = well ]; then
-    iters=120 deadline=8000 route_timeout=9000 repair_timeout=1700 group=8
+    iters=120 deadline=8000 route_timeout=9000 repair_timeout=1700 group=8 res=0.05 margin=0.02 via=12
+elif [ "$name" = controller ]; then
+    iters=200 deadline=600 route_timeout=800 repair_timeout=600 group=1 res=0.1 margin=0.03 via=30
 else
-    iters=200 deadline=1500 route_timeout=1800 repair_timeout=1200 group=1
+    iters=200 deadline=1500 route_timeout=1800 repair_timeout=1200 group=1 res=0.05 margin=0.02 via=12
 fi
 
 dir=$PCB/$name
-router=$PCB/lib/router # one router for both boards
+router=$PCB/lib/router # one router for all boards
 board=$dir/${name}_$side.kicad_pcb
+if [ "$name" = controller ]; then # each half in a folder of its own
+    board=$dir/$([ "$side" = L ] && echo left || echo right)/${name}_$side.kicad_pcb
+fi
 board_json=$dir/scratch/board_$side.json
 routes_json=$dir/scratch/routes_$side.json
 raw_routes_json=$dir/scratch/routes_${side}_raw.json
@@ -38,7 +44,7 @@ fi
 
 rm -f "$routes_json" # never import the routes of an earlier board
 # the router and its repair need no KiCad, so no lock
-export PF_RES=${PF_RES:-0.05} PF_MARGIN=${PF_MARGIN:-0.02} PF_DEADLINE=${PF_DEADLINE:-$deadline}
+export PF_RES=${PF_RES:-$res} PF_MARGIN=${PF_MARGIN:-$margin} PF_VIA=${PF_VIA:-$via} PF_DEADLINE=${PF_DEADLINE:-$deadline}
 export PF_GROUP=${PF_GROUP:-$group}
 if timeout $route_timeout "$PCB/capped.sh" $PY -u "$router/route_pf.py" "$board_json" "$routes_json" \
     --iters "${ITERS:-$iters}" ${RESUME:+--resume} > "$route_log" 2>&1; then
