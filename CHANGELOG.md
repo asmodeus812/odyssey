@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.3.1 - 2026-12-24
+
+The new key places need new key-well boards and a new case. `outer_key_size = 1`, `pinky_stagger = 0` and
+`curve_we = [46.0, 23.0, 14.1, 27.93]` keep the keys of 1.3.0.
+
+### Added
+
+- `outer_key_size` in `[layout]`: how wide the keycaps of the outer column are, 1.25u (the default) or 1u.
+
+### Changed
+
+- The outer column takes 1.25u keycaps, as on the Kinesis Advantage 2: five per half, one for each row. Its switches sit
+  2.4 mm further out, in the middle of the wider caps, and the case and the palm rest are 4.75 mm wider on that side.
+- The outer and Q columns sit 4 mm closer to you and 1.3 mm higher: `pinky_stagger` is 4, was 0. It now moves them
+  without turning them; in 1.3.0 it slid them along the Q column's arc, which tilted them too. The number and Q-row keys
+  of the W column move about 0.5 mm away from you, which the case between the W and Q columns needs.
+- The Q-row keys of the W and E columns tilt 24 degrees, as those of R and T do: `curve_we` is 46, 24, 14.1, 27.93, was
+  46, 23, 14.1, 27.93.
+- The palm rest stays where it was. Its slope is laid from a fixed place, not from the case's pinky side, and runs on to
+  the wider side: `palm_front_pinky_height` is its height where 1u caps and `pinky_stagger` 0 put the front corner.
+  `palm_length` is measured from the lowest thumb key, was from the lowest key of all.
+- The outer side's edge follows the keys of the outer column from the number row to the bottom row, so the tops of their
+  switches show the same all along. It stood 2 mm higher beside the Z row and 5 mm higher beside the bottom key, fell
+  steeply to the home row and had a ledge in front. Now it runs onto the palm rest in one wide turn.
+- The lip in front of the bottom keys of the outer and Q columns runs straight along them, about 5 mm in front of their
+  opening. It lay up to 3 mm further out, slanted toward the palm rest.
+- The links between two columns of the key-well board (outer and Q, Q and W, R and T) join the two keys where they bend
+  least, anywhere along the side of the key. Where another pair of keys than the usual one bends clearly less, the link
+  joins those, and the keys are placed again with it, which takes up to twice as long. The default layout keeps the
+  usual pairs.
+- No via lies where a link between two columns of the key-well board bends, nor in a strip between two keys of a column
+  that bends tighter than a radius of 16.7 mm.
+
+### Fixed
+
+- `build all` makes the boards before the case. The case takes the controller board's shape from its 3D model, which
+  only `build pcb` makes, so a case built first was made for the controller board of the build before: that of 1.3.0
+  holds it 1.2 mm too far back. `build case` alone stops if the model is not of the board that
+  `pcb/controller/controller_layout.py` describes, and names the command that makes it.
+- The slope of the back wall comes from the keys nearest to it, whichever they are. It was tied to two keys by name, so
+  with other key places the wall, its round corner, the controller and the USB port moved.
+- The step between the Q and W columns turned 3.26 degrees every 0.5 mm where its top drops under the back lip, more
+  than the 3 the case allows. The drop now starts as gently as that needs.
+- The least bend of a strip of board was sometimes that of a longer, bowed strip, two to three times too tight: a layout
+  could be held back or refused for a bend that the board does not have. The keys of 1.3.0's settings move by less than
+  0.001 mm.
+
 ## 1.3.0 - 2026-12-23
 
 ### Added
