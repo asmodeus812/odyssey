@@ -8,11 +8,13 @@ A hexagon with rounded corners, around the openings:
                 (layout.thumb_turn = 0). Turned thumbs move it out, as far as they need to.
   front         straight
 
-Then the controller board's place, which the outline decides. The board (45 x 86 mm) lies flat on
-the bottom cover, under the shelf, with its parts up. Its USB-C port points to the back. A short
-cable, the extender, leads from a USB-C port in the case's back wall to the one on the board. To
-place the port, the board is first put REFERENCE_GAP from the wall. The board is then moved forward,
-to leave room for the cable to bend. Its rails are made in stage 12.
+Then the controller board's place, which the outline decides. The board lies flat on the bottom
+cover, under the shelf, with its parts up. Its size and its parts' places are those it is made with
+(pcb/controller/controller_layout.py). It lies square to the back wall, its rails (made in stage 12) as
+close to the inner side as the cover's ledge allows. The USB-C socket of its nice!nano points to the
+back. A short cable, the extender, leads from a USB-C port in the case's back wall to that socket. The
+port goes with the board: it is USB_OFFSET beside the socket. The extender in it and the room for its
+cable to bend decide how far in front of the wall the board is.
 
 Coordinates on the board: u along it, to the back; w across it, to the inner side; z up; the origin
 is its centre. Coordinates of a port in the wall: x along the wall, y into the case, z up.
@@ -38,8 +40,13 @@ Provides: case_outline                       the outline
                                              space reserved for the controller: plan and top
           controller_frame, controller_xy    board coordinates to world: as a matrix / for a plan
                                              point
-          BOARD_HALF_L, usb_mouth            the board's half length; its USB-C mouth (u, w)
+          BOARD_HALF_L, BOARD_HALF_W         the board's half length and half width
+          board_uw, usb_mouth                (u, w) of a part in the board's layout; of its USB-C mouth
+          BATTERY_HALF_W                     half width of the battery's room between the rails' feet
           RAIL_END_CLEARANCE, RAIL_STOP_T    end clearance and thickness of the rails' front stop
+          rails_box                          the rails in plan, on the board
+          plan_from_board(plan, centre)      a plan on the board, moved to where the board is
+          cover_ledge                        plan of the inside of the cover's ledge
           controller, grown_controller       the controller as a solid (left and right merged); with
                                              0.5 mm of clearance
           left_controller                    the left controller alone
@@ -57,6 +64,9 @@ import fit as fit_check
 import shapely.affinity
 from edgeband import roll
 from scipy.ndimage import maximum_filter
+
+sys.path.insert(0, os.path.join(PCB_DIR, 'controller'))
+import controller_layout  # the controller board: its size, where its parts are
 
 BACK_CORNER_R = setting('CORNER', 20)  # radius of the two back corners
 FRONT_PINKY_R = setting('RFL', 25.0)  # radius of the front pinky corner
@@ -690,26 +700,37 @@ if not (case_outline.contains(joined_opening) and opening_margin >= least_wall -
 
 
 # ---------------------------------------------------------------- the controller's place
-# The controller board is larger than the box that shaped the outline, so it needs some more room.
+# The controller board and its cables reach past the box that shaped the outline, so they need some more room.
 # Nothing is cut here: the later stages keep out of this room.
-board_yaw = np.radians(-6.0)
-board_strip = np.array([np.cos(board_yaw), np.sin(board_yaw)]) * setting('CTRL_EXT', 12.5)
+def long_axes(box):
+    """The directions along a box and across it, to the inner side, seen from above."""
+    corners = np.asarray(box.exterior.coords[:-1])
+    edges = [corners[(i + 1) % 4] - corners[i] for i in range(4)]
+    along = unit(max(edges, key=np.linalg.norm))
+    if along[1] <= 0:
+        along = -along
+    return along, np.array([along[1], -along[0]])
+
+
+box_strip = long_axes(controller_box)[1] * setting('CTRL_EXT', 12.5)
 controller_room = unary_union(
-    [controller_box, shapely.affinity.translate(controller_box, -board_strip[0], -board_strip[1])]
+    [controller_box, shapely.affinity.translate(controller_box, -box_strip[0], -box_strip[1])]
 ).convex_hull
 controller_room_top = max(controller_box_z1, setting('CTRL_TOP', 23.3))
 
 # ---- controller board
 BATTERY_HEIGHT = setting('RAIL_BATT', 6.0)  # height of the battery slot
-BOARD_HALF_L = 43.0  # half length
-BOARD_HALF_W = 22.5  # half width
+BATTERY_HALF_W = 34.5 / 2 + 0.5  # half width of the battery's room: a 503450 battery is at most 34.5 mm wide
+BOARD_HALF_L = controller_layout.HEIGHT / 2  # half length
+BOARD_HALF_W = controller_layout.WIDTH / 2  # half width
 CONTROLLER_THICKNESS = setting('CTRL_T', 1.6)
 RAIL_SIDE = setting('RAIL_SIDE', 0.4)  # the rails beside the board (stage 12): their clearance to it,
-RAIL_WALL = setting('RAIL_WALL', 1.6)  # and their thickness
+RAIL_WALL = setting('RAIL_WALL', 4.0)  # the thickness of their feet,
+RAIL_CORNER_R = setting('RAIL_CORNER_R', 2.0)  # and the radius of their outer corners
 RAIL_END_CLEARANCE = setting('RAIL_ENDCLR', 0.2)  # the rails' stop in front of the board: clearance to it,
 RAIL_STOP_T = setting('RAIL_STOP_T', 1.6)  # and its thickness
 RAIL_ROOM = 0.35  # mm: the rails stay this far from the cover's ledge (stage 19 checks 0.3)
-REFERENCE_GAP = setting('CTRL_GAP', 24.0)  # distance from the board to the back wall, to place the port
+cover_ledge = case_outline.buffer(-COVER_INSET - LEDGE_WIDTH, join_style=1)
 EXTENDER_CLEARANCE = setting('CTRL_EXTCLR', 1.0)  # clearance to the extender and its cable
 PIN_ROOM = 1.75  # for the ends of pins under the board
 controller_bottom_z = COVER_T + BATTERY_HEIGHT + 1.0 + PIN_ROOM  # underside of the board
@@ -719,35 +740,11 @@ controller_top_z = controller_bottom_z + CONTROLLER_THICKNESS
 USB_BEND_R = setting('USB_BEND_R', 10.0)  # how tightly it can bend, measured at its centre
 USB_CABLE_D = setting('USB_CD', 4.5)  # thickness
 
-# ---------------------------------------------------------------- the board's reference position
+# ---------------------------------------------------------------- the board's direction
 inner_wall = case_outline.buffer(-OUTER_WALL_T, join_style=1).exterior
-
-
-def board_axes():
-    """The directions of u and w, seen from above."""
-    corners = np.asarray(controller_box.exterior.coords[:-1])
-    edges = [corners[(i + 1) % 4] - corners[i] for i in range(4)]
-    along = unit(max(edges, key=np.linalg.norm))
-    if along[1] <= 0:
-        along = -along
-    return along, np.array([along[1], -along[0]])
-
-
-U_AXIS, W_AXIS = board_axes()
-
-
-def back_wall_gap(centre):
-    """Distance along u from a board with this centre to the back wall."""
-    wall = np.asarray(inner_wall.coords)
-    gaps = []
-    for w in np.linspace(-BOARD_HALF_W, BOARD_HALF_W, 19):
-        edge_point = centre + BOARD_HALF_L * U_AXIS + w * W_AXIS
-        along, across = (wall - edge_point) @ U_AXIS, (wall - edge_point) @ W_AXIS
-        i = np.nonzero(np.sign(across[:-1]) != np.sign(across[1:]))[0]
-        hits = along[i] - across[i] * (along[i + 1] - along[i]) / (across[i + 1] - across[i])
-        behind = hits > -BOARD_HALF_L
-        gaps.append(float(hits[behind].min()) if behind.any() else 999.0)
-    return min(gaps)
+# u is square to the back wall, on its inner line, and w runs along the wall
+U_AXIS = unit([-inner_slope, 1.0])
+W_AXIS = np.array([U_AXIS[1], -U_AXIS[0]])
 
 
 def board_frame(centre):
@@ -756,18 +753,25 @@ def board_frame(centre):
     return frame
 
 
-box_centre = np.asarray(controller_room.centroid.coords[0])
-reference_centre = box_centre + (back_wall_gap(box_centre) - REFERENCE_GAP) * U_AXIS
+def plan_from_board(plan, centre):
+    """A plan given in u and w, where the board has this centre."""
+    return shapely.affinity.affine_transform(plan, [U_AXIS[0], W_AXIS[0], U_AXIS[1], W_AXIS[1], *centre])
+
 
 # ---------------------------------------------------------------- the controller's real shape
 # The shape is read from the 3D models pcb/render3d/controller_*.glb: the height of the parts in
-# each square mm of the board, above and below it. In the models (in mm here), the left board is at
-# x 100 to 145 and y 50 to 136, the right one at x 155 to 200. The parts point down; the board is
-# from 0 to 1.6.
-BOARD_CENTRE_Y = 93.0
-LEFT_CENTRE_X, RIGHT_CENTRE_X = 122.5, 177.5
-CELL_U = np.arange(-BOARD_HALF_L, BOARD_HALF_L + 1e-9, 1.0)
-CELL_W = np.arange(-BOARD_HALF_W, BOARD_HALF_W + 1e-9, 1.0)
+# each square of about 1 mm of the board, above and below it. In the models (in mm here), the boards
+# are where they are on their KiCad pages. The parts point down; the board is from 0 to 1.6.
+BOARD_CENTRE_Y = controller_layout.PAGE_Y + BOARD_HALF_L
+LEFT_CENTRE_X, RIGHT_CENTRE_X = (controller_layout.PAGE_X[side] + BOARD_HALF_W for side in ('left', 'right'))
+CELL_U = np.linspace(-BOARD_HALF_L, BOARD_HALF_L, round(2 * BOARD_HALF_L) + 1)
+CELL_W = np.linspace(-BOARD_HALF_W, BOARD_HALF_W, round(2 * BOARD_HALF_W) + 1)
+
+
+def board_uw(part):
+    """(u, w) of the middle of a part's pins, by its name in the board's layout."""
+    x, y = controller_layout.LAYOUT[part]
+    return BOARD_HALF_L - y, BOARD_HALF_W - x
 
 
 def model_points(path):
@@ -781,8 +785,8 @@ def model_points(path):
 def cell_heights(u, w, depth):
     """Height of the parts in each square, above the board and below it."""
     cells = (
-        np.clip(np.floor(u - CELL_U[0]).astype(int), 0, len(CELL_U) - 2),
-        np.clip(np.floor(w - CELL_W[0]).astype(int), 0, len(CELL_W) - 2),
+        np.clip(np.searchsorted(CELL_U, u, 'right') - 1, 0, len(CELL_U) - 2),
+        np.clip(np.searchsorted(CELL_W, w, 'right') - 1, 0, len(CELL_W) - 2),
     )
     above = np.zeros((len(CELL_U) - 1, len(CELL_W) - 1))
     below = np.zeros_like(above)
@@ -793,13 +797,14 @@ def cell_heights(u, w, depth):
 
 def find_usb_mouth(u, w, depth):
     """Find the USB-C port on the nice!nano: its opening (u, w), and its height above the board."""
-    receptacle = (depth < -10.5) & (np.abs(w - 11.0) < 6.0) & (u > 24.0)
+    nano_u, nano_w = board_uw('nano')
+    receptacle = (depth < -10.5) & (np.abs(w - nano_w) < 6.0) & (u > nano_u + 10.0)
     if receptacle.sum() > 50:
         # across, the middle of its sides: a median of the sampled points moves with the sampling
         mouth = float(np.max(u[receptacle])), float((w[receptacle].min() + w[receptacle].max()) / 2)
         height = float(-depth[receptacle].min() - 1.6)
     else:
-        mouth, height = (BOARD_HALF_L - 11.5, 11.0), 11.3
+        mouth, height = (nano_u + 17.5, nano_w), 11.3
     return mouth, height
 
 
@@ -898,47 +903,45 @@ def chord_frame(x0, x1, x_origin, z):
 
 
 # ---------------------------------------------------------------- USB-C extender
-usb_mouth_x = (reference_centre + usb_mouth[0] * U_AXIS + usb_mouth[1] * W_AXIS)[0]
 usb_z = setting('USB_Z', 13.0)
 USB_OFFSET = setting('USB_PORTDX', 20.0)  # in x from the controller's USB-C socket to the port, toward the pinky side
 
 
-def usb_place(offset):
-    """x of the port's middle."""
-    return float(np.round(usb_mouth_x - offset, 1))
+def port_place(centre):
+    """x of the port's middle and its offset from the socket, for a board with this centre.
 
-
-def straight_offset(offset):
-    """The least offset from this one at which the back wall is straight for the port. Beside the controller the wall
-    curves into the back corner, more so with a large corner_radius: there the port moves on, toward the pinky side.
+    The offset is USB_OFFSET, or the least one from there on at which the back wall is straight for the port. Beside
+    the controller the wall curves into the back corner, more so with a large corner_radius: there the port moves on,
+    toward the pinky side.
     """
-    tried = offset + np.arange(0.0, 60.0, 0.5)
-    straight = [q for q in tried if wall_is_straight(usb_place(q), 16)]
-    return float(straight[0]) if straight else offset
+    socket_x = (centre + usb_mouth[0] * U_AXIS + usb_mouth[1] * W_AXIS)[0]
+
+    def place(offset):
+        return float(np.round(socket_x - offset, 1))
+
+    tried = USB_OFFSET + np.arange(0.0, 60.0, 0.5)
+    straight = [q for q in tried if wall_is_straight(place(q), 16)]
+    offset = float(straight[0]) if straight else USB_OFFSET
+    x = setting('USB_XC', place(offset))
+    check_wall('usb_port_offset', USB_OFFSET, x, 16, place)
+    return x, offset
 
 
-usb_offset = USB_OFFSET if 'USB_XC' in SETTINGS else straight_offset(USB_OFFSET)
-if usb_offset != USB_OFFSET:
-    print(
-        '[case] usb_port_offset %g: the back wall curves into the corner there (corner_radius %g), so the port is'
-        ' at %g' % (USB_OFFSET, setting('CORNER', 20), usb_offset)
-    )
-usb_x = setting('USB_XC', usb_place(usb_offset))
-check_wall('usb_port_offset', USB_OFFSET, usb_x, 16, usb_place)
-usb_frame, usb_chord, usb_normal, usb_wall_high, usb_wall_low = chord_frame(
-    usb_x - 16, usb_x + 16, usb_x, usb_z
-)
-usb_frame[:3, 3] = np.r_[usb_chord.mean(0), usb_z]
+def port_on_wall(x):
+    """The port's frame on the wall and the rest of what chord_frame gives, for a port with this x."""
+    frame, chord, *rest = chord_frame(x - 16, x + 16, x, usb_z)
+    frame[:3, 3] = np.r_[chord.mean(0), usb_z]
+    return frame, chord, *rest
 
 
-def extender_solid():
+def extender_solid(frame):
     """The extender's port, with its two screws and nuts."""
 
     def block(half_x, y0, y1, half_z):
-        return frame_solid(shapely.box(-half_x, -half_z, half_x, half_z), y0, y1, usb_frame)
+        return frame_solid(shapely.box(-half_x, -half_z, half_x, half_z), y0, y1, frame)
 
     def rod(x, radius, y0, y1):
-        return frame_solid(Point(x, 0).buffer(radius, quad_segs=8), y0, y1, usb_frame)
+        return frame_solid(Point(x, 0).buffer(radius, quad_segs=8), y0, y1, frame)
 
     screws_x = (-12.5, 12.5)
     plate = block(16, 0.0, 2.0, 3.5)
@@ -951,30 +954,20 @@ def extender_solid():
     return m3.Manifold.batch_boolean(parts, m3.OpType.Add)
 
 
-usb_extender = extender_solid()
-
-
 # ---------------------------------------------------------------- the board's position
-def extender_front():
-    """u of the extender's front, where the board could touch it."""
-    z0, z1 = (
-        controller_bottom_z - parts_below - EXTENDER_CLEARANCE,
-        controller_top_z + parts_above + EXTENDER_CLEARANCE,
-    )
-    half_w = BOARD_HALF_W + EXTENDER_CLEARANCE
-    zone = m3.Manifold.cube([400.0, 2 * half_w, z1 - z0]).translate([-200.0, -half_w, z0])
-    to_board = np.linalg.inv(board_frame(reference_centre))[:3, :]
-    hit = usb_extender.transform(to_board) ^ zone
-    return BOARD_HALF_L + EXTENDER_CLEARANCE if hit.is_empty() else float(hit.bounding_box()[0])
+def extender_front(centre):
+    """u of the extender's front end, where its cable comes out, for a board with this centre."""
+    to_board = np.linalg.inv(board_frame(centre))[:3, :]
+    return float(usb_extender.transform(to_board).bounding_box()[0])
 
 
-def cable_bend_gap():
+def cable_bend_gap(centre):
     """The room between extender and board for the cable to bend up over the board's edge, and past the parts on it."""
     bend_centre_height = usb_z + USB_BEND_R - controller_top_z
     outer_radius = USB_BEND_R + USB_CABLE_D / 2 + EXTENDER_CLEARANCE
     gap = float(np.sqrt(max(outer_radius**2 - bend_centre_height**2, EXTENDER_CLEARANCE**2)))
-    cable_w = (usb_frame[:2, 3] - reference_centre) @ W_AXIS
-    beside = np.abs(CELL_W[:-1] + 0.5 - cable_w) < USB_CABLE_D / 2 + EXTENDER_CLEARANCE + 0.5
+    cable_w = (usb_frame[:2, 3] - centre) @ W_AXIS
+    beside = np.abs((CELL_W[:-1] + CELL_W[1:]) / 2 - cable_w) < USB_CABLE_D / 2 + EXTENDER_CLEARANCE + 0.5
     for u, heights in zip(CELL_U[1:], both_parts[0][:, beside]):
         height = heights.max(initial=0.0)
         if height > 0.05:
@@ -984,32 +977,49 @@ def cable_bend_gap():
     return gap
 
 
-extender_u, bend_gap = extender_front(), cable_bend_gap()
-board_move = (extender_u - bend_gap) - BOARD_HALF_L  # negative: forward
-
-
-def off_the_ledge(centre):
-    """The board's centre, moved sideways off the inner wall by what its rails lack to the ledge there, if anything."""
-    reach = RAIL_SIDE + RAIL_WALL  # the rails' outer side, and the round of their corners
-    half_w = BOARD_HALF_W + reach
+def rails_box():
+    """The plan of the rails and what is between them, in the board's u and w. Their feet stand beside the board and
+    the battery."""
     front = -BOARD_HALF_L - RAIL_END_CLEARANCE - RAIL_STOP_T  # with their stop in front of the board
-    plan = shapely.box(front, -half_w, BOARD_HALF_L, half_w).buffer(-reach).buffer(reach)
-    ledge = case_outline.buffer(-COVER_INSET - LEDGE_WIDTH, join_style=1).exterior
-    side = W_AXIS if W_AXIS[0] < 0 else -W_AXIS  # toward the pinky side
-
-    def room(move):
-        (ux, uy), (wx, wy), (x, y) = U_AXIS, W_AXIS, centre + move * side
-        return ledge.distance(shapely.affinity.affine_transform(plan, [ux, wx, uy, wy, x, y]))
-
-    moves = np.arange(0, 2.0, 0.01)
-    move = next((m for m in moves if room(m) >= RAIL_ROOM), 0.0)  # stage 19 stops if no move helps
-    if move > 0:
-        print('controller: moved %.2f mm toward the pinky side, as its rails were %.2f mm from the cover\'s ledge'
-              % (move, room(0.0)))
-    return centre + move * side
+    outer_w = max(BOARD_HALF_W + RAIL_SIDE, BATTERY_HALF_W) + RAIL_WALL
+    return shapely.box(front, -outer_w, BOARD_HALF_L, outer_w).buffer(-RAIL_CORNER_R).buffer(RAIL_CORNER_R)
 
 
-controller_centre = off_the_ledge(reference_centre + board_move * U_AXIS)
+def beside_the_ledge(centre):
+    """The board's centre, moved along the back wall until its rails are RAIL_ROOM from the cover's ledge on the inner
+    side."""
+    ledge = cover_ledge.buffer(-RAIL_ROOM)
+    centre = centre + (cover_ledge.bounds[2] - centre[0]) / W_AXIS[0] * W_AXIS
+    move = smallest_passing(
+        lambda move: ledge.contains(plan_from_board(rails_box(), centre - move * W_AXIS)),
+        start=0.0,
+        step=1.0,
+        limit=100,
+        bisections=20,
+        failure='the rails of the controller board do not fit beside the ledge of the bottom cover (cover_ledge)',
+    )
+    return centre - move * W_AXIS
+
+
+# The port goes with the board, and the board keeps its distance from the extender in the port. The back wall is
+# straight along w, so the second round only confirms the first, unless the port is where the wall curves.
+usb_x, controller_centre = None, np.asarray(controller_room.centroid.coords[0])
+for _ in range(10):
+    next_x, usb_offset = port_place(controller_centre)
+    if next_x == usb_x:
+        break
+    usb_x = next_x
+    usb_frame, usb_chord, usb_normal, usb_wall_high, usb_wall_low = port_on_wall(usb_x)
+    usb_extender = extender_solid(usb_frame)
+    extender_u, bend_gap = extender_front(controller_centre), cable_bend_gap(controller_centre)
+    controller_centre = beside_the_ledge(
+        controller_centre + (extender_u - bend_gap - BOARD_HALF_L) * U_AXIS
+    )
+if usb_offset != USB_OFFSET and 'USB_XC' not in SETTINGS:
+    print(
+        '[case] usb_port_offset %g: the back wall curves into the corner there (corner_radius %g), so the port is'
+        ' at %g' % (USB_OFFSET, setting('CORNER', 20), usb_offset)
+    )
 controller_frame = board_frame(controller_centre)
 
 
@@ -1064,31 +1074,27 @@ left_controller = controller_solid(left_parts)
 
 # ---------------------------------------------------------------- report
 print(
-    'controller vs USB-C extender: extender front face at u %.2f (board frame, reference placement),'
-    ' board back edge u %.1f + cable bend gap %.2f (R %.1f, OD %.1f, clearance %.1f) -> moved %+.2f mm'
-    ' along the axis (%s); now: extender vs board + parts %.4f mm3, min gap %.2f mm'
+    'controller vs USB-C extender: extender front face %.2f from the back wall, cable bend gap %.2f (R %.1f, OD %.1f,'
+    ' clearance %.1f); extender vs board + parts %.4f mm3, min gap %.2f mm; rails %.2f mm from the cover ledge'
     % (
-        extender_u,
-        BOARD_HALF_L,
+        (usb_frame[:2, 3] - controller_centre) @ U_AXIS - BOARD_HALF_L - bend_gap,
         bend_gap,
         USB_BEND_R,
         USB_CABLE_D,
         EXTENDER_CLEARANCE,
-        board_move,
-        'forward' if board_move < 0 else 'back',
         (usb_extender ^ controller).volume(),
         usb_extender.min_gap(controller, 10.0),
+        cover_ledge.exterior.distance(plan_from_board(rails_box(), controller_centre)),
     )
 )
 print(
-    'controller: board centre (%.1f, %.1f), axis (%.4f, %.4f) (BPX axis), back edge %.1f mm in front of'
-    ' the back wall inner face (was %.1f at the box), underside z %.2f, top z %.2f, parts top z %.2f;'
+    'controller: board centre (%.1f, %.1f), axis (%.4f, %.4f), back edge %.1f mm in front of'
+    ' the back wall inner face at the port, underside z %.2f, top z %.2f, parts top z %.2f;'
     ' corners %s; USB-C receptacle mouth (%.1f, %.1f) (no plug modelled)'
     % (
         *controller_centre,
         *U_AXIS,
-        back_wall_gap(controller_centre),
-        back_wall_gap(box_centre),
+        (usb_frame[:2, 3] - controller_centre) @ U_AXIS - BOARD_HALF_L,
         controller_bottom_z,
         controller_top_z,
         controller_top_z + parts_above,

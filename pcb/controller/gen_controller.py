@@ -19,8 +19,9 @@ import sys
 import pcbnew
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, '..', 'lib'))
+sys.path[:0] = [HERE, os.path.join(HERE, '..', 'lib')]
 import parts  # noqa: E402
+from controller_layout import CORNER_RADIUS, HEIGHT, LAYOUT, PAGE_X, PAGE_Y, WIDTH  # noqa: E402
 
 NANO_3D = '${KIPRJMOD}/../lib/nice_nano_v2.wrl'
 
@@ -91,35 +92,7 @@ NANO_ROLES = {
     6: 'ADD_IO3',  # P0.20
 }
 
-# ---------------------------------------------------------------- placement
-# mm: x from the outer edge, y from the top
-WIDTH, HEIGHT = 32.0, 70.6
-CORNER_RADIUS = 1.5
-# where the boards are on the KiCad page
-PAGE_X = {'left': 100.0, 'right': 155.0}
-PAGE_Y = 50.0
-
-# The middle of each part's pins. No pad is nearer than 2.4 mm to a long edge: the case's rails hold those.
-LAYOUT = {
-    'nano': (10.9, 29.0),  # covers x 2 to 19.8, y 12.5 to 45.5; the USB plug is over the board behind it
-    'reset': (21.5, 5.3),  # beside the USB plug
-    # for an M3 screw: room for a head 6.9 mm wide on both faces, clear of the rails and under the USB plug
-    'hole': (5.85, 5.85),  # as far from the side as from the back edge
-    # one column down the inner edge
-    'addon': (27.9, 7.0),
-    'addon_header': (27.43, 17.87),
-    'well': (27.9, 32.76),
-    'well_header': (27.43, 52.71),
-    # in front of the nano
-    'power': (10.9, 49.0),
-    'battery': (14.9, 56.9),
-    'power_button': (7.1, 56.9),
-    # across the front
-    'thumb': (24.4, 66.45),
-    'thumb_header': (11.25, 66.45),
-    'label': (13.4, 3.0),
-}
-
+# ---------------------------------------------------------------- connectors
 # pin count, names of connector and header, direction of the pin rows, printed name
 CONNECTORS = {
     'addon': (8, 'J1', 'J2', 'y', 'ADD-ON'),

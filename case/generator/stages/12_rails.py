@@ -1,7 +1,8 @@
 """Stage 12: the rails that hold the controller board, the cable channels, and the USB-C port's height.
 
 The controller board, its place and the USB-C extender are in stage 04 (see there). With the cover off,
-the board slides in from the back between two rails, up to a stop. The battery lies under it.
+the board slides in from the back between two rails, up to a stop. The battery lies under it, between
+the rails' feet. It is wider than the board: thin shelves reach in over it, under the board's edges.
 
 Takes:    the controller's place and its helpers (04); the top (07); the dimensions of stage 10.
 Provides: controller_rails, rails_plan     the rails as a solid / in plan
@@ -11,7 +12,7 @@ Stops:    if the USB port is too low for the cover's ledge or too high for the t
 """
 
 # ---- rails
-RAIL_LEDGE = setting('RAIL_LEDGE', 2.0)  # width of the ledge under the board
+RAIL_LEDGE = setting('RAIL_LEDGE', 2.0)  # width of the shelf under the board's edge
 RAIL_LIP_W = setting('RAIL_LIP_W', 1.5)  # the lip over the board: width, thickness
 RAIL_LIP_T = setting('RAIL_LIP_T', 1.5)
 RAIL_TOP_CLEARANCE = setting('RAIL_TOPCLR', 0.35)  # clearance between the board and the lip
@@ -39,32 +40,38 @@ def check_port_height(x, half_w):
 check_port_height(usb_x, 16)
 
 # ---------------------------------------------------------------- rails as solids
-rail_outer_w = BOARD_HALF_W + RAIL_SIDE + RAIL_WALL
-rail_front_u = -BOARD_HALF_L - RAIL_END_CLEARANCE - RAIL_STOP_T
+rails_uw = rails_box()
+rails_plan = plan_from_board(rails_uw, controller_centre)
 
 
 def rails_solid():
     """The two rails that the controller board slides into, with stops at the front.
 
-    Built in the board's own axes (u along the board, w across it, z up), then moved to its place.
+    Built in the board's own axes (u along the board, w across it, z up), larger than the plan that cuts their outer
+    sides, then moved to its place.
     """
-    u0, u1 = rail_front_u, BOARD_HALF_L
+    u0, _, u1, outer_w = rails_uw.buffer(1.0).bounds
     z0 = COVER_T - RAIL_EMBED
     lip_z = controller_top_z + RAIL_TOP_CLEARANCE
     top_z = lip_z + RAIL_LIP_T
     inner_w = BOARD_HALF_W + RAIL_SIDE
+    ledge_w = BOARD_HALF_W - RAIL_LEDGE
+    foot_w = max(ledge_w, BATTERY_HALF_W)
+    shelf_z = controller_bottom_z - PIN_ROOM  # the shelf hangs down as far as the board's pins may
 
     def rail(side):
         """One of the two rails. side: +1 or -1 in w."""
         profile = [
-            (BOARD_HALF_W - RAIL_LEDGE, z0),
-            (rail_outer_w, z0),
-            (rail_outer_w, top_z),
+            (ledge_w, shelf_z),
+            (foot_w, shelf_z),
+            (foot_w, z0),
+            (outer_w, z0),
+            (outer_w, top_z),
             (BOARD_HALF_W - RAIL_LIP_W, top_z),
             (BOARD_HALF_W - RAIL_LIP_W, lip_z),
             (inner_w, lip_z),
             (inner_w, controller_bottom_z),
-            (BOARD_HALF_W - RAIL_LEDGE, controller_bottom_z),
+            (ledge_w, controller_bottom_z),
         ]
         profile = [(side * w, z) for w, z in profile]
         if side < 0:
@@ -74,9 +81,10 @@ def rails_solid():
         return m3.Manifold.extrude(m3.CrossSection([profile]), u1 - u0).transform(along_u)
 
     def front_stop(side):
-        near, far = BOARD_HALF_W - RAIL_LEDGE - 1.0, inner_w + 0.5 * RAIL_WALL
+        near, far = ledge_w - 1.0, outer_w
         w0, w1 = (near, far) if side > 0 else (-far, -near)
-        return m3.Manifold.cube([RAIL_STOP_T, w1 - w0, (lip_z - 0.3) - z0]).translate([u0, w0, z0])
+        end = -BOARD_HALF_L - RAIL_END_CLEARANCE
+        return m3.Manifold.cube([end - u0, w1 - w0, (lip_z - 0.3) - z0]).translate([u0, w0, z0])
 
     def lead_in():
         """The cut that widens the rails at the back."""
@@ -88,46 +96,21 @@ def rails_solid():
 
         # half a mm longer, so that it cuts all the way through
         scale = (RAIL_FLARE_L + 0.5) / RAIL_FLARE_L
-        start = mouth(u1 - RAIL_FLARE_L - 0.05, -0.05, -0.03)
-        end = mouth(u1 + 0.5, RAIL_FLARE * scale, 0.7 * RAIL_FLARE * scale)
+        start = mouth(BOARD_HALF_L - RAIL_FLARE_L - 0.05, -0.05, -0.03)
+        end = mouth(BOARD_HALF_L + 0.5, RAIL_FLARE * scale, 0.7 * RAIL_FLARE * scale)
         return m3.Manifold.batch_hull([start, end])
-
-    def rounded_plan():
-        """Round the rails' outer corners, as the front ones are close to ears."""
-        radius = RAIL_SIDE + RAIL_WALL
-        plan = m3.CrossSection.square([u1 - u0 + 0.02, 2 * rail_outer_w + 0.02])
-        plan = plan.translate([u0 - 0.01, -rail_outer_w - 0.01])
-        plan = plan.offset(-radius, m3.JoinType.Round, circular_segments=48)
-        plan = plan.offset(radius, m3.JoinType.Round, circular_segments=48)
-        return m3.Manifold.extrude(plan, top_z - z0 + 2.0).translate([0.0, 0.0, z0 - 1.0])
 
     parts = [rail(1.0), front_stop(1.0), rail(-1.0), front_stop(-1.0)]
     rails = m3.Manifold.batch_boolean(parts, m3.OpType.Add) - lead_in()
-    return (rails ^ rounded_plan()).transform(controller_frame[:3, :])
+    return (rails ^ prism(rails_uw, z0 - 1.0, top_z + 1.0)).transform(controller_frame[:3, :])
 
 
 controller_rails = rails_solid()
-rails_plan = Polygon(
-    [
-        controller_xy(u, w)
-        for u, w in (
-            (rail_front_u, -rail_outer_w),
-            (BOARD_HALF_L, -rail_outer_w),
-            (BOARD_HALF_L, rail_outer_w),
-            (rail_front_u, rail_outer_w),
-        )
-    ]
-)
-rails_plan = rails_plan.buffer(-(RAIL_SIDE + RAIL_WALL), join_style=1).buffer(
-    RAIL_SIDE + RAIL_WALL, join_style=1
-)
 
 # ---------------------------------------------------------------- flat cable channels
 # A flat cable runs along the cover, from its connector on a key board to the rails, and there up
-# over the rail. It needs a channel unless its connector is right above the rails. These are the (u,
-# w) of the connectors J3 and J5 on the controller board: LAYOUT in pcb/controller/gen_controller.py,
-# u = 43 - y and w = 22.5 - x.
-CONTROLLER_FFC = {'well': (-9.0, -18.7), 'thumb': (-39.2, 1.5)}
+# over the rail, to J3 (key well) or J5 (thumbs) on the controller board. It needs a channel unless
+# its connector is right above the rails.
 
 
 def ribbon_channel(connector):
@@ -137,7 +120,7 @@ def ribbon_channel(connector):
     if connector.ffc_w <= 0 or rails_plan.contains(Point(start)):
         channel = None
     else:
-        target = Point(controller_xy(*CONTROLLER_FFC[connector.name.split()[0]]))
+        target = Point(controller_xy(*board_uw(connector.name.split()[0])))
         end = np.asarray(shapely.ops.nearest_points(rails_plan.exterior, target)[0].coords[0])
         path = LineString([start, end + connector.ffc_w * unit(end - start)])
         plan = path.buffer(connector.ffc_w / 2 + FLEX_CLEARANCE, cap_style=2).difference(rails_plan)

@@ -455,7 +455,7 @@ print('wrote', cover_path + '.stl')
 fit_check.begin()
 fit_corner_ears = ears  # a later stage uses the name for something else
 fit_battery_room = fit_check.battery_room(
-    controller_frame, BOARD_HALF_L, BOARD_HALF_W - RAIL_LEDGE, COVER_T
+    controller_frame, BOARD_HALF_L, BATTERY_HALF_W, COVER_T
 )
 fit_board_rooms = [
     ('PCB bends', fit_check.union([bend['m'] for bend in board_bends])),

@@ -60,6 +60,15 @@
   TS-1187A-B-A-B. It is at the back edge, beside the USB plug.
 - The controller board has one hole for an M3 screw, in the back corner across from the reset button, with room for a
   head 6.9 mm wide on both faces. The hole near the add-on connector is gone.
+- The controller board, its rails and the USB-C port moved. The board is square to the back wall now and as close to the
+  inner side as the bottom cover's ledge allows, was turned 9 degrees from that. The USB-C port and the power switch are
+  8.3 mm further toward the pinky side in the default case. `usb_port_offset` works as before.
+- The rails on the case cover fit the smaller controller board. The battery is wider than the board now, so the rails
+  stand 35.5 mm apart beside it and hold the board on shelves 1.75 mm thick that reach in over it. The rails are 4 mm
+  thick, as before. `battery_slot` is the same. The battery goes in from the back and can be at most 34.5 mm wide, was
+  40. That is the widest a 503450 battery gets.
+- The case generator takes the controller board's size and the places of its parts from
+  `pcb/controller/controller_layout.py`, which the board is made from.
 - The controller boards' tracks are drawn by the router of the other boards, in about 10 seconds each.
 
 ### Fixed

@@ -2,13 +2,17 @@
 
 import math
 import os
+import sys
 
 import numpy as np
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pcb', 'controller'))
+from controller_layout import HEIGHT, PAGE_X, PAGE_Y, WIDTH  # noqa: E402
+
 STL_TRIANGLE = np.dtype([('n', '<f4', 3), ('v', '<f4', (3, 3)), ('a', '<u2')])
 BOARD_T = 1.6
-# the middle of the board in its model
-BOARD_X, BOARD_Y = 122.5, -93.0
+# the middle of the left board in its model
+BOARD_X, BOARD_Y = PAGE_X['left'] + WIDTH / 2, -(PAGE_Y + HEIGHT / 2)
 
 
 def read_stl(path):
