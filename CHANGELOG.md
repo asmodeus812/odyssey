@@ -59,6 +59,9 @@
   of putting the thumb boards in a panel. "Panel by JLCPCB" only takes rectangular or round boards.
 - `build case --out DIR` (and `pcb`, `renders`) bends the boards into the case with the controller board of DIR, not
   that of `bin/case/`: it failed when `bin/case/` had none, or used an older build's.
+- The build stops where the flat board models don't belong to the key layout, and names the command that makes them.
+  Without boards built for the layout, it took the ones in `bin/pcb/`, of another layout, and bent those into the case:
+  the 3D model showed a board in the wrong place.
 - The 3D model's thumb board arm, the strip past `U3`'s outer side down to `N`, bends in an S along the curve that bends
   it the least, as the key-well board's strips do. It was drawn flat with `U3` and broke off at `N`'s piece, up to 2.2
   mm from where the board runs. The edges along the sides of every strip, on both boards, bend with the strip too,

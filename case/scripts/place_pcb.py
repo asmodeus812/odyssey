@@ -1,7 +1,8 @@
 """place_pcb.py FOLD.pkl BOARDS CONTROLLER.stl OUTPREFIX CASE.stl [PALM.stl ...]: bend the boards'
 3D models into the case.
 
-Writes OUTPREFIX_{well,thumbs,ctrl}.glb and lists where a board touches the case or almost does.
+Writes OUTPREFIX_{well,thumbs,ctrl}.glb and lists where a board touches the case or almost does. Stops if a flat model
+was made for another layout than the case's boards.
 
 FOLD.pkl says where each piece of board goes. The case generator writes it if FLEXDUMP is set. The
 flat models are in the folder BOARDS, made by pcb/render3d/render.sh. CONTROLLER.stl is the case's
@@ -38,6 +39,7 @@ NEAR = 0.5  # mm: a part this close to the case is listed
 SMALL = 0.5  # mm: a triangle this small is not split at a bend
 ON_SIDE = 1e-4  # mm: a triangle this close to a strip's outline is on the strip, as the board's edge along its sides is
 # (the models keep metres as 32-bit numbers, to about 1e-5 mm)
+OUTLINE_OFF = 0.05  # mm: a flat model whose outline is off its layout's by more is of another layout (its own: 0.01)
 
 
 @dataclass
@@ -285,6 +287,24 @@ def check_clearance(path, boards):
         )
 
 
+# ---------------------------------------------------------------- are they the models of these boards?
+def check_model(glb, layout_path):
+    """Stop if a flat model is not of the board that the layout describes: each corner of the layout's outline is one of
+    the model's board too."""
+    with open(layout_path) as f:
+        outline = np.array([point for ring in json.load(f)['outline'] for point in ring])
+    points = np.concatenate([triangles.reshape(-1, 3) for triangles in triangles_by_colour(glb).values()])
+    in_board = np.abs(points[:, 2] - BOARD_MID_Z) < BOARD_MID_Z + 0.01
+    offset_x, offset_y = page_offset(layout_path)
+    corners = np.c_[points[in_board, 0] - offset_x, offset_y + points[in_board, 1]]
+    off = cKDTree(corners).query(outline)[0].max()
+    if off > OUTLINE_OFF:
+        sys.exit(
+            'the flat board model %s was made for another key layout than %s: its outline is up to %.1f mm off.'
+            ' First run: python -m odyssey build pcb' % (os.path.relpath(glb), os.path.relpath(layout_path), off)
+        )
+
+
 # ---------------------------------------------------------------- main
 def main():
     fold_path, boards_dir, mock, prefix, *case_parts = sys.argv[1:]
@@ -297,6 +317,8 @@ def main():
     def layout(name):
         return os.path.join(REPO, 'pcb', name, 'layout_L.json')
 
+    for name in ('well', 'thumbs'):
+        check_model(glb(name + '_L'), layout(name))
     boards = {
         'well': fold_board('well', glb('well_L'), layout('well'), fold),
         'thumbs': fold_board('thumb', glb('thumbs_L'), layout('thumbs'), fold),
