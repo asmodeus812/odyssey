@@ -143,6 +143,8 @@
 - The strip of board between the Q column's Z-row key and the W column's bottom-row key had a fixed place, chosen for
   the 1.2.0 angles. Now it sits where it bends least, worked out from the keys: at the default layout it bends to 17 mm,
   was 10, and steeper Z and bottom rows are no longer refused for it.
+- The build's check of the pads near a board's edge measures as KiCad's does, from the pad's real shape and with the
+  board's own clearance of 0.3 mm. It used 0.2 mm and looked at five points of each pad.
 - `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bent to 10.2
   and 13.0 mm.
 - The corner between B, G and the inner column's home-row key has no creases or pits: one even surface runs between the
