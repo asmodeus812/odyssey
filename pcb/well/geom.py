@@ -114,7 +114,7 @@ BRIDGES = {
 # and c1r3 are tilted to each other mostly about a line along the bridge, so that is near where their planes meet: it
 # twists more than it steps there. Their tilts (curve_ps, curve_we) move that place by millimetres.
 BRIDGE_REACH = {('c2r4', 'c1r3'): 2.5}
-BRIDGE_PLACES = 0.25  # mm between the places tried
+BRIDGE_PLACES = 0.5  # mm between the places tried
 ARM_WIDTH = 3.8  # for 8 tracks, as the thumb board's arm: narrow bends and twists easily
 # The arm leaves c5r3 as near its front as the ear allows: a slot between them
 ARM_Y = EAR_NORTH + SLOT_BUFFER + ARM_WIDTH / 2
@@ -416,13 +416,23 @@ def neck_bend(frame_a, frame_b):
 SPACING_FREE = (RELIEF_DEPTH, RELIEF_DEPTH)  # the bridge that spaces the keys is free this far into both islands
 
 
+BRIDGE_BENDS = {}  # bridge_bend by all that it depends on, as NECK_BENDS
+
+
 def bridge_bend(relative, sign, y_a, y_b, width, free):
     """How a bridge from key a's side (x sign `sign`, at y_a) to key b's (at y_b) bends and twists; relative: b's frame
-    in a's axes; free: how far into a's island and into b's it bends (flex_layout.strip_bend).
+    in a's axes, taken to 1e-9 mm and rad, as neck_bend does; free: how far into a's island and into b's it bends
+    (flex_layout.strip_bend).
     """
-    start = (island_edge(sign) - sign * free[0], y_a)
-    end = (island_edge(-sign) + sign * free[1], y_b)
-    return strip_bend(relative, start, end, (sign, 0.0), width)
+    start = (island_edge(sign) - sign * free[0], round(y_a, 9))
+    end = (island_edge(-sign) + sign * free[1], round(y_b, 9))
+    relative = np.round(relative, 9)
+    key = relative.tobytes(), sign, start, end, width
+    if key not in BRIDGE_BENDS:
+        if len(BRIDGE_BENDS) >= 100000:
+            BRIDGE_BENDS.clear()
+        BRIDGE_BENDS[key] = strip_bend(relative, start, end, (sign, 0.0), width)
+    return BRIDGE_BENDS[key]
 
 
 def bridge_free(side, sign, y_a, y_b, width):
