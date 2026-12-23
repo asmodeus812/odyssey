@@ -56,6 +56,8 @@ from flex_layout import (  # noqa: E402
     SLOT_BUFFER,
     Z_MID,
     Pose,
+    bend_note,
+    bend_setting,
     check_outline,
     dihedral,
     flat_angle,
@@ -110,7 +112,6 @@ U_NECK_BEND = 3.0  # length of it that can bend
 HOLDER_HALF = 9.0  # half the width of N's holder
 TAB_PAST_HOLDER = 0.5  # N's tab ends this far past the holder, and only then can the arm bend
 TAB_HALF_WIDTH = ARM_WIDTH / 2 + 0.6
-KAPPA_MAX = BOARD_BENDS['safe']  # a strip that bends more, rad/mm: a warning, as on the key-well board
 # the tightest each kind of strip may bend, rad/mm. The arm: a radius of 30 mm, where the surface stretches by 1 %,
 # whatever board_bend is. The necks: board_bend, as on the key-well board.
 BEND_MAX = {'arm': 1 / 30.0, 'neck': BOARD_BENDS[BOARD_BEND]}
@@ -914,7 +915,7 @@ BEND_HINTS = {
 def check_bend(kind, a, b, kappa):
     """A strip, the arm or a neck, that bends more than its BEND_MAX. kappa: its bend with its twist
     (StripBend.surface_kappa), as on the key-well board."""
-    setting = '' if kind == 'arm' or BOARD_BEND == 'safe' else f' with board_bend "{BOARD_BEND}"'
+    setting = '' if kind == 'arm' else bend_setting(BOARD_BEND)
     if kappa > BEND_MAX[kind]:
         yield (
             f'the thumb board\'s {kind} between {a} and {b} bends to a radius of {1 / kappa:.1f} mm, but'
@@ -930,13 +931,6 @@ def check_arm_bend(board, arm):
 def check_bends(joints):
     for joint in joints:
         yield from check_bend(joint['kind'], joint['A'], joint['B'], joint['kappa'])
-
-
-def bend_warnings(joints):
-    """The strips that bend more than KAPPA_MAX but no more than their BEND_MAX: (kappa, a, b)."""
-    for joint in joints:
-        if KAPPA_MAX < joint['kappa'] <= BEND_MAX[joint['kind']]:
-            yield joint['kappa'], joint['A'], joint['B']
 
 
 def check_arm(arm, zone):
@@ -1110,20 +1104,18 @@ def build(side):
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)
     print_report(side, board, outline, document['problems'])
-    return document['problems'], list(bend_warnings(board.joints))
+    return document['problems'], max((joint['kappa'], joint['A'], joint['B']) for joint in board.joints)
 
 
 if __name__ == '__main__':
-    problems, tightest = [], {}
+    problems, tightest = [], []
     for side in sys.argv[1:] or ['L', 'R']:
-        side_problems, warnings = build(side)
+        side_problems, side_tightest = build(side)
         problems += side_problems
-        for kappa, a, b in warnings:  # the tighter of the two boards
-            tightest[a, b] = max(kappa, tightest.get((a, b), 0.0))
-    for (a, b), kappa in sorted(tightest.items()):
-        print(
-            f'WARNING: the thumb board bends tighter than the safe {1 / KAPPA_MAX:.1f} mm: to {1 / kappa:.1f} mm'
-            f' between {a} and {b}'
-        )
+        tightest.append(side_tightest)
+    kappa, a, b = max(tightest)
+    note = bend_note('thumb board', kappa, f'between {a} and {b}')
+    if note and not problems:
+        print(note)
     if problems:
         sys.exit('the board layout has problems, listed above: it cannot be made')

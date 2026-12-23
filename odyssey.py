@@ -473,7 +473,8 @@ def check_c6_step(keyframes, cfg):
 
 def check_board_bends(keyframes, cfg, env):
     """Stop, in a few seconds and before anything is replaced, if a neck or a bridge of the key-well boards bends more
-    than board_bend allows (pcb/lib/flex_layout.py, BOARD_BENDS); warn of those that bend more than "safe" allows.
+    than board_bend allows (pcb/lib/flex_layout.py, BOARD_BENDS); one line about the tightest strip if it bends more
+    than "safe" allows.
     """
     sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
     import geom
@@ -483,26 +484,26 @@ def check_board_bends(keyframes, cfg, env):
     settings = {name: float(env[LAYOUT[name][0]]) for name in ('pinky_number_row_back', 'pinky_stagger')}
     settings |= {name: list(curve_values(env, name).values()) for name in ('curve_ps', 'curve_we', 'curve_rt')}
     bend = board_bend(cfg)
-    problems, warnings = geom.layout_bend_problems(keyframes, columns, settings, bend)
-    for warning in warnings:
-        say('  WARNING: ' + warning)
+    problems, note = geom.layout_bend_problems(keyframes, columns, settings, bend)
     hints = []
-    if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
-        hints.append(
-            'These values are for well_row_gap %g (well_keycap_profile %s); 0, the measured spacing, or a larger gap'
-            ' leaves the board more room' % (float(env['WELL_ROW_GAP']), env['WELL_KEYCAP_PROFILE'])
-        )
     if problems and bend == 'safe':
         left = len(geom.layout_bend_problems(keyframes, columns, settings, 'tight')[0])
         if left < len(problems):
             enough = 'all of these' if not left else '%d of these' % (len(problems) - left)
             hints.append(
-                'board_bend = "tight" in [case] lets the boards bend down to a radius of %.1f mm: enough for %s'
-                % (1 / geom.BOARD_BENDS['tight'], enough)
+                'Set board_bend = "tight" in [case], the default: it lets the boards bend to a radius of %.1f mm, which'
+                ' a printed board has been bent to, and is enough for %s' % (1 / geom.BOARD_BENDS['tight'], enough)
             )
+    if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
+        hints.append(
+            'These values are for well_row_gap %g (well_keycap_profile %s); 0, the measured spacing, or a larger gap'
+            ' leaves the board more room' % (float(env['WELL_ROW_GAP']), env['WELL_KEYCAP_PROFILE'])
+        )
     problems += hints
     if problems:
         raise BuildError('\n'.join(problems))
+    if note:
+        say('    ' + note)
 
 
 def layout_keys(bld, target, log, env):
@@ -761,7 +762,7 @@ def board_bend(cfg):
     sys.path.insert(0, os.path.join(REPO, 'pcb', 'lib'))
     import flex_layout
 
-    bend, bends = cfg.get('case', {}).get('board_bend', 'safe'), flex_layout.BOARD_BENDS
+    bend, bends = cfg.get('case', {}).get('board_bend', flex_layout.BOARD_BEND_DEFAULT), flex_layout.BOARD_BENDS
     if not isinstance(bend, str) or bend not in bends:
         raise BuildError('case.board_bend is %s, but must be one of: %s' % (bend, ', '.join('"%s"' % b for b in bends)))
     return bend
@@ -1286,6 +1287,7 @@ class Builder:
             env['NOROUTE'] = '1'
         # the boards don't depend on each other, so they are made at the same time, each with a log of its own
         # (KiCad itself runs one job at a time: kicad.sh)
+        shown = ('WARNING', 'the tightest strip')
         jobs = []
         with concurrent.futures.ThreadPoolExecutor(3) as pool:
             for what, name, timeout in (
@@ -1296,7 +1298,7 @@ class Builder:
                 board_log = make_empty(os.path.join(WORK, 'pcb', name + '.log'))
                 note = ', no routing' if no_route else ''
                 say('  %s%s (log %s)' % (what, note, os.path.relpath(board_log)))
-                jobs.append(pool.submit(run, ['sh', 'pcb/%s/build.sh' % name], board_log, timeout, env, echo='WARNING'))
+                jobs.append(pool.submit(run, ['sh', 'pcb/%s/build.sh' % name], board_log, timeout, env, echo=shown))
         for job in jobs:  # the first that failed, if one did
             job.result()
         if no_route:

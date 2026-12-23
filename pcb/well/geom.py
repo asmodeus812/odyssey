@@ -64,6 +64,8 @@ from flex_layout import (  # noqa: E402
     SLOT_BUFFER,
     Z_MID,
     Pose,
+    bend_note,
+    bend_setting,
     check_outline,
     dihedral,
     flat_angle,
@@ -121,7 +123,7 @@ LOOP_LEG_X = {
     'c4r4': 2.5,  # close in, as the case's wall is near
 }
 
-RELIEF_DEPTH = 1.6  # of the slots beside the end of a bridge (relief_slots)
+RELIEF_DEPTH = 1.6  # of the slots beside the end of a bridge (bridge_root): the most of it that is free there
 EDGE_GAP = 0.3  # from a pad to the board's edge: the boards' min_copper_edge_clearance (gen_well.py), as DRC checks
 CAP_PAD_REACH = 0.9  # from the middle of the 100 nF 1206 to the ends of its pads, across it
 
@@ -147,8 +149,8 @@ SPINE_STRIP_HALF_WIDTH = 14.0  # at the strip, fanned out for the routing
 
 LIP_CLEARANCE = 0.5  # gap from a lip to anything else
 
-KAPPA_MAX = BOARD_BENDS['safe']  # the tightest bend that the key layout gives a strip, rad/mm
-BEND_MAX = BOARD_BENDS[BOARD_BEND]  # the tightest the boards may have (board_bend); tighter than KAPPA_MAX: a warning
+KAPPA_MAX = BOARD_BENDS['safe']  # the key layout keeps the keys this far apart, whatever board_bend is (spacing_kappa)
+BEND_MAX = BOARD_BENDS[BOARD_BEND]  # the tightest the boards may bend, rad/mm (board_bend)
 NUMBER_ROW = ('c0r0', 'c1r0')  # the keys that pinky_number_row_back moves back
 NUMBER_ROW_LEVEL = 'c2r0'  # ... at most until they are level with this one
 
@@ -314,9 +316,9 @@ class KeyTree:
     def add_loop(self, a, b):
         self.joints.append(Joint('loop', a, b, self.attach(a, b, self.midpoint(a, b))))
 
-    def add_bridge(self, a, b, y_a, width=BRIDGE_WIDTH):
-        """Add a bridge from the side of key a, at y_a, straight across to b. If it would miss much of b,
-        both ends share that.
+    def bridge_ends(self, a, b, y_a, width):
+        """Where a bridge from the side of key a, at y_a, goes straight across to b. If it would miss much of b, both
+        ends share that. Returns the x sign of a's side, its y on a and on b, and b's frame in a's axes.
         """
         sign = self.x_sign(a, b)
 
@@ -328,10 +330,19 @@ class KeyTree:
         missing = max(overhang(y_b, width) - BRIDGE_OVERHANG * width, 0.0)
         y_a -= math.copysign(missing / 2, y_b)
         y_b = float(across(y_a)[1])
-        relative = np.linalg.inv(self.frames[a]) @ self.frames[b]
-        bend = bridge_bend(relative, sign, y_a, y_b, width)
+        return sign, y_a, y_b, np.linalg.inv(self.frames[a]) @ self.frames[b]
+
+    def add_bridge(self, a, b, y_a, width=BRIDGE_WIDTH):
+        """Add a bridge from the side of key a, at y_a, to key b (bridge_ends). Its length on the flat board, and the
+        curve that the case and the 3D model take, are those of the bridge that spaces the keys (spacing_kappa); how
+        tightly it bends is measured with what is free of it at each end.
+        """
+        sign, y_a, y_b, relative = self.bridge_ends(a, b, y_a, width)
+        spaced = bridge_bend(relative, sign, y_a, y_b, width, SPACING_FREE)
+        free = bridge_free(self.side, sign, y_a, y_b, width)
+        bend = bridge_bend(relative, sign, y_a, y_b, width, free)
         edge_a, edge_b = (island_edge(sign), y_a), (island_edge(-sign), y_b)
-        unfolded = self.lay_apart(a, b, edge_a, edge_b, bend.length - 2 * RELIEF_DEPTH)
+        unfolded = self.lay_apart(a, b, edge_a, edge_b, spaced.length - sum(SPACING_FREE))
         info = {
             'h': float(unfolded[2, 3]),
             'dihedral': dihedral(self.frames[a], self.frames[b]),
@@ -343,7 +354,8 @@ class KeyTree:
             'kappa': bend.surface_kappa(),
             'bend_kappa': bend.kappa,
             'twist': math.degrees(bend.twist),
-            'strip': strip_record(bend, a, (island_edge(sign) - sign * RELIEF_DEPTH, y_a), (sign, 0.0)),
+            'free': free,  # of its length, in a's island and in b's
+            'strip': strip_record(spaced, a, (island_edge(sign) - sign * SPACING_FREE[0], y_a), (sign, 0.0)),
         }
         self.joints.append(Joint('bridge', a, b, info))
 
@@ -398,23 +410,33 @@ def neck_bend(frame_a, frame_b):
     return NECK_BENDS[key], (np.eye(4) if a_in_front else back)
 
 
-def bridge_bend(relative, sign, y_a, y_b, width):
+SPACING_FREE = (RELIEF_DEPTH, RELIEF_DEPTH)  # the bridge that spaces the keys is free this far into both islands
+
+
+def bridge_bend(relative, sign, y_a, y_b, width, free):
     """How a bridge from key a's side (x sign `sign`, at y_a) to key b's (at y_b) bends and twists; relative: b's frame
-    in a's axes. It bends between the ends of the relief slots beside it (flex_layout.strip_bend).
+    in a's axes; free: how far into a's island and into b's it bends (flex_layout.strip_bend).
     """
-    start = (island_edge(sign) - sign * RELIEF_DEPTH, y_a)
-    end = (island_edge(-sign) + sign * RELIEF_DEPTH, y_b)
+    start = (island_edge(sign) - sign * free[0], y_a)
+    end = (island_edge(-sign) + sign * free[1], y_b)
     return strip_bend(relative, start, end, (sign, 0.0), width)
 
 
-def bridge_kappa(frames, a, b):
-    """How tightly the bridge from key a to key b bends (rad/mm), with its twist, as add_bridge lays it. frames: the
-    boards' frames of both keys.
+def bridge_free(side, sign, y_a, y_b, width):
+    """How far into key a's island and into key b's a bridge really bends: to the pads that hold it (bridge_root)."""
+    return [bridge_root(side, s, y, width / 2)[1] for s, y in ((sign, y_a), (-sign, y_b))]
+
+
+def bridge_kappa(side, frames, a, b, spacing=False):
+    """How tightly the bridge from key a to key b bends (rad/mm), with its twist, on that side's board, as add_bridge
+    measures it; spacing: as spacing_kappa does. frames: that board's frames of both keys.
     """
-    tree = KeyTree.__new__(KeyTree)  # only these two keys, a where the flat board starts
-    tree.frames, tree.poses, tree.joints = frames, {a: Pose()}, []
-    tree.add_bridge(a, b, *BRIDGES[a, b])
-    return tree.joints[-1].info['kappa']
+    tree = KeyTree.__new__(KeyTree)  # only these two keys
+    tree.frames = frames
+    y_a, width = BRIDGES[a, b]
+    sign, y_a, y_b, relative = tree.bridge_ends(a, b, y_a, width)
+    free = SPACING_FREE if spacing else bridge_free(side, sign, y_a, y_b, width)
+    return bridge_bend(relative, sign, y_a, y_b, width, free).surface_kappa()
 
 
 def neck_kappa(frame_a, frame_b):
@@ -425,10 +447,11 @@ def neck_kappa(frame_a, frame_b):
     return neck_bend(frame_a, frame_b)[0].surface_kappa()
 
 
-def joint_kappa(a, b, plate_a, plate_b):
+def joint_kappa(a, b, plate_a, plate_b, spacing=False):
     """How tightly the board between two well keys bends (rad/mm), on the left or the right board, whichever is
     tighter: the boards are not mirror images, as the islands and the bridges' ends are not symmetric. None if
     no neck or bridge joins the keys. plate_a, plate_b: the keys' frames (the left half's, as in keyframes.json).
+    spacing: a bridge as spacing_kappa takes it.
     """
     kappa = None
     same_column, rows_apart = a[1] == b[1], abs(int(a[3]) - int(b[3]))
@@ -437,9 +460,19 @@ def joint_kappa(a, b, plate_a, plate_b):
         kappa = max(neck_kappa(pcb_frame(plate_a, side), pcb_frame(plate_b, side)) for side in 'LR')
     elif bridge:
         plates = {a: plate_a, b: plate_b}
-        boards = [{key: pcb_frame(plate, side) for key, plate in plates.items()} for side in 'LR']
-        kappa = max(bridge_kappa(frames, *bridge[0]) for frames in boards)
+        boards = {side: {key: pcb_frame(plate, side) for key, plate in plates.items()} for side in 'LR'}
+        kappa = max(bridge_kappa(side, frames, *bridge[0], spacing) for side, frames in boards.items())
     return kappa
+
+
+def spacing_kappa(a, b, plate_a, plate_b):
+    """What the key layout keeps to KAPPA_MAX, so that the keys never come closer: the bend of the neck between two
+    keys, and for a bridge, whose real ends depend on the parts around them, the bend of one that is free as far as a
+    slot reaches (SPACING_FREE) at both ends. That spaces the columns; it is not how tightly the real bridge bends.
+    Where a pad holds one nearer to its island's edge it bends tighter: joint_kappa, which is held to board_bend. None
+    where neither joins the keys.
+    """
+    return joint_kappa(a, b, plate_a, plate_b, spacing=True)
 
 
 # ---------------------------------------------------------------- the number row of the pinky
@@ -496,11 +529,6 @@ def number_row_ranges(frames, back, limit, kappa_max, step=0.1):
     return ranges
 
 
-def bend_setting(bend):
-    """For the messages: the board_bend that sets the least radius, unless it is the default."""
-    return '' if bend == 'safe' else f' with board_bend "{bend}"'
-
-
 COLUMN_NAMES = ('outer column', 'Q column', 'W column', 'E column', 'R column', 'T column', 'inner column')
 ROW_NAMES = ('number-row', 'Q-row', 'A-row', 'Z-row', 'bottom-row')
 
@@ -518,32 +546,24 @@ def strip_name(a, b):
     return name
 
 
-def bend_warning(kappa, a, b):
-    """The warning about a strip that bends more than KAPPA_MAX, but no more than board_bend allows."""
-    return (
-        f'the key-well board bends tighter than the safe {1 / KAPPA_MAX:.1f} mm: to {1 / kappa:.1f} mm'
-        f' {strip_name(a, b)}'
-    )
-
-
 def check_bends(tree):
     """Necks and bridges that bend more than BEND_MAX: the key layout (tools/assets.py inputs) refuses those."""
     for joint in tree.joints:
         kappa = joint.info.get('kappa')
         if kappa is not None and kappa > BEND_MAX:
+            advice = ''
+            if kappa <= BOARD_BENDS['tight']:
+                advice = f'set board_bend = "tight" in [case], which allows {1 / BOARD_BENDS["tight"]:.1f} mm, or '
             yield (
-                f'the {joint.kind} between {joint.a} and {joint.b} bends to a radius of {1 / kappa:.1f} mm, but'
-                f' {1 / BEND_MAX:.1f} is the least{bend_setting(BOARD_BEND)}: make the key layout again (python'
-                ' tools/assets.py inputs), which says what to change'
+                f'the key-well board bends to a radius of {1 / kappa:.1f} mm {strip_name(joint.a, joint.b)}, but'
+                f' {1 / BEND_MAX:.1f} mm is the least{bend_setting(BOARD_BEND)}: {advice}make the key layout again'
+                ' (python tools/assets.py inputs), which says what to change'
             )
 
 
-def bend_warnings(tree):
-    """The necks and bridges that bend more than KAPPA_MAX but no more than BEND_MAX: (kappa, a, b)."""
-    for joint in tree.joints:
-        kappa = joint.info.get('kappa')
-        if kappa is not None and KAPPA_MAX < kappa <= BEND_MAX:
-            yield kappa, joint.a, joint.b
+def tightest_bend(tree):
+    """The neck or bridge that bends the most: (kappa, a, b)."""
+    return max((joint.info['kappa'], joint.a, joint.b) for joint in tree.joints if 'kappa' in joint.info)
 
 
 CURVE_SETTINGS = {  # the [layout] setting that curves each column: the tilts of its rows 0, 1, 3 and 4 to row 2
@@ -592,21 +612,20 @@ def well_joints(keys):
 
 def layout_bend_problems(keyframes, columns, settings, bend):
     """For tools/assets.py inputs, in a few seconds, from keyframes.json: the necks and bridges of the key-well boards
-    that bend more than board_bend `bend` allows, and a warning for each that bends more than KAPPA_MAX but no more:
-    (problems, warnings). columns: those the boards have (outer_column, inner_column); settings: [layout]'s.
+    that bend more than board_bend `bend` allows, and a line about the tightest of all, or None
+    (flex_layout.bend_note). columns: those the boards have (outer_column, inner_column); settings: [layout]'s.
     """
     with open(keyframes) as f:
         plates = {key['id']: np.array(key['matrix'], float) for key in json.load(f)['keys']}
     keys = [key for key in plates if key[0] == 'c' and int(key[1]) in columns]
     back, stagger = settings['pinky_number_row_back'], settings['pinky_stagger']
     kappa_max = BOARD_BENDS[bend]
-    problems, warnings = [], []
+    problems, tightest = [], (0.0, None, None)
     for a, b in well_joints(keys):
         kappa = joint_kappa(a, b, plates[a], plates[b])
-        if KAPPA_MAX < kappa <= kappa_max:
-            warnings.append(bend_warning(kappa, a, b))
+        tightest = max(tightest, (kappa, a, b))
         if kappa > kappa_max:
-            at = f'the key-well board between {a} and {b} bends to a radius of {1 / kappa:.1f} mm, but'
+            at = f'the key-well board bends to a radius of {1 / kappa:.1f} mm {strip_name(a, b)}, but'
             at += f' {1 / kappa_max:.1f} mm is the least{bend_setting(bend)}'
             if {a, b} & set(NUMBER_ROW) and back > 0:
                 frames = {key: pcb_frame(plate, 'L') for key, plate in plates.items()}
@@ -623,9 +642,11 @@ def layout_bend_problems(keyframes, columns, settings, bend):
                 at += f': {curve_hint(settings, int(a[1]), (int(a[3]), int(b[3])))}, or set a larger well_row_gap'
             else:
                 rows = [curve_rows_to(settings, int(k[1]), int(k[3])) for k in (a, b) if int(k[3]) != 2]
+                rows = list(dict.fromkeys(rows))  # one setting may curve both columns
                 at += ': set a larger well_column_gap' + (f', or change {" or ".join(rows)}' if rows else '')
             problems.append(at)
-    return problems, warnings
+    kappa, a, b = tightest
+    return problems, bend_note('key-well board', kappa, strip_name(a, b))
 
 
 # ---------------------------------------------------------------- joint shapes
@@ -656,10 +677,11 @@ def bare_depth(copper, sign, south, north):
     return RELIEF_DEPTH if held.is_empty else min(abs(edge - held.bounds[0]), abs(edge - held.bounds[2]))
 
 
-def relief_slots(side, pose, sign, bridge_y, half_width):
-    """Slots in an island beside the end of a bridge, only where they let more of it bend: where a slot cuts the
-    bridge's root off from a pad beside it that holds the island's side flat nearer to its edge than any pad behind the
-    root does (bare_depth). None where a pad is in its way, or where the bridge reaches past the island's end.
+def bridge_root(side, sign, bridge_y, half_width):
+    """The slots in an island beside the end of a bridge (in the key's axes), and how far into the island the bridge
+    bends with them (bare_depth). Slots only where they let more of it bend: where a slot cuts the bridge's root off
+    from a pad beside it that holds the island's side flat nearer to its edge than any pad behind the root does. None
+    where a pad is in its way, or where the bridge reaches past the island's end.
     """
     copper, edge = board_copper(side), island_edge(sign)
     x0, x1 = sorted(((EAR_EAST if sign > 0 else edge) + 0.6 * sign, edge - RELIEF_DEPTH * sign))
@@ -680,7 +702,7 @@ def relief_slots(side, pose, sign, bridge_y, half_width):
     for end in list(slots):
         if freed(slots) < freed(slots.keys() - {end}) + 1e-3:
             del slots[end]
-    return [pose.place(slot) for slot in slots.values()]
+    return list(slots.values()), freed(slots)
 
 
 def shape_bridge(tree, joint):
@@ -698,8 +720,9 @@ def shape_bridge(tree, joint):
     joint.shape = Polygon(points).convex_hull
 
     gap = float(np.linalg.norm(pose_a([(edge_a, y_a)])[0] - pose_b([(edge_b, y_b)])[0]))
-    info['gap'] = gap + 2 * RELIEF_DEPTH  # it bends between the ends of the relief slots (add_bridge: bridge_bend)
-    return relief_slots(tree.side, pose_a, sign, y_a, half) + relief_slots(tree.side, pose_b, -sign, y_b, half)
+    info['gap'] = gap + sum(info['free'])  # what of it bends (bridge_free)
+    ends = (pose_a, sign, y_a), (pose_b, -sign, y_b)
+    return [pose.place(slot) for pose, s, y in ends for slot in bridge_root(tree.side, s, y, half)[0]]
 
 
 def strip_along(path, width):
@@ -1282,7 +1305,7 @@ def build(side):
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)
     print_report(side, tree, strip, outline, problems)
-    return problems, list(bend_warnings(tree))
+    return problems, tightest_bend(tree)
 
 
 # ---------------------------------------------------------------- strip connectors
@@ -1307,14 +1330,15 @@ def strip_parts(layout):
 
 
 if __name__ == '__main__':
-    problems, tightest = [], {}
+    problems, tightest = [], []
     for side in sys.argv[1:] or ['L', 'R']:
-        side_problems, warnings = build(side)
+        side_problems, side_tightest = build(side)
         problems += side_problems
-        for kappa, a, b in warnings:  # the boards bend a little differently: the tighter of the two
-            tightest[a, b] = max(kappa, tightest.get((a, b), 0.0))
-    for (a, b), kappa in sorted(tightest.items()):
-        print('WARNING:', bend_warning(kappa, a, b))
+        tightest.append(side_tightest)
+    kappa, a, b = max(tightest)
+    note = bend_note('key-well board', kappa, strip_name(a, b))
+    if note and not problems:
+        print(note)
     if problems:
         sys.exit(
             'the key-well board cannot be made, for the reasons above: bring the options of [layout] in '

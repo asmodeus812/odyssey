@@ -12,9 +12,9 @@
   on printed arches, one per column, and two thumb pieces, on a stand that holds them where the case would. Both halves,
   ready to print, in `bin/rig/`. It takes `--config`, and makes the layout for those settings if it isn't the one in
   `case/generator/data/`. `tools/rig.py --keys` makes one for any key layout file.
-- `board_bend` in `[case]`: how tightly the boards may bend between two keys. "safe", the default, keeps 16.7 mm.
-  "tight" allows 9.5 mm, about as tight as the inner column of a printed board bends, and it works. `inputs` and
-  `build pcb` then name each strip that bends tighter than 16.7 mm.
+- `board_bend` in `[case]`: how tightly the boards may bend between two keys. "tight", the default, allows a radius of
+  9.5 mm, what a printed board has been bent to, and it works. "safe" keeps 16.7 mm, to be cautious; the default layout
+  is refused with it, and the message says to set "tight". `inputs` and `build pcb` name the tightest strip in one line.
 
 ### Changed
 
@@ -95,7 +95,13 @@
 - `tools/assets.py inputs` no longer stops after 10 minutes while it places the keys: a curled layout on a busy computer
   takes longer.
 - `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bends to 10.2
-  and 13.0 mm. `board_bend = "tight"` allows that, and with "safe" the message says so.
+  and 13.0 mm. The default `board_bend`, "tight", allows that.
+- The bend of the bridges between columns is measured with the length that is really free at each end, up to the solder
+  pads that hold it. It was taken as free for 1.6 mm into both keys' pieces, though a pad holds it at 1.33 mm at one end
+  and at the very edge at the other. The bridge between the W column's bottom key and Z bends to 10.1 mm on the left
+  board and 11.2 mm on the right, not the 17.1 and 16.7 mm reported before. The keys, the boards' outlines and their
+  parts stay where they are: the columns are spaced by the same rule as before. A changed layout that bends a bridge
+  tighter than 9.5 mm, which could pass before, is refused.
 - `inner_column = true` stopped the layout at the default `curve_rt` and asked for `well_row_gap = 0.33`: the T column's
   number and Q rows could not move apart to the gap, as the inner column's number key sat against the T column's. The
   inner column's keys now move with the T column's rows beside them, and its board bends a little less.
@@ -143,7 +149,7 @@
 
 | Setting                                          | Default                  | Range                                | Note                                    |
 | ------------------------------------------------ | ------------------------ | ------------------------------------ | --------------------------------------- |
-| `board_bend`                                     | "safe"                   | "safe" or "tight"                    | Added, in `[case]`                      |
+| `board_bend`                                     | "tight"                  | "safe" or "tight"                    | Added, in `[case]`                      |
 | `thumb_turn`                                     | 3                        | -8 to 15                             | Added                                   |
 | `thumb_key_size`                                 | 1.25 → 1                 | 1, 1.25 or 1.5                       |                                         |
 | `curve_ps`                                       | 50, 25, 14.1, 27.95      | 25 to 50, 5 to 30, 0 to 25, 10 to 40 | Added, replaces `curl_c0_c1`            |

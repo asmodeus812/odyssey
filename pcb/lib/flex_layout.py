@@ -34,11 +34,29 @@ MAX_SLIVER_AREA = 4.0  # mm2: smaller holes between joints and islands are fille
 LIP_W, LIP_OUT, LIP_KEEP = 4.0, 1.5, 0.5
 
 # board_bend in [case]: the tightest bend allowed for a strip of board between two keys, rad/mm. "safe": a radius of
-# 16.7 mm, about 14 degrees over 4.2 mm. "tight": 9.5 mm, about as tight as the inner column of a printed board bends,
-# and it works. The key layout keeps its strips to "safe"; "tight" lets the boards take the tighter bends that the keys'
-# angles give them
+# 16.7 mm, about 14 degrees over 4.2 mm, to be cautious. "tight", the default: 9.5 mm, what a printed board has been
+# bent to, and it works. The keys do not move for it: the key layout has a rule of its own (pcb/well/geom.py
+# spacing_kappa)
 BOARD_BENDS = {'safe': 0.06, 'tight': 1 / 9.5}
-BOARD_BEND = os.environ.get('BOARD_BEND', 'safe')  # the build passes board_bend on
+BOARD_BEND_DEFAULT = 'tight'
+BOARD_BEND = os.environ.get('BOARD_BEND', BOARD_BEND_DEFAULT)  # the build passes board_bend on
+
+
+def bend_setting(bend):
+    """For the messages: the board_bend that sets the least radius, unless it is the default."""
+    return '' if bend == BOARD_BEND_DEFAULT else f' with board_bend "{bend}"'
+
+
+def bend_note(board, tightest, where):
+    """One line about a board's tightest strip (tightest: its bend, rad/mm), or None if it bends no more than "safe"
+    allows.
+    """
+    note = None
+    if tightest > BOARD_BENDS['safe']:
+        note = f'the tightest strip of the {board} bends to {1 / tightest:.1f} mm, {where}'
+        note += f' (the least is {1 / BOARD_BENDS["tight"]:.1f} mm)'
+    return note
+
 
 PARALLEL = 1e-6  # planes are parallel if the sine of their angle is below this
 MIRROR_X = np.diag([-1.0, 1, 1, 1])
