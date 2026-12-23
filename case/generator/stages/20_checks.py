@@ -64,7 +64,6 @@ def dump_fold_data(folder):
     }
     fold = dict(
         FXK=keys,
-        FLATP=left_flat_pieces,
         PCB_T=BOARD_THICKNESS,
         BP=controller_box,
         bz=(controller_box_z0, controller_box_z1),

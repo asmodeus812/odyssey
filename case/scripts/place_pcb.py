@@ -4,19 +4,20 @@
 Writes OUTPREFIX_{well,thumbs,ctrl}.glb and lists where a board touches the case or almost does. Stops if a flat model
 was made for another layout than the case's boards.
 
-FOLD.pkl says where each piece of board goes. The case generator writes it if FLEXDUMP is set. The
+FOLD.pkl says where each key's plane is. The case generator writes it if FLEXDUMP is set. The
 flat models are in the folder BOARDS, made by pcb/render3d/render.sh. CONTROLLER.stl is the case's
 model of the controller board (mocks/controller_L.stl of the case parts), which says where it sits.
 
-Each piece moves with its key. A strip between two keys that the board's layout says how it bends
-(its joints' `strip`: pcb/lib/flex_layout.py strip_record) bends along that curve, the one that bends it the
-least (flex_layout's strip_bend), from one key's piece to the other's: on both boards, the thumb board's arm too.
+The board under each key moves with it, and the rest bends between them: along the curves that the board's layout has
+for its strips, and in the shape that bends it the least where it has none (board_layouts.BentBoard). The parts on the
+boards stay as they are.
 """
 
 import json
 import os
 import pickle
 import random
+import re
 import sys
 from dataclasses import dataclass
 
@@ -29,16 +30,16 @@ from trimesh.visual.material import PBRMaterial
 REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
 sys.path.insert(0, os.path.join(REPO, 'tools', 'render'))
 sys.path.insert(0, os.path.join(REPO, 'case', 'generator'))
-from board_layouts import flat_to_local, read_strips, to_world  # noqa: E402
+from board_layouts import BentBoard  # noqa: E402
 from ctrl_pose import ctrl_pose  # noqa: E402
 
 BOARD_MID_Z = 0.255  # height of the middle of the board in its model
 PAGE_MARGIN = 20  # distance from a board to the corner of its KiCad page
 GREY = (150, 150, 150, 255)
 NEAR = 0.5  # mm: a part this close to the case is listed
-SMALL = 0.5  # mm: a triangle this small is not split at a bend
-ON_SIDE = 1e-4  # mm: a triangle this close to a strip's outline is on the strip, as the board's edge along its sides is
-# (the models keep metres as 32-bit numbers, to about 1e-5 mm)
+SMALL = 0.5  # mm: a side of a triangle this small is not split where the board bends
+AT_BEND = 0.01  # mm: a side this close to where the board bends is there, as the board's edges beside it are
+PART_NAME = re.compile('[A-Z]+[0-9]+')  # of a part's node in a board's model
 OUTLINE_OFF = 0.05  # mm: a flat model whose outline is off its layout's by more is of another layout (its own: 0.01)
 
 
@@ -59,15 +60,29 @@ def colour_of(mesh):
     return tuple(int(value) for value in np.asarray(colour).ravel()[:4])
 
 
-def triangles_by_colour(path):
-    """A model's triangles by colour, in mm with z up (in the file: metres with y up)."""
+def read_model(path):
+    """A model's triangles by (part, colour), in mm with z up (in the file: metres with y up). part: the part's name on
+    the board (SW1, J1, ...), None for the board itself with its tracks, pads, mask and print."""
     # trimesh gives some parts random names; if two were the same, one part would be lost
     random.seed(0)
+    scene = trimesh.load(path)
     groups = {}
-    for mesh in trimesh.load(path).dump():
-        x, y, z = (mesh.vertices * 1000.0).T
-        groups.setdefault(colour_of(mesh), []).append(np.c_[x, -z, y][mesh.faces])
-    return {colour: np.concatenate(triangles) for colour, triangles in groups.items()}
+    for node in scene.graph.nodes_geometry:
+        matrix, name = scene.graph[node]
+        part = part_of(scene.graph.transforms.parents, node)
+        mesh = scene.geometry[name]
+        x, y, z = (trimesh.transform_points(mesh.vertices, matrix) * 1000.0).T
+        groups.setdefault((part, colour_of(mesh)), []).append(np.c_[x, -z, y][mesh.faces])
+    return {key: np.concatenate(triangles) for key, triangles in groups.items()}
+
+
+def part_of(parents, node):
+    """The name of the part that a node of a model belongs to, or None."""
+    part = None
+    while node is not None and part is None:
+        part = node if PART_NAME.fullmatch(node) else None
+        node = parents.get(node)
+    return part
 
 
 def save_glb(path, parts):
@@ -88,17 +103,6 @@ def save_glb(path, parts):
 
 
 # ---------------------------------------------------------------- folding
-def nearest_piece(points, pieces):
-    """For each point on the flat board, the nearest piece and its distance."""
-    points = shapely.points(points[:, 0], points[:, 1])
-    nearest, distance = np.full(len(points), -1), np.full(len(points), np.inf)
-    for i, piece in enumerate(pieces):
-        d = shapely.distance(piece, points)
-        closer = d < distance
-        nearest[closer], distance[closer] = i, d[closer]
-    return nearest, distance
-
-
 def page_offset(layout_path):
     """The shift in x and y from a board's model to the flat board's coordinates."""
     with open(layout_path) as f:
@@ -107,84 +111,58 @@ def page_offset(layout_path):
     return PAGE_MARGIN - left, PAGE_MARGIN + back
 
 
-def on_many_pieces(triangles, pieces):
-    """Which triangles on the flat board lie on more than one piece. A long one can have its corners on one piece and
-    cross another between them.
+def split_at_bends(triangles, bending):
+    """Halve the sides of triangles that are where the board bends, until they are small. A side is halved for what it
+    is, whichever triangle it is in: so the two triangles beside it still share it, and the surface stays whole.
     """
-    owner = nearest_piece(triangles.reshape(-1, 2), pieces)[0].reshape(-1, 3)
-    touching, _ = shapely.STRtree(pieces).query(shapely.polygons(triangles), predicate='intersects')
-    return (owner != owner[:, :1]).any(1) | (np.bincount(touching, minlength=len(triangles)) > 1)
-
-
-def split_at_bends(triangles, to_flat, pieces, strips):
-    """Halve the triangles that lie on more than one piece of board, or on a strip that bends, until they are small.
-    The board bends between its pieces and along its strips, and a long track has triangles that go over several of
-    them.
-    """
-    strip_tree = shapely.STRtree(strips)
+    areas = shapely.STRtree(shapely.get_parts(bending))
     done = []
     while len(triangles):
-        sides = np.linalg.norm(np.roll(triangles, -1, axis=1) - triangles, axis=2)
-        split = sides.max(1) > SMALL
-        flat = to_flat(triangles[split].reshape(-1, 3)).reshape(-1, 3, 2)
-        on_strip = np.zeros(len(flat), bool)
-        on_strip[strip_tree.query(shapely.polygons(flat), predicate='intersects')[0]] = True
-        split[split] = on_many_pieces(flat, pieces) | on_strip
+        ends = np.stack([triangles, np.roll(triangles, -1, axis=1)], 2)  # of the sides ab, bc and ca
+        sides = np.linalg.norm(ends[:, :, 1] - ends[:, :, 0], axis=2)
+        long = np.argwhere(sides > SMALL)
+        lines = shapely.linestrings(ends[long[:, 0], long[:, 1], :, :2])
+        halve = np.zeros(sides.shape, bool)
+        halve[tuple(long[np.unique(areas.query(lines, predicate='dwithin', distance=AT_BEND)[0])].T)] = True
+        split = halve.any(1)
         done.append(triangles[~split])
-        # corners a, b, c with the longest side from a to b, which is halved
-        order = (sides[split].argmax(1)[:, None] + np.arange(3)) % 3
+        # corners a, b, c with the longest of those sides from a to b, which is halved
+        order = (np.where(halve, sides, 0)[split].argmax(1)[:, None] + np.arange(3)) % 3
         a, b, c = np.take_along_axis(triangles[split], order[:, :, None], axis=1).transpose(1, 0, 2)
         middle = (a + b) / 2
         triangles = np.concatenate([np.stack([a, middle, c], 1), np.stack([middle, b, c], 1)])
     return np.concatenate(done)
 
 
-def fold_board(board, glb, layout_path, fold):
-    """Bend a flat model: each triangle moves with the nearest piece of board."""
-    keys = fold['FXK']
-    offset_x, offset_y = page_offset(layout_path)
-    ids = [key for key in fold['FLATP'] if keys[key]['board'] == board]
-    pieces = [fold['FLATP'][key] for key in ids]
+def fold_board(name, glb, layout_path, fold):
+    """Bend a flat model into the case (board_layouts.BentBoard). The parts on the board don't bend: each lies in the
+    plane of the key, or of the area with the connectors, that it is on."""
     with open(layout_path) as f:
-        strips = read_strips(json.load(f))
-    strip_outlines = [strip.flat(keys[strip.key]['pose']) for strip in strips]
-
-    def to_flat(points):
-        return np.c_[points[:, 0] - offset_x, offset_y + points[:, 1]]
-
-    def to_local(key, points):
-        return np.c_[flat_to_local(keys[key]['pose'], to_flat(points)), points[:, 2] - BOARD_MID_Z]
-
-    parts = {}
-    most_missed = 0.0
-    for colour, flat in triangles_by_colour(glb).items():
-        flat = split_at_bends(flat, to_flat, pieces, strip_outlines)
-        middles = to_flat(flat.mean(1))
-        owner, distance = nearest_piece(middles, pieces)
-        on_strip = np.full(len(flat), -1)
-        found, strip = shapely.STRtree(strip_outlines).query(
-            shapely.points(middles), predicate='dwithin', distance=ON_SIDE
-        )
-        on_strip[found] = strip
-        folded, owners = np.zeros_like(flat), np.empty(len(flat), object)
-        for i in np.unique(owner):
-            own = (owner == i) & (on_strip < 0)
-            folded[own] = to_world(keys[ids[i]], to_local(ids[i], flat[own].reshape(-1, 3))).reshape(-1, 3, 3)
-            owners[own] = ids[i]
-        for i in np.unique(on_strip[on_strip >= 0]):
-            own, key = on_strip == i, strips[i].key
-            placed, missed = strips[i].place(to_local(key, flat[own].reshape(-1, 3)), keys)
-            folded[own] = placed.reshape(-1, 3, 3)
-            owners[own] = key
-            most_missed = max(most_missed, missed)
-        parts[colour] = Part(folded, owners)
-        z = flat[:, :, 2]
-        print(
-            '  %s colour %s: %d faces, kicad z %.2f..%.2f, max distance to its piece %.2f mm'
-            % (board, colour, len(flat), z.min(), z.max(), distance.max())
-        )
-    if strips:
-        print('  %s: %d strips bend; their far ends met the next piece within %.2f mm' % (board, len(strips), most_missed))
+        board = BentBoard(json.load(f), {kid: key['T'] for kid, key in fold['FXK'].items()})
+    offset = np.array([*page_offset(layout_path), BOARD_MID_Z]) * [-1, 1, -1]
+    models = {key: triangles + offset for key, triangles in read_model(glb).items()}
+    corners = {}
+    for (part, _), flat in models.items():
+        corners.setdefault(part, []).append(flat.reshape(-1, 3))
+    middles = {part: np.concatenate(points)[:, :2] for part, points in corners.items() if part}
+    middles = {part: (points.min(0) + points.max(0)) / 2 for part, points in middles.items()}
+    bending = board.bending()
+    folded = {}
+    for (part, colour), flat in models.items():
+        if part:
+            key = board.held_key(middles[part][None])[0]
+            placed, keys = board.in_plane(key, flat.reshape(-1, 3)), np.full(len(flat), key, object)
+        else:
+            flat = split_at_bends(flat, bending)
+            placed, keys = board.place(flat.reshape(-1, 3)), board.held_key(flat.mean(1))
+        folded.setdefault(colour, []).append(Part(placed.reshape(-1, 3, 3), keys))
+    parts = {
+        colour: Part(np.concatenate([p.triangles for p in own]), np.concatenate([p.keys for p in own]))
+        for colour, own in folded.items()
+    }
+    faces = sum(len(p.triangles) for p in parts.values())
+    print('  %s: %d faces, %d parts, %d strips bend, %.0f mm2 of the board is not held flat'
+          % (name, faces, len(middles), len(board.strips), bending.area))
     return parts
 
 
@@ -192,12 +170,13 @@ def place_controller(glb, mock):
     """The controller board, moved to its place in the case."""
     pose = ctrl_pose(mock)
     parts = {}
-    for colour, triangles in triangles_by_colour(glb).items():
+    for (_, colour), triangles in read_model(glb).items():
         # a 4 x 4 matrix moves points too if they have a 1 as their fourth number
         points = np.c_[triangles.reshape(-1, 3), np.ones(3 * len(triangles))]
         placed = (points @ pose.T)[:, :3].reshape(-1, 3, 3)
-        parts[colour] = Part(placed, np.full(len(triangles), 'ctrl', object))
-    return parts
+        parts.setdefault(colour, []).append(placed)
+    parts = {colour: np.concatenate(own) for colour, own in parts.items()}
+    return {colour: Part(own, np.full(len(own), 'ctrl', object)) for colour, own in parts.items()}
 
 
 # ---------------------------------------------------------------- clearance to the case
@@ -293,7 +272,7 @@ def check_model(glb, layout_path):
     the model's board too."""
     with open(layout_path) as f:
         outline = np.array([point for ring in json.load(f)['outline'] for point in ring])
-    points = np.concatenate([triangles.reshape(-1, 3) for triangles in triangles_by_colour(glb).values()])
+    points = np.concatenate([triangles.reshape(-1, 3) for triangles in read_model(glb).values()])
     in_board = np.abs(points[:, 2] - BOARD_MID_Z) < BOARD_MID_Z + 0.01
     offset_x, offset_y = page_offset(layout_path)
     corners = np.c_[points[in_board, 0] - offset_x, offset_y + points[in_board, 1]]

@@ -1,6 +1,7 @@
 """The boards' layouts (pcb/well and pcb/thumbs layout_<side>.json): a right board's mirrored into the left half's
 frame, a key's points on the flat board and on its own piece, and the strips of board that bend between two keys as they
-lie in the case. Shared by the case (stage 02), thumb_way_in and the 3D model of the bent boards (place_pcb.py).
+lie in the case. Shared by the case (stage 02), thumb_way_in and the 3D model of the bent boards (place_pcb.py), which
+also takes from here how the rest of a board lies (BentBoard).
 """
 
 import os
@@ -8,7 +9,9 @@ import sys
 from dataclasses import dataclass
 
 import numpy as np
+import scipy.sparse as sparse
 import shapely
+from scipy.sparse.linalg import spsolve
 
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'pcb', 'lib'))
 from flex_layout import elastica_run  # noqa: E402
@@ -123,6 +126,14 @@ class Strip:
         local = [self.start + u * self.along + w * self.side for u, w in corners]
         return shapely.Polygon(local_to_flat(pose, local))
 
+    def beyond_end(self, kid, keys):
+        """The flat board from the strip's end in a key's island on, across the whole island, in that key's axes."""
+        far = 100.0
+        near, off = (0.0, far) if kid == self.key else (self.length, self.length - far)
+        corners = [(near, -far), (off, -far), (off, far), (near, far)]
+        flat = local_to_flat(keys[self.key]['pose'], [self.start + u * self.along + w * self.side for u, w in corners])
+        return shapely.Polygon(flat_to_local(keys[kid]['pose'], flat))
+
     def bend(self, u, w, z):
         """Points of it, u along it, w across and z up from the middle of the board, where they are once it bends, in
         its key's axes: along its curve (flex_layout's elastica), twisted about it evenly along its length."""
@@ -176,3 +187,157 @@ def read_strips(layout):
             )
         )
     return strips
+
+
+# ---------------------------------------------------------------- a whole board, bent
+ON_AREA = 1e-4  # mm: a point this close to an area of the flat board is on it, as the board's edge along its side is
+GRID = 0.1  # mm between the points at which the shape of the loose board is worked out
+
+
+def held_areas(layout):
+    """The parts of a flat board that the case holds in the plane of a key: (key, area) of every key's island, of the
+    clips' lips, and of the area with the connectors, which their bodies keep flat. Of an island that a bridge's root
+    reaches into, only what is behind the root: in front of it, the island's side bends along.
+    """
+    keys = layout['keys']
+    areas = []
+    for kid, key in keys.items():
+        island = shapely.Polygon(key.get('island', layout.get('island')))
+        for strip in read_strips(layout):
+            if kid in (strip.key, strip.other):
+                root = strip.flat(keys[strip.key]['pose']).intersection(on_flat(key['pose'], island))
+                if root.area > 0.1:
+                    island = island.difference(strip.beyond_end(kid, keys))
+        areas.append((kid, on_flat(key['pose'], island)))
+    areas += [(lip['key'], shapely.Polygon(lip['flat'])) for lip in layout['lips']]
+    if 'strip' in layout:
+        parent = layout['strip']['parent']
+        areas.append((parent, on_flat(keys[parent]['pose'], shapely.Polygon(layout['strip']['poly']))))
+    if 'zone' in layout:
+        areas.append(('U2', on_flat(keys['U2']['pose'], shapely.Polygon(layout['zone']['poly']))))
+    return areas
+
+
+def on_flat(pose, area):
+    """An area in a key's axes, on the flat board."""
+    return shapely.transform(area, lambda points: local_to_flat(pose, points))
+
+
+class BentBoard:
+    """A board as it lies in the case: where each point of the flat board is. What the case holds is flat (held_areas),
+    and a strip whose curve the layout has bends along it (Strip). The rest is loose: the U-shaped joints with the piece
+    from the E column to the connectors, which are one plate, the inner column's arm, and the board beside the strips'
+    ends. The layout has no curve for it. It takes the shape that bends it the least between the parts that it hangs on,
+    as a strip does: worked out on a grid, with the squares of its bends and its twist added up over it the least.
+    The board is one piece, so all of it stays one.
+    """
+
+    def __init__(self, layout, frames):
+        """layout: a board's, in the frame of the left half. frames: each key's T (local to world)."""
+        self.keys = {kid: dict(T=frames[kid], pose=key['pose']) for kid, key in layout['keys'].items()}
+        self.outline = shapely.Polygon(layout['outline'][0], layout['outline'][1:]).buffer(0)
+        self.strips = read_strips(layout)
+        self.strip_areas = shapely.STRtree([strip.flat(self.keys[strip.key]['pose']) for strip in self.strips])
+        self.held = held_areas(layout)
+        self.held_areas = shapely.STRtree([area for _, area in self.held])
+        self.solve_loose()
+
+    def bending(self):
+        """The part of the flat board that is not held flat."""
+        held = shapely.union_all(self.held_areas.geometries).difference(shapely.union_all(self.strip_areas.geometries))
+        return self.outline.difference(held)
+
+    def held_key(self, points):
+        """The key in whose plane the held part nearest to each point (x, y on the flat board) is."""
+        nearest = self.held_areas.nearest(shapely.points(points[:, :2]))
+        return np.array([key for key, _ in self.held], object)[nearest]
+
+    def in_plane(self, kid, points):
+        """Points of the flat board (x, y, z from the middle of the board) carried in a key's plane, in the case."""
+        key = self.keys[kid]
+        return to_world(key, np.c_[flat_to_local(key['pose'], points[:, :2]), points[:, 2]])
+
+    def place_known(self, points):
+        """Points of the flat board that is held or on a strip, in the case, and which of the points these are."""
+        placed, known = np.zeros((len(points), 3)), np.zeros(len(points), bool)
+        flat = shapely.points(points[:, :2])
+        for areas in (self.held_areas, self.strip_areas):  # a strip bends up to its ends, also where they are held
+            found, area = areas.query(flat, predicate='dwithin', distance=ON_AREA)
+            for i in np.unique(area):
+                own = found[area == i]
+                if areas is self.held_areas:
+                    placed[own] = self.in_plane(self.held[i][0], points[own])
+                else:
+                    pose = self.keys[self.strips[i].key]['pose']
+                    local = np.c_[flat_to_local(pose, points[own, :2]), points[own, 2]]
+                    placed[own] = self.strips[i].place(local, self.keys)[0]
+                known[own] = True
+        return placed, known
+
+    def solve_loose(self):
+        """Work out where the middle of the board is at the points of a grid, and its normal there."""
+        x0, y0, x1, y1 = self.outline.bounds
+        self.corner = np.array([x0, y0]) - 3 * GRID
+        columns, rows = (np.ceil(([x1, y1] - self.corner) / GRID) + 4).astype(int)
+        y, x = np.mgrid[:rows, :columns]
+        grid = np.stack([x, y], -1) * GRID + self.corner
+        # up to the corners of every square of the grid that the board is on
+        on_board = shapely.contains_xy(self.outline.buffer(1.5 * GRID), grid[..., 0], grid[..., 1])
+        number = np.full(on_board.shape, -1)
+        number[on_board] = np.arange(on_board.sum())
+        placed, known = self.place_known(np.c_[grid[on_board], np.zeros(on_board.sum())])
+
+        # one row for each bend along x, along y and each twist, between neighbouring points that are all on the board
+        def differences(nodes, weights):
+            nodes = np.stack([n.ravel() for n in nodes], 1)
+            nodes = nodes[(nodes >= 0).all(1)]
+            nodes = nodes[~known[nodes].all(1)]
+            each = np.repeat(np.arange(len(nodes)), nodes.shape[1])
+            values = np.tile(np.asarray(weights, float), len(nodes))
+            return sparse.csr_matrix((values, (each, nodes.ravel())), shape=(len(nodes), len(placed)))
+
+        n, bend, twist, slight = number, (1, -2, 1), np.sqrt(2) * np.array([1, -1, -1, 1]), 1e-5 * np.array([1, -1])
+        equations = sparse.vstack([
+            differences((n[:, :-2], n[:, 1:-1], n[:, 2:]), bend),
+            differences((n[:-2], n[1:-1], n[2:]), bend),
+            differences((n[:-1, :-1], n[:-1, 1:], n[1:, :-1], n[1:, 1:]), twist),
+            differences((n[:, :-1], n[:, 1:]), slight),  # so that a lone point beside the board has a place too
+            differences((n[:-1], n[1:]), slight),
+        ]).tocsc()
+        loose, fixed = equations[:, ~known], equations[:, known]
+        if loose.shape[1]:
+            placed[~known] = spsolve((loose.T @ loose).tocsc(), -loose.T @ (fixed @ placed[known]))
+        self.middle = np.full((*on_board.shape, 3), np.nan)
+        self.middle[on_board] = placed
+        along_y, along_x = (slopes(self.middle, axis) for axis in (0, 1))
+        normal = np.cross(along_x, along_y)
+        self.normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True)
+
+    def place(self, points):
+        """Points of the flat board (x, y, z from the middle of the board), in the case."""
+        placed, known = self.place_known(points)
+        at = (points[~known, :2] - self.corner) / GRID
+        cell = np.clip(np.floor(at).astype(int), 0, np.array(self.middle.shape[1::-1]) - 2)
+        (u, v), (i, j) = (at - cell).T[:, :, None], cell.T
+
+        def between(grid):
+            front, back = (grid[row, i] * (1 - u) + grid[row, i + 1] * u for row in (j, j + 1))
+            return front * (1 - v) + back * v
+
+        normal = between(self.normal)
+        placed[~known] = between(self.middle) + points[~known, 2:] * (
+            normal / np.linalg.norm(normal, axis=1, keepdims=True)
+        )
+        if not np.isfinite(placed).all():
+            raise ValueError('points beside the board: a bent board has no place for them')
+        return placed
+
+
+def slopes(grid, axis):
+    """How the points of a grid change along an axis: from both neighbours, or from the one that there is."""
+    grid = np.moveaxis(grid, axis, 0)
+    step = np.diff(grid, axis=0)
+    gap = np.full((1, *grid.shape[1:]), np.nan)
+    before, after = np.concatenate([gap, step]), np.concatenate([step, gap])
+    both = np.where(np.isnan(before), after, np.where(np.isnan(after), before, (before + after) / 2))
+    return np.moveaxis(both, 0, axis)

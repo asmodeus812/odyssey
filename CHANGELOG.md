@@ -69,6 +69,9 @@
   it the least, as the key-well board's strips do. It was drawn flat with `U3` and broke off at `N`'s piece, up to 2.2
   mm from where the board runs. The edges along the sides of every strip, on both boards, bend with the strip too,
   instead of staying with the nearest key (up to 0.7 mm off on the key-well board). The boards are unchanged.
+- The 3D model's boards are in one piece: they were torn in front of the W, E and R columns' bottom keys, at the clips'
+  lips and beside the strips' ends, by up to 3 mm. What neither a key nor a clip holds flat now bends evenly between the
+  parts that it hangs on, and the parts on the boards no longer bend with it. The boards are unchanged.
 - The thumb board's arm, the strip past `U3`'s outer side down to `N`, is laid out and checked as the key-well board's
   strips and the thumb board's other strips are: as long on the flat board as bends it the least, and its bend along
   that curve, with its twist, against its own limit, still a radius of 30 mm. A rough estimate made it 0.03 mm too
