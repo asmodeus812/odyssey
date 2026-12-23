@@ -91,9 +91,10 @@ palm_apex_offset = -9.5   # mm   how far the palm's ridge, which starts at that 
                           #      main thumb key (below 0: to the pinky side): -25 to 10
 palm_inner_slope = 8.0    # deg  how steeply the front half of the palm falls from that ridge to the inner side: 3 to 12. Nearer
                           #      to the thumbs, it follows the edge of their opening
-split_offset = 7.0        # mm   distance from the key openings forward to the seam between case and palm rest, at least:
-                          #      0 to 20. The top in front of the thumb keys falls from their lip to the palm rest
-                          #      within this distance (at least 6 mm)
+split_offset = 8.0        # mm   distance from the thumb openings forward to the seam between case and palm rest: 0 to
+                          #      20, and at least what the cover screws beside the seam need, 5.8 with the default
+                          #      layout: less, the build stops and says the least. It only says where the two parts are
+                          #      cut: their shape together stays the same
 split_chamfer = 0.8       # mm   45 deg chamfer on both visible edges of the seam: 0 to 2
 palm_corner_radius = 25.0 # mm   radius of the front-pinky palm corner (the front-inner corner is 1.25 x this): 1 to 40
 
@@ -152,9 +153,9 @@ rim_back = 5.0            # mm   height of the back lip (number row) above the p
 rim_thumb = 4.5           # mm   how high the lip around the thumb keys stands above their plates, all around them: 0 to
                           #      6.0 (more makes a groove behind it, toward the shelf). It stands beside their keycaps,
                           #      key_clearance outside each cap's outline, so a pressed cap never comes down on it. Where
-                          #      the case around them is higher, that sets it. In front of the thumbs the top rolls
-                          #      over from the lip and falls to the palm rest in one smooth curve, all within the case
-                          #      (split_offset), meeting it without a crease. The palm rest stays as it is
+                          #      the case around them is higher, that sets it. In front of the thumbs and beside N
+                          #      the top falls from the lip to the palm rest in one smooth slope. For that, a high lip
+                          #      comes down toward N's front outer corner. The palm rest stays as it is
 keycap_height = 16.0      # mm   height of the keycap space kept free above each switch plate: 10 to 18
 
 # -- outline

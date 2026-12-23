@@ -23,7 +23,7 @@ Takes:    the openings; the keys; the controller's box; the boards' rooms (03).
 Provides: case_outline                       the outline
           sharp_outline                      the same with sharp corners
           pinky_side_x, palm_front_y         x of the pinky side; y of the front
-          SPLIT_OFFSET, nearest_seam_y       the least distance from the openings forward to the cut
+          SPLIT_OFFSET, split_y              the distance from the openings forward to the cut; y of the cut
                                              between the case and the palm rest; y of the cut there
           WELL_WALL                          least material kept around the openings
           OUTER_ROUND, OPENING_ROUND         radii of the rounded outer edge and opening lips
@@ -381,20 +381,20 @@ else:
         % THUMB_MARGIN
     )
 PALM_LENGTH = setting('PALM', 85)
-# The palm rest is cut off the case along a straight line across, in front of the openings: SPLIT_OFFSET in front of
-# them, at nearest_seam_y, or further forward where a cover screw beside the seam needs the room (stage 15). So all of
-# the top within SPLIT_OFFSET of the openings belongs to the case.
-SPLIT_OFFSET = setting('SPL_OFF', 7.0)
-nearest_seam_y = joined_opening.bounds[1] - SPLIT_OFFSET
-# The palm rest keeps its length from the cut: it moves forward or back with it, as far as the turn moves the thumbs'
-# front.
-seam_shift = min(main_opening.bounds[1], thumb_opening_points[:, 1].min()) - min(
+# The palm rest is cut off the case along a straight line across, SPLIT_OFFSET in front of the openings: always there,
+# whatever stands beside it. Nothing else is measured from the cut: the case and the palm rest together keep their
+# shape, and the cut only says which of the two a part of it belongs to.
+SPLIT_OFFSET = setting('SPL_OFF', 8.0)
+split_y = joined_opening.bounds[1] - SPLIT_OFFSET
+# The palm rest's front is measured from the keys. It moves forward or back with the thumbs' front, as far as the turn
+# moves that.
+front_shift = min(main_opening.bounds[1], thumb_opening_points[:, 1].min()) - min(
     main_opening.bounds[1], unturned(thumb_opening_points)[:, 1].min()
 )
 palm_front_y = (
     min([KEY[i]['M'][1, 3] for i in FRONT_IDS] + list(unturned([KEY[i]['M'][:2, 3] for i in THUMB_IDS])[:, 1]))
     - PALM_LENGTH
-    + seam_shift
+    + front_shift
 )
 palm_front_inner_x = thumb_side_x(palm_front_y)
 FRONT_CORNERS = [

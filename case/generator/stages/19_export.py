@@ -25,7 +25,7 @@ rails_across_seam = (controller_rails - prism(seam_strip(COVER_CLEARANCE / 2, 30
 if rails_across_seam > 1e-3:
     sys.exit(
         'case.split_offset is %g, but must be larger: the seam cuts through the controller rails'
-        ' (the cover_*, usb_* and battery_slot options move the controller)' % SEAM_OFFSET
+        ' (the cover_*, usb_* and battery_slot options move the controller)' % SPLIT_OFFSET
     )
 
 

@@ -71,18 +71,14 @@ def prism(region, z0, z1):
 def top_height(xy):
     """The top's height at some points, before its edges are rounded.
 
-    In front of the cut it is the palm rest's own (stage 07's palm_owned). Near a lip, the solved
-    top is corrected to the lip's exact height. Also, edgeband.py rounds
-    every lip fully. Where a lip should keep only part of its round (stage 07), the rest is added
-    here in advance.
+    In front of the thumbs' slope it is the palm rest's own (stage 07's palm_owned). Near a lip, the solved top is
+    corrected to the lip's exact height. Also, edgeband.py rounds every lip fully. Where a lip should keep only part of
+    its round (stage 07), the rest is added here in advance, and so is the whole round where the slope in front of the
+    thumbs has the lip's edge in it already.
     """
-    z = palm_owned(xy, top_spline.ev(xy[:, 1], xy[:, 0]))
+    z = solved_top(xy)
     lip_dist = shapely.distance(joined_opening.exterior, shapely.points(xy[:, 0], xy[:, 1]))
     near_lip = lip_dist < OPENING_ROUND
-    if near_lip.any():
-        j = rim_tree.query(xy[near_lip])[1]
-        fade = smoothstep(np.clip(lip_dist[near_lip] / OPENING_ROUND, 0, 1))
-        z[near_lip] += (rim_z[j] - top_spline.ev(rim_points[j, 1], rim_points[j, 0])) * (1 - fade)
     on_slope = beside_b_slope(xy) & near_lip | in_b_slope(xy)
     kept_share = rim_lip_share[rim_tree.query(xy)[1]]
     if on_slope.any():
@@ -90,7 +86,10 @@ def top_height(xy):
         kept_share[on_slope] = np.minimum(kept_share[on_slope], slope_share)
         z[on_slope] = b_slope_top(xy[on_slope], z[on_slope])
     lip_kept = roll(lip_dist, lip_radius(xy), OPENING_ROUND) * (1 - kept_share)
-    return z + lip_kept + c6_lip_ease(xy) + thumb_corner_blend(xy)
+    z = z + lip_kept + c6_lip_ease(xy)
+    in_front = on_front_slope(xy)
+    z[in_front] = front_slope_z(xy[in_front]) + roll(lip_dist[in_front], lip_radius(xy[in_front]), OPENING_ROUND)
+    return z
 
 
 # ---------------------------------------------------------------- mesh points

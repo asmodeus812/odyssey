@@ -47,6 +47,11 @@ Provides: rim_points, rim_z, rim_tree  the rim: points every rim_step, heights, 
           palm_spots                   x, y of the three points whose heights are settings
           CREST_Y                      y of the palm's crest: the palm is in front of it
           FACING_Y                     the main well's lip faces the palm in front of this y
+          slope_end_y                  y where the slope in front of the thumbs ends on the palm rest
+          thumb_corner                 the thumbs' front corner outside N, before it is rounded
+          corner_cap                   the outline of N's opening there (CORNER_KEY)
+          thumb_corner_fall            how steeply the slope may leave the thumbs' lip round that corner, at each
+                                       rim point
           fill_region                  plan of the inner front
           c6_back_corner_x             x of the inner back corner of c6r0
           soft_min, soft_minimum       a minimum with a rounded crease: by width / by height
@@ -1088,25 +1093,57 @@ def side_lift(y):
     return np.interp(y, side_y, side_above)
 
 
-THUMB_SIDE_ROUND = 20.0  # length of the round where the thumbs' outer edge leaves its front corner's height
+def side_slope_z(y):
+    """The height of the slope on the right at y."""
+    return np.interp(y, side_y, side_old_z + side_above)
 
 
-def thumb_side_curve(points, old_z):
-    """The thumbs' outer edge, from N's front outer corner back: level at that corner's height, then rounding up onto
-    the side's slope over THUMB_SIDE_ROUND. Raised to the keycaps and pulled down onto the slope in turns, the edge
-    would rise, dip and rise again beside N.
+# ---- the thumbs' lip round their front corner
+# The top falls from the thumbs' lip to the palm rest over the room it has (slope_end_y, below). At the corner outside N
+# it has to come down the most, from two sides: over the lip in front, and along the lip beside N, which comes from the
+# shelf. So the lip takes part in the fall there. Beside N it is one curve, from the height and slope of the case's side
+# to the height and slope of the palm rest where the fall ends. In front of N it comes down to that curve's height at
+# the corner, over the keycap's width.
+# A lip that is lower than that curve already (a small rim_thumb) keeps its height in front of N, and the curve beside N
+# starts from there: rising to the corner, the lip would leave a dent in front of the other keys. But the corner is
+# never below the straight line between the curve's two ends, or the top would run flat in front of it before it climbs.
+CORNER_KEY = 'N'
+corner_cap = np.asarray(CAP_OUTLINES[CORNER_KEY].exterior.coords)
+corner_left = float((corner_cap @ thumb_side_normal).min()) + CAP_CLEARANCE  # its cap's edge toward the other thumbs
+thumb_corner = outer_edge * thumb_side_normal + (corner_cap @ thumb_side_dir).min() * thumb_side_dir  # before rounding
+
+
+def thumb_corner_lip(points, old_z):
+    """The lip there, at the rim points: its height, which of them it holds for, and how steeply the slope outside it
+    may fall there (stage 07): at the corner as the lip does beside it, and less and less in front of N.
     """
-    y = points[:, 1]
-    on_side = np.flatnonzero((points @ thumb_side_normal > outer_edge - 1.0) & ~on_main_edge)
-    level = float(old_z[on_side[np.argmin(y[on_side])]])
-    slope_line = np.interp(y, side_y, side_old_z + side_above)
-    # the slope where it passes the corner's height, in front of the side's peak
-    ahead = np.flatnonzero(side_y < side_y[side_peak])
-    ahead = ahead[np.argsort(side_y[ahead])]
-    line_y, line_z = side_y[ahead], (side_old_z + side_above)[ahead]
-    meet = float(np.interp(level, line_z, line_y)) if line_z[0] < level < line_z[-1] else line_y[0]
-    slope = float(np.interp(meet, line_y, np.gradient(line_z, line_y)))
-    return level + hinge(slope_line - level, slope * THUMB_SIDE_ROUND / 2)
+    along = points @ thumb_side_normal
+    # the curve beside N goes back from the corner's round by the depth of N's opening
+    deep = np.ptp(corner_cap @ thumb_side_dir)
+    back_y = float((thumb_corner + (CONVEX_ROUND + deep) * thumb_side_dir)[1])
+    back_z, back_slope = float(side_slope_z(back_y)), float(side_slope_z(back_y + 0.5) - side_slope_z(back_y - 0.5))
+    end_z, end_slope = palm_at_slope_end(thumb_corner[0])
+    curve = CubicHermiteSpline([slope_end_y, back_y], [end_z + OPENING_ROUND, back_z], [end_slope, back_slope])
+    # the lip's height where it starts toward the corner, and the corner's
+    front = np.flatnonzero(on_thumb_edge & (points @ thumb_side_dir < thumb_corner @ thumb_side_dir + 0.02))
+    front = front[np.argsort(along[front])]
+    front_z = float(np.interp(corner_left, along[front], old_z[front]))
+    straight = float(np.interp(thumb_corner[1], curve.x, curve(curve.x)))
+    corner_z = min(float(curve(thumb_corner[1])), max(front_z, straight))
+    corner_slope = float(curve(thumb_corner[1], 1))
+    beside = CubicHermiteSpline([thumb_corner[1], back_y], [corner_z, back_z], [corner_slope, back_slope])
+    # in front of N: level where it starts, and without a turn on the way (3 times its mean slope is the most that a
+    # cubic without one may have at its end)
+    most = 3 * (corner_z - front_z) / (outer_edge - corner_left)
+    end = np.clip(corner_slope * thumb_side_normal[1], min(most, 0), max(most, 0))
+    in_front = CubicHermiteSpline([corner_left, outer_edge], [front_z, corner_z], [0, end])
+    on_corner = (along > corner_left) & (points[:, 1] < back_y) & ~on_main_edge
+    # round the corner's arc, both: the front's height at the same place along it, and the climb beside N from there
+    front_y = thumb_corner[1] + (along - outer_edge) * thumb_side_normal[1]
+    lip_z = in_front(along) + beside(points[:, 1]) - beside(front_y)
+    share = np.clip((along - corner_left) / (outer_edge - corner_left), 0, 1)
+    share = share**2 * (3 - 2 * share)
+    return np.where(on_corner, lip_z, old_z), on_corner, np.where(on_corner, corner_slope * share, 0)
 
 
 LIFT_SMOOTH = setting('LSM', 2.0)  # the rim's lift is smoothed along the rim over this (gaussian sigma, mm)
@@ -1127,9 +1164,10 @@ def rim_lift(points, old_z):
     # along the rim, smoothed: the side's lift goes with y, and where the rim turns from the thumbs' front onto their
     # outer side (N's corner) y turns too, so its slope along the rim would change within the corner's short arc
     lift = gaussian_filter1d(lift, LIFT_SMOOTH / rim_step, mode='wrap')
-    # the thumbs' outer edge is one curve: level with its front corner beside N, then a round onto the side's slope
-    to_slope = thumb_side_curve(points, old_z) - old_z
-    on_slope = outer * ramp_up((side_y[side_peak] + 6 - y) / 6)
+    # Beside the thumbs the edge is the side's slope itself: raised to the keycaps and pulled down onto the slope in
+    # turns, it would rise, dip and rise again. At the front corner it is the curve above.
+    to_slope = np.where(on_thumb_corner, thumb_corner_z, side_slope_z(y)) - old_z
+    on_slope = np.where(on_thumb_corner, 1.0, outer * ramp_up((side_y[side_peak] + 6 - y) / 6))
     lift += blend_along_rim(on_slope, to_slope - lift)
     return lift + pinky_side_lift(x, y)
 
@@ -1168,13 +1206,61 @@ def outline_lift(points):
     return np.where(x > lift_slope_corner[0], side_lift(y) * thumb_side_share(points), pinky)
 
 
+# The palm rest swells a little toward the thumbs' front corner: a soft rise in front of N, so that the palm rest meets
+# the slope that comes down from the thumbs' lip there. PALM_SWELL is its height at the openings' front edge, where the
+# case has taken over; 8 mm in front of it, it is 0.28 mm high. It ends SWELL_LENGTH in front of the edge and
+# SWELL_WIDTH to either side, without a crease. It is part of the palm rest's shape: no setting changes it.
+PALM_SWELL = setting('PSWELL', 0.95)
+SWELL_LENGTH = setting('PSWELLL', 13.8)
+SWELL_WIDTH = setting('PSWELLW', 10.2)
+thumb_front_x, thumb_front_y = min(thumb_opening.exterior.coords, key=lambda point: point[1])
+
+
+def palm_swell(x, y):
+    along, across = (y - thumb_front_y) / SWELL_LENGTH, (x - thumb_front_x) / SWELL_WIDTH
+    return PALM_SWELL * np.clip(1 - along**2 - across**2, 0, None) ** 3
+
+
 level_palm_height = palm_height
 
 
 def palm_height(x, y, plain=False):
-    """The palm's height, with the end of that slope beside the thumbs."""
+    """The palm's height, with the end of that slope beside the thumbs and the swell in front of them."""
     points = np.stack(np.broadcast_arrays(np.asarray(x, float), np.asarray(y, float)), -1)
-    return level_palm_height(x, y, plain) + side_lift(points[..., 1]) * thumb_side_share(points)
+    raised = side_lift(points[..., 1]) * thumb_side_share(points)
+    return level_palm_height(x, y, plain) + raised + palm_swell(points[..., 0], points[..., 1])
+
+
+# ---- where the slope in front of the thumbs ends
+# From the thumbs' lip the top falls to the palm rest, and is the palm rest's own surface from slope_end_y on. That is
+# SLOPE_LENGTH in front of the openings, or farther where the palm rest in front of N still climbs toward the corner:
+# ended on such a climb, the slope would leave a dent in front of the other thumb keys. So it ends where the climb does.
+# It has nothing to do with where the palm rest is cut off (split_offset): the cut only divides this surface.
+SLOPE_LENGTH = 8.0
+
+
+def find_slope_end():
+    """y where the slope ends."""
+    ahead = np.arange(SLOPE_LENGTH, max(SWELL_LENGTH, SLOPE_LENGTH) + 0.05, 0.05)
+    x = np.arange(thumb_corner[0] - (outer_edge - corner_left), thumb_corner[0], 0.5)
+    Y, X = np.meshgrid(joined_opening.bounds[1] - ahead, x, indexing='ij')
+    step = 0.1 * thumb_side_normal
+    climb = (palm_height(X + step[0], Y + step[1]) - palm_height(X - step[0], Y - step[1])).max(1)
+    end = int(np.argmax(climb <= 0)) if (climb <= 0).any() else len(ahead) - 1
+    if 0 < end and climb[end] <= 0:  # between the two, where it is 0
+        length = np.interp(0, [climb[end], climb[end - 1]], [ahead[end], ahead[end - 1]])
+    else:
+        length = ahead[end]
+    return float(joined_opening.bounds[1] - length)
+
+
+def palm_at_slope_end(x):
+    """The palm rest's height at x where the slope ends, and its slope there along y."""
+    z = [float(palm_height(x, slope_end_y + step)) for step in (-0.2, 0.0, 0.2)]
+    return z[1], (z[2] - z[0]) / 0.4
+
+
+slope_end_y = find_slope_end()
 
 
 # ---------------------------------------------------------------- the raised front
@@ -1264,6 +1350,7 @@ def arch_behind_thumbs(z):
 
 
 SHELF_PLANE = SHELF_PLANE + np.array([SHELF_TILT * shelf_level_y, 0, -SHELF_TILT])
+thumb_corner_z, on_thumb_corner, thumb_corner_fall = thumb_corner_lip(rim_points, rim_z)
 rim_z = arch_behind_thumbs(rim_z + rim_lift(rim_points, rim_z))
 front_rise_z = raised_front(rim_z) if FRONT_RISE else np.zeros(len(rim_points))
 rim_z = rim_z + front_rise_z

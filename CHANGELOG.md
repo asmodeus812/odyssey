@@ -70,6 +70,16 @@
 - The case generator takes the controller board's size and the places of its parts from
   `pcb/controller/controller_layout.py`, which the board is made from.
 - The controller boards' tracks are drawn by the router of the other boards, in about 10 seconds each.
+- The case's top around the lower thumb keys is one even slope: in front of all three, round `N`'s front outer corner
+  and beside `N`, from their lip to the palm rest, the case's side and the shelf. It leaves the lip level. It replaces
+  the fall that was steepest near the lip and left a dent in front of `N` with the inner column. The lip comes down
+  toward `N`'s front outer corner, by up to 0.8 mm at the default `rim_thumb`, and rises from there along `N` in one
+  curve.
+- `split_offset` is the distance from the thumb openings to the seam between case and palm rest, 8 mm by default. It was
+  the least distance, 7 mm by default, and the seam moved forward where a cover screw beside it needed room. Now the
+  seam is always exactly there. Below 5.8 mm with the default layout, 6.0 mm with the inner column, a cover screw has no
+  room beside it: the build stops and says the least. The case gets the millimetre that the palm rest gives up: together
+  they keep their size and shape.
 
 ### Fixed
 
@@ -129,15 +139,6 @@
   narrow gap beside the Q column's Z-row diode. The router worked out the connections that overlapped each other at the
   same time, so they kept leaving that gap together and coming back together; now they take turns, and both key-well
   boards settle without leftover overlaps to fix.
-- With the thumb keys turned, the case top in front of N no longer has a crease around N's front outer corner: the fall
-  from the thumbs' lip now runs all the way out to the case's side there, instead of stopping 7 mm out.
-- The edge along the thumb keys' outer side, from N back to the case's side, rises in one curve: it no longer goes up,
-  down and up again.
-- The case top beside N, between the thumb keys' outer side and the case's side, no longer bulges at N's front outer
-  corner, nor where the ridge beside N ended: the fall from the thumbs' lip now runs on along their outer side to the
-  case's side, with the lip's round reaching across it, as in front of them. The edge leaves N's corner level, and the
-  ridge beside N grows from it evenly toward the back. Below the corner the top runs on into the palm rest's slope,
-  with no flat spot or dip where the palm rest begins.
 - On the key-well boards the capacitor beside every key's LED sits 0.4 mm closer to the LED, so its pads keep the
   boards' 0.3 mm from the edge at the notches beside the bridges between columns. On the left board the notch behind the
   W column's bottom key, beside its bridge to Z, touched a capacitor pad.

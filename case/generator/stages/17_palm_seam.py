@@ -187,7 +187,7 @@ def refuse_seam(side, distances):
     """Stop, and say which split_offset leaves room for the ears. distances: of the clear places from the cut."""
     shifts = [SEAM_EAR_DISTANCE - d for d in distances if d < SEAM_EAR_DISTANCE]
     if shifts:
-        needed = SEAM_OFFSET + side * (np.ceil(min(shifts) * 10) / 10)
+        needed = SPLIT_OFFSET + side * (np.ceil(min(shifts) * 10) / 10)
         limit = 'must be at %s %.1f' % ('least' if side > 0 else 'most', needed)
     else:
         limit = 'must be different'
@@ -201,7 +201,7 @@ def refuse_seam(side, distances):
             'the palm rest in front of the seam leaves no room for its cover screws (a longer palm_length or a'
             ' smaller palm_corner_radius makes room)'
         )
-    sys.exit('case.split_offset is %g, but %s: %s' % (SEAM_OFFSET, limit, why))
+    sys.exit('case.split_offset is %g, but %s: %s' % (SPLIT_OFFSET, limit, why))
 
 
 def place_seam_ears(part, side, corner_ears):

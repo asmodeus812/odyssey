@@ -9,7 +9,7 @@ the keys. Stage 17 makes it, along with what is around it:
 
 Coordinates on the seam: u along the cut, to the inner side; s across it, toward the case; z up.
 
-Takes:    the outline and the opening; the cut's nearest place (nearest_seam_y, stage 04).
+Takes:    the outline and the opening; the cut's place (split_y, stage 04).
 Provides: SPL_*                         dimensions of the joint
           seam_origin, seam_along, seam_across
                                         a point on the cut line; the directions of u and s
@@ -33,8 +33,8 @@ HEX_KEY_ROOM = setting('SPL_ACC', 14.0)  # room for a 2 mm hex key behind a bolt
 seam_along = np.array([1.0, 0.0])
 seam_across = np.array([0.0, 1.0])
 
-# ---- where the cut is
-# The cover's screws beside the cut are in ears of stage 17, which need room
+# ---- the room beside the cut
+# The cover's screws there are in ears of stage 17: they take the clear place nearest to the cut.
 key_footprints = unary_union(plate_footprints)
 RAIL_GAP = 0.5  # between an ear and the rails
 # Distance from the cut to the middle of an ear, at least. It leaves room for the post, and for the
@@ -56,39 +56,7 @@ def post_plan(point):
 FAR = 600.0  # longer than the case
 
 
-def seam_ends(y):
-    """u of the seam's ends and middle, for a cut at y."""
-    x0, _, x1, _ = LineString([(-FAR, y), (FAR, y)]).intersection(case_outline).bounds
-    return x0, x1, 0.5 * (x0 + x1)
-
-
-def has_ears(y, clear):
-    """Is there a clear place for an ear on the case's side near each end of a cut at y?"""
-    _, _, middle = seam_ends(y)
-    near = [p for p in clear if SEAM_EAR_DISTANCE <= p.y - y <= SEAM_EAR_REACH]
-    return any(p.x < middle for p in near) and any(p.x >= middle for p in near)
-
-
-def seam_y():
-    """y of the cut: nearest_seam_y (SPLIT_OFFSET in front of the openings), or further if an ear beside the seam
-    needs it."""
-    y = nearest_seam_y
-    ring = [ear_ring.interpolate(t) for t in np.arange(0, ear_ring.length, 0.5)]
-    clear = [p for p in ring if not any(post_plan(p).intersects(q) for q in OBSTACLES.values())]
-    # the cut as near to y as leaves an ear its distance from a clear place at each end
-    further = {p.y - SEAM_EAR_DISTANCE - 1e-6 for p in clear}
-    candidates = [y] + sorted((c for c in further if c < y), reverse=True)
-    fitting = [c for c in candidates if has_ears(c, clear)]
-    return fitting[0] if fitting else y
-
-
-seam_origin = np.array([0.0, seam_y()])
-SEAM_OFFSET = round(joined_opening.bounds[1] - seam_origin[1], 6)
-if SEAM_OFFSET > SPLIT_OFFSET + 1e-6:
-    print(
-        'case.split_offset %g leaves no room for the cover screws beside the seam: the seam moved to %.2f'
-        % (SPLIT_OFFSET, SEAM_OFFSET)
-    )
+seam_origin = np.array([0.0, split_y])
 
 
 def seam_s_of(P):
@@ -133,7 +101,7 @@ print(
         *seam_origin,
         *seam_along,
         np.degrees(np.arctan2(seam_along[1], seam_along[0])),
-        SEAM_OFFSET,
+        SPLIT_OFFSET,
         seam_u1 - seam_u0,
         seam_u0,
         seam_u1,
