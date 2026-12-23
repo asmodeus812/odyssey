@@ -47,6 +47,7 @@ HOLDERS = os.path.join(CASE_DATA, 'holders_L.meta.json')
 BOARD_LAYOUTS = [os.path.join(REPO, 'pcb', board, 'layout_L.json') for board in ('well', 'thumbs')]
 
 MM = 0.001  # metres
+SLIVER = 0.002 * MM
 ACCENT_KEYS = {'c0r0', 'T3'}
 UPPER_THUMB_KEYS = {'U2', 'U3'}  # with the number row's cap, which sits on them as on the number row
 PREVIEW_SAMPLES = 32
@@ -182,6 +183,15 @@ def add_object(name, data, collection):
     return obj
 
 
+def drop_slivers(mesh):
+    """Merge away triangles thinner than SLIVER: they face any way, and smooth shading spreads that as dark marks."""
+    faces = bmesh.new()
+    faces.from_mesh(mesh)
+    bmesh.ops.dissolve_degenerate(faces, dist=SLIVER, edges=faces.edges)
+    faces.to_mesh(mesh)
+    faces.free()
+
+
 def add_mesh(name, vertices, faces, collection, smooth_angle=None):
     """Edges up to smooth_angle (degrees) look smooth. None: no edges do."""
     mesh = bpy.data.meshes.new(name)
@@ -196,6 +206,7 @@ def add_mesh(name, vertices, faces, collection, smooth_angle=None):
     mesh.validate(clean_customdata=False)
     obj = add_object(name, mesh, collection)
     if smooth_angle is not None:
+        drop_slivers(mesh)
         mesh.shade_smooth()
         mesh.set_sharp_from_angle(angle=math.radians(smooth_angle))
     return obj
