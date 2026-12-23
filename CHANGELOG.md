@@ -113,8 +113,12 @@
   with no flat spot or dip where the palm rest begins.
 - On the key-well boards the capacitor beside every key's LED sits 0.4 mm closer to the LED, so its pads keep the
   boards' 0.3 mm from the edge at the notches beside the bridges between columns. On the left board the notch behind the
-  W column's bottom key, beside its bridge to Z, touched a capacitor pad. The notches, the boards' outline and the case
-  are unchanged.
+  W column's bottom key, beside its bridge to Z, touched a capacitor pad.
+- The key-well boards no longer have notches that do little or nothing beside the bridges between columns: 9 of the 11
+  are gone. A notch is cut only where it lets more of the bridge bend, which is where it cuts the bridge off from a
+  solder pad beside it. That leaves one on each board, at the bridge between the outer column and the Q column. The
+  notch right beside a capacitor, behind the W column's bottom key on the left board, is one of those gone: by estimate,
+  it bent the board under the capacitor up to three times as much. The keys, the parts and the bridges stay in place.
 - The room inside the case's top over the boards is measured from the boards' exact heights. It was measured from random
   points on them, drawn anew whenever anything changed: raising one key's board 0.15 mm moved hidden inside faces all
   over the case by up to 0.3 mm, and two builds of the same layout differed as much. The outside is unchanged.

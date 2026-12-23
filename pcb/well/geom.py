@@ -121,11 +121,7 @@ LOOP_LEG_X = {
     'c4r4': 2.5,  # close in, as the case's wall is near
 }
 
-# slots beside the end of a bridge: their depth, and where (in y) they must not be because of the pads of the socket
-# and the diode, which reach in to where they are cut. Every other part keeps EDGE_GAP clear of that.
-RELIEF_DEPTH = 1.6
-RELIEF_AVOID_EAST = [(-4.64, 5.65)]  # a pad, a diode
-RELIEF_AVOID_WEST = [(-7.18, -2.98)]  # a pad
+RELIEF_DEPTH = 1.6  # of the slots beside the end of a bridge (relief_slots)
 EDGE_GAP = 0.3  # from a pad to the board's edge: the boards' min_copper_edge_clearance (gen_well.py), as DRC checks
 CAP_PAD_REACH = 0.9  # from the middle of the 100 nF 1206 to the ends of its pads, across it
 
@@ -231,6 +227,7 @@ class KeyTree:
     """
 
     def __init__(self, side, plates, cut=None):
+        self.side = side
         self.frames = {k: pcb_frame(m, side) for k, m in plates.items()}
         self.cut = cut or {}  # a key's island's rectangles where it is cut back (island_cuts)
         self.rows = {c: sorted(int(k[3]) for k in self.frames if k[1] == str(c)) for c in COLUMNS}
@@ -649,31 +646,41 @@ def shape_neck(tree, joint):
     joint.shape = Polygon(points).convex_hull
 
 
-def relief_slot_y(y, direction, avoid):
-    """y of a relief slot: the first that doesn't cut into parts. None if there is none."""
-    result = None
-    for _ in range(40):
-        if not any(y0 - SLOT / 2 < y < y1 + SLOT / 2 for y0, y1 in avoid):
-            result = y
-            break
-        y += 0.1 * direction
-    return result
-
-
-def relief_slots(pose, sign, bridge_y, half_width):
-    """Slots in an island beside the end of a bridge. They let more of the bridge bend."""
+def bare_depth(copper, sign, south, north):
+    """How far in from an island's side, between two y, the board can bend: to the first pad of the key's parts, which
+    hold it flat (copper: board_copper), at most RELIEF_DEPTH.
+    """
     edge = island_edge(sign)
-    outer = (EAR_EAST if sign > 0 else edge) + 0.6 * sign
-    x0, x1 = sorted((outer, edge - RELIEF_DEPTH * sign))
-    avoid = RELIEF_AVOID_EAST if sign > 0 else RELIEF_AVOID_WEST
-    slots = []
-    for direction in (-1, 1):
-        y = bridge_y + direction * (half_width + SLOT / 2)
-        y = relief_slot_y(y, direction, avoid)
-        if y is not None:
-            y0, y1 = y - SLOT / 2, y + SLOT / 2
-            slots.append(Polygon(pose([(x0, y0), (x1, y0), (x1, y1), (x0, y1)])))
-    return slots
+    x0, x1 = sorted((edge, edge - RELIEF_DEPTH * sign))
+    held = copper.intersection(shapely.box(x0, south, x1, north))
+    return RELIEF_DEPTH if held.is_empty else min(abs(edge - held.bounds[0]), abs(edge - held.bounds[2]))
+
+
+def relief_slots(side, pose, sign, bridge_y, half_width):
+    """Slots in an island beside the end of a bridge, only where they let more of it bend: where a slot cuts the
+    bridge's root off from a pad beside it that holds the island's side flat nearer to its edge than any pad behind the
+    root does (bare_depth). None where a pad is in its way, or where the bridge reaches past the island's end.
+    """
+    copper, edge = board_copper(side), island_edge(sign)
+    x0, x1 = sorted(((EAR_EAST if sign > 0 else edge) + 0.6 * sign, edge - RELIEF_DEPTH * sign))
+    south, north = bridge_y - half_width, bridge_y + half_width
+    slots = {}
+    if south > ISLAND_SOUTH:
+        slots['south'] = shapely.box(x0, south - SLOT, x1, south)
+    if north < ISLAND_NORTH:
+        slots['north'] = shapely.box(x0, north, x1, north + SLOT)
+    slots = {end: slot for end, slot in slots.items() if slot.distance(copper) >= EDGE_GAP}
+
+    def freed(ends):
+        """bare_depth of what bends with the bridge: up to its slots at these ends, else to the island's end."""
+        return bare_depth(
+            copper, sign, south if 'south' in ends else ISLAND_SOUTH, north if 'north' in ends else ISLAND_NORTH
+        )
+
+    for end in list(slots):
+        if freed(slots) < freed(slots.keys() - {end}) + 1e-3:
+            del slots[end]
+    return [pose.place(slot) for slot in slots.values()]
 
 
 def shape_bridge(tree, joint):
@@ -692,7 +699,7 @@ def shape_bridge(tree, joint):
 
     gap = float(np.linalg.norm(pose_a([(edge_a, y_a)])[0] - pose_b([(edge_b, y_b)])[0]))
     info['gap'] = gap + 2 * RELIEF_DEPTH  # it bends between the ends of the relief slots (add_bridge: bridge_bend)
-    return relief_slots(pose_a, sign, y_a, half) + relief_slots(pose_b, -sign, y_b, half)
+    return relief_slots(tree.side, pose_a, sign, y_a, half) + relief_slots(tree.side, pose_b, -sign, y_b, half)
 
 
 def strip_along(path, width):
