@@ -87,14 +87,6 @@ LEFT_OUT = {
 ROOT_KEY = 'c5r3'
 STRIP_KEY = 'c3r4'  # the key whose island the strip belongs to
 
-# key-local x, y (mm) and rotation (degrees) of the parts, on every key; in the layout file too, for the pictures
-PLACES = {
-    'SW': (0.0, 0.0, 180),
-    'D': (7.0, 2.7, 270),  # right above socket pad 1, anode next to it, for a short track
-    'L': (0.0, 5.08, 0),  # under the switch's LED window
-    'C': (-6.3, 4.8, 90),  # next to the LED's power pads
-}
-
 # an island, in the key's own axes
 ISLAND_WEST = -8.7
 ISLAND_EAST = 8.4
@@ -128,10 +120,22 @@ LOOP_LEG_X = {
     'c4r4': 2.5,  # close in, as the case's wall is near
 }
 
-# slots beside the end of a bridge: their depth, and where (in y) they must not be because of parts
+# slots beside the end of a bridge: their depth, and where (in y) they must not be because of the pads of the socket
+# and the diode, which reach in to where they are cut. Every other part keeps EDGE_GAP clear of that.
 RELIEF_DEPTH = 1.6
 RELIEF_AVOID_EAST = [(-4.64, 5.65)]  # a pad, a diode
 RELIEF_AVOID_WEST = [(-7.18, -2.98)]  # a pad
+EDGE_GAP = 0.3  # from a pad to the board's edge: the boards' min_copper_edge_clearance (gen_well.py), as DRC checks
+CAP_PAD_REACH = 0.9  # from the middle of the 100 nF 1206 to the ends of its pads, across it
+
+# key-local x, y (mm) and rotation (degrees) of the parts, on every key; in the layout file too, for the pictures
+PLACES = {
+    'SW': (0.0, 0.0, 180),
+    'D': (7.0, 2.7, 270),  # right above socket pad 1, anode next to it, for a short track
+    'L': (0.0, 5.08, 0),  # under the switch's LED window
+    # next to the LED's power pads, as near the edge as the slots beside a bridge leave it
+    'C': (ISLAND_WEST + RELIEF_DEPTH + EDGE_GAP + CAP_PAD_REACH, 4.8, 90),
+}
 
 # the connector strip, in the axes of c3r4; x is measured toward c4
 STRIP_C4_END = 17.1
@@ -1299,7 +1303,6 @@ J2_BOX = (J2_LENGTH, 5.1, 12.0)  # the 2x8 header with a plug: length, depth, he
 CONNECTOR_END_GAP = 0.3  # from a connector to the strip's end
 CONNECTOR_Y = 3.9  # from the strip's back edge to the middle of the connectors
 CONNECTOR_PADS = {'J1': (15.5, 5.5), 'J2': (19.48, 4.24)}  # the extent of their pads, along and across the strip
-EDGE_GAP = 0.3  # from a pad to the board's edge: the boards' min_copper_edge_clearance (gen_well.py), as DRC checks
 
 
 def strip_parts(layout):

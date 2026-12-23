@@ -105,6 +105,10 @@
   case's side, with the lip's round reaching across it, as in front of them. The edge leaves N's corner level, and the
   ridge beside N grows from it evenly toward the back. Below the corner the top runs on into the palm rest's slope,
   with no flat spot or dip where the palm rest begins.
+- On the key-well boards the capacitor beside every key's LED sits 0.4 mm closer to the LED, so its pads keep the
+  boards' 0.3 mm from the edge at the notches beside the bridges between columns. On the left board the notch behind the
+  W column's bottom key, beside its bridge to Z, touched a capacitor pad. The notches, the boards' outline and the case
+  are unchanged.
 
 ### Settings
 
