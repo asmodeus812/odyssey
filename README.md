@@ -109,8 +109,8 @@ flatpak install flathub org.blender.Blender
 .venv/bin/python -m odyssey build case
 ```
 
-The parts go to `bin/case/`. A build takes about 5 minutes and up to 6 GB of memory. `--low-memory` (Linux with systemd)
-stops it at 10 GB, before it can freeze your computer.
+The parts go to `bin/case/`. A build takes about 5 minutes and up to 10 GB of memory. `--low-memory` (Linux with
+systemd) stops it at 12 GB, before it can freeze your computer.
 
 ```sh
 .venv/bin/python -m odyssey build rig

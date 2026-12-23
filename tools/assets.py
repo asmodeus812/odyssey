@@ -115,7 +115,7 @@ def parse_args():
         help='settings file (default: odyssey.toml)',
     )
     parser.add_argument(
-        '--low-memory', action='store_true', help='stop a job that uses more than 10 GB of memory'
+        '--low-memory', action='store_true', help='stop a job that uses more than 12 GB of memory'
     )
     return parser.parse_args()
 

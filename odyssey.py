@@ -3,7 +3,7 @@
     python -m odyssey build STAGE... [options]
 
 Stages:
-  case      the case: files to print (about 5 min, up to 6 GB of memory)
+  case      the case: files to print (about 5 min, up to 10 GB of memory)
   pcb       the circuit boards: files to order, and 3D models (about half an hour; --no-route: a few minutes)
   assembly  the parts lists for JLCPCB to solder the parts, from the boards in pcb/ (`pcb` makes them too)
   firmware  the firmware files to copy onto the keyboard, for each controller (needs Docker or Podman)
@@ -1152,10 +1152,10 @@ class Builder:
             self.env['ODYSSEY_LOW_MEMORY'] = '1'
 
     def heavy(self, cmd):
-        """The command of a heavy job: with --low-memory, in a systemd scope capped at 10 GB."""
+        """The command of a heavy job: with --low-memory, in a systemd scope capped at 12 GB."""
         scope = []
         if self.args.low_memory:
-            limits = ['-p', 'MemoryMax=10G', '-p', 'MemorySwapMax=0']
+            limits = ['-p', 'MemoryMax=12G', '-p', 'MemorySwapMax=0']
             scope = ['systemd-run', '--user', '--scope', '--quiet', *limits, '--']
         return scope + cmd
 
@@ -1205,7 +1205,7 @@ class Builder:
         settings_path = os.path.join(work, 'settings.json')
         with open(settings_path, 'w') as f:
             json.dump(settings, f, indent=1, sort_keys=True)
-        say('  generator (about 3 min, up to 6 GB RAM; log %s)' % os.path.relpath(log))
+        say('  generator (about 3 min, up to 10 GB RAM; log %s)' % os.path.relpath(log))
         prefix = os.path.join(work, 'left_case')
         generator = [self.py, 'case/generator/generator.py', prefix, settings_path]
         run(self.heavy(generator), log, 1200, self.env, echo='[case')
@@ -1461,7 +1461,7 @@ def parse_args(argv):
     build.add_argument(
         '--low-memory',
         action='store_true',
-        help='stop a job that uses too much memory (10 GB for the case); needs Linux with systemd',
+        help='stop a job that uses too much memory (12 GB for the case); needs Linux with systemd',
     )
     check = commands.add_parser(
         'check',

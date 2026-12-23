@@ -95,6 +95,7 @@
   seam is always exactly there. Below 5.8 mm with the default layout, 6.0 mm with the inner column, a cover screw has no
   room beside it: the build stops and says the least. The case gets the millimetre that the palm rest gives up: together
   they keep their size and shape.
+- A case build needs up to 10 GB of memory, was 6, and `--low-memory` stops one at 12 GB, was 10.
 
 ### Fixed
 
