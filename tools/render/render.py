@@ -447,7 +447,7 @@ def add_keys(collection, with_switches, left_out):
         elif key['row'] is None:
             name = 'thumb_' + key['size']
         else:
-            name = 'r%d' % key['row']
+            name = 'r%d' % key['row'] + ('_' + key['width'] if 'width' in key else '')
         if name not in cap_meshes:
             cap_meshes[name] = load_cap_mesh(collection, name)
         cap = add_object('cap_' + key['id'], cap_meshes[name], collection)

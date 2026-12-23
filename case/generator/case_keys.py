@@ -2,7 +2,9 @@
 stands than the next. The generator's stages (00, 03) and odyssey.py's checks before a build both read the keys
 through these functions, so both see the same keys.
 
-A key is a dict: id, M (its 4 x 4 key-to-world matrix; z = 0 is the top of its plate), u (its size in units).
+A key is a dict (key_of): id, M (its 4 x 4 key-to-world matrix; z = 0 is the top of its plate), u (its length along
+itself in units: its cap's, plate's and holder's), width (its cap's, across it, in units: its plate and holder stay
+1u wide).
 """
 
 import json
@@ -20,17 +22,22 @@ import keycaps  # noqa: E402  the keycap profiles
 THUMB_IDS = {'T3', 'T2', 'N', 'U2', 'U3'}
 
 
+def key_of(key):
+    """A key of the layout's file (keyframes.json) as a key dict. Its size is its length; a cap wider than 1u has a
+    width too (case/source/layout/shape.py).
+    """
+    return {
+        'id': key['id'],
+        'M': np.array(key['matrix'], float).reshape(4, 4),
+        'u': float(key.get('size', '1u').rstrip('u')),
+        'width': float(key.get('width', '1u').rstrip('u')),
+    }
+
+
 def layout_keys(keyframes):
     """The keys of the layout (keyframes.json), in its axes: it stands them on the floor of their switch holders."""
     with open(keyframes) as f:
-        return [
-            {
-                'id': key['id'],
-                'M': np.array(key['matrix'], float).reshape(4, 4),
-                'u': float(key.get('size', '1u').rstrip('u')),
-            }
-            for key in json.load(f)['keys']
-        ]
+        return [key_of(key) for key in json.load(f)['keys']]
 
 
 def load_keys(keyframes, holders_meta):
@@ -48,10 +55,10 @@ def key_to_world(key, points):
     return (np.c_[points, np.ones(len(points))] @ key['M'].T)[:, :3]
 
 
-# A key-well cap is one of its profile's (case/source/layout/keycaps.py), for the key's row: the hull of the cap from
-# pressed to not pressed. A thumb key's cap is a block up to cap_top on the footprint of the profile's bottom-row cap,
-# as long as the key (keycaps.skirt): the real cap's outline, as in the key well. Both reach down to `low` above the
-# plate, and both are convex: the hull of corners, in the key's own axes.
+# A key-well cap is one of its profile's (case/source/layout/keycaps.py), for the key's row, as wide as the key: the
+# hull of the cap from pressed to not pressed. A thumb key's cap is a block up to cap_top on the footprint of the
+# profile's bottom-row cap, as long as the key (keycaps.skirt): the real cap's outline, as in the key well. Both reach
+# down to `low` above the plate, and both are convex: the hull of corners, in the key's own axes.
 THUMB_ROW = 4  # the thumb keys have the bottom row's caps
 
 
@@ -65,7 +72,7 @@ def cap_corners(key, profile, cap_top, margin=0.0, low=1.0):
         x, y0, y1 = half_x + margin, -front - margin, back + margin
         corners = [[cx, cy, z] for z in (low, cap_top) for cx, cy in ((-x, y0), (x, y0), (x, y1), (-x, y1))]
     else:
-        corners = keycaps.cap_corners(profile, int(key['id'][3]), margin, low)
+        corners = keycaps.cap_corners(profile, int(key['id'][3]), margin, low, key['width'])
     return np.array(corners, float)
 
 

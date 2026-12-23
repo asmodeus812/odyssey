@@ -160,6 +160,7 @@ SWITCHES = {'J2_ON', 'OLED', 'OUTER', 'INNER', 'SKINMAP', 'FLEXRENDER'}  # true 
 TEXT_SWITCHES = {'SKINMAP', 'FLEXRENDER'}  # the generator wants these as text, '1' or '0'
 # [layout]: its name -> the environment variable of case/source/layout/shape.py, and its default
 THUMB_KEY_SIZES = (1, 1.25, 1.5)
+OUTER_KEY_SIZES = (1, 1.25)
 LAYOUT = {
     # name: variable of the layout scripts, default, range
     # the tilts of the number, Q, Z and bottom row to the home row (CURVE_ROWS), toward it: by row, its range
@@ -167,7 +168,7 @@ LAYOUT = {
     # More tips the R column's number-row key back over the E column's: where the step down to it then has too little
     # room, the layout moves the R column away until it has (as roll_c4); check_steps refuses what it can't
     'curve_ps': ('CURVE_PS', (50.0, 25.0, 16.0, 32.0), None),
-    'curve_we': ('CURVE_WE', (46.0, 23.0, 14.1, 27.93), None),
+    'curve_we': ('CURVE_WE', (46.0, 24.0, 14.1, 27.93), None),
     'curve_rt': ('CURVE_RT', (48.0, 24.0, 14.1, 28.58), None),
     # with too little roll, c3's keycaps can hold the step to c3 back, closer than skin_min over c4's board: check_steps
     # refuses those
@@ -175,7 +176,7 @@ LAYOUT = {
     'roll_c5': ('ROLL_C5', 10.0, (4, 14)),  # with a large curve_rt, rows of c5 or c6 touch: the layout refuses those
     # c5 and c6 meet without a step in the case; less: they would differ by one, and it has no room
     'c6_counter_roll': ('C6_COUNTER', 0.0, (-2, 15)),
-    'pinky_stagger': ('PINKY_STAGGER', 0.0, (-2, 6)),
+    'pinky_stagger': ('PINKY_STAGGER', 4.0, (-2, 6)),
     # at most level with c2r0, which depends on the curves and the stagger: shape.py refuses more
     'pinky_number_row_back': ('PINKY_NUMBER_ROW_BACK', 0.0, (0, 21.88)),
     # 0: as measured; else the least gap between two keycaps of a column, at least the profile's least_gap (layout_env).
@@ -185,6 +186,7 @@ LAYOUT = {
     # are the keycap profile's column_gap (layout_env)
     'well_column_gap': ('WELL_COLUMN_GAP', None, (0, 2.2)),
     'thumb_key_size': ('THUMB_SIZE', 1.0, (1, 1.5)),
+    'outer_key_size': ('OUTER_SIZE', 1.25, (1, 1.25)),  # how wide the outer column's keycaps are, in units
     # the least gap between the caps of two neighbouring thumb keys, in 3D as they end up (curve, tilt); N stays where
     # the measured layout puts it (thumbs.py ANCHOR_HOLDER_GAP)
     'thumb_spacing': ('THUMB_SPACING', 0.3, (0.3, 4)),
@@ -799,6 +801,9 @@ def layout_env(cfg):
     size = float(env['THUMB_SIZE'])
     if size not in THUMB_KEY_SIZES:
         raise BuildError('layout.thumb_key_size is %g, but must be 1, 1.25 or 1.5' % size)
+    size = float(env['OUTER_SIZE'])
+    if size not in OUTER_KEY_SIZES:
+        raise BuildError('layout.outer_key_size is %g, but must be 1 or 1.25' % size)
     return env
 
 

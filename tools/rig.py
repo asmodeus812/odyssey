@@ -127,7 +127,7 @@ def key_room(key, holder_frame, keyframe, keepout):
     # up to where its cap's room starts, over the switch's top housing
     low, high = (-half_x - GAP, -half_y - GAP, -holders.HEIGHT - GAP), (half_x + GAP, half_y + GAP, CAP_LOW)
     holder = block(holder_frame, low, high)
-    case_key = {'id': key['id'], 'M': keyframe, 'u': float(key['size'].rstrip('u'))}
+    case_key = {**case_keys.key_of(key), 'M': keyframe}
     corners = case_keys.cap_corners(case_key, PROFILE, CAP_TOP, GAP, CAP_LOW - GAP)
     return union([holder, keepout, m3.Manifold.hull_points(case_keys.key_to_world(case_key, corners))])
 
@@ -144,7 +144,7 @@ def key_keepout(key, frame):
 
 def cap_space(key, keyframe):
     """The space of a key's cap from pressed to not pressed (case_keys.cap_corners), in the case's axes."""
-    case_key = {'id': key['id'], 'M': keyframe, 'u': float(key['size'].rstrip('u'))}
+    case_key = {**case_keys.key_of(key), 'M': keyframe}
     corners = case_keys.cap_corners(case_key, PROFILE, CAP_TOP, 0.0, CAP_LOW)
     return m3.Manifold.hull_points(case_keys.key_to_world(case_key, corners))
 

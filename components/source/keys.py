@@ -3,6 +3,8 @@
   switch.stl              a switch, at height 0 where it meets its plate. tools/render/render.py
                           colours it by height: above 6.0 is the stem, below -5.0 are the pins.
   keycap_r0.stl ... r4    the key well's keycaps, by row: r0 is the number row, r4 the bottom row
+  keycap_r0_1.25u.stl ... r4_1.25u
+                          the same, 1.25u wide: the outer column's, by layout.outer_key_size
   keycap_thumb_1u.stl, keycap_thumb_1.25u.stl, keycap_thumb_1.5u.stl
                           the thumb keys' keycaps, by size
 
@@ -10,7 +12,7 @@ The keycaps are of the profile of the layout (well_keycap_profile): the real out
 (case/source/layout/keycaps.py), with the profile's dish cut back in. A thumb key has the bottom row's
 cap, as in the case (case_keys.py): the longer caps of a set are that row's. A cap longer than 1u lies along the key,
 turned a quarter, its low back toward the key well, as its switch (holders.switch_frame); a 1u cap sits as on the key
-well, its low back to the back.
+well, its low back to the back. A wider cap of the key well sits as its 1u one, with a straight middle across the key.
 
 In mm. Not for printing.
 """
@@ -29,6 +31,7 @@ sys.path.insert(0, GENERATOR)
 from case_keys import THUMB_ROW, keycaps  # noqa: E402
 
 THUMB_SIZES = ('1u', '1.25u', '1.5u')
+WIDE_SIZES = ('1.25u',)  # of a key-well cap wider than 1u
 QUARTER_TURN = np.array([[0, 1, 0], [-1, 0, 0], [0, 0, 1]])  # of points: x to the back, y to the left
 INSIDE = (0.87, 0.87, 0.8)  # the hollow inside a keycap, as a share of its outside
 
@@ -91,8 +94,8 @@ def unfold_walls(outer):
     return outer.refine_to_length(2.0).warp_batch(place)
 
 
-def make_keycap(profile, row, thumb_units=None):
-    """A hollow keycap of a key-well row, on its switch; or a thumb key's, this many units long."""
+def make_keycap(profile, row, thumb_units=None, width=1.0):
+    """A hollow keycap of a key-well row, on its switch, width units wide; or a thumb key's, thumb_units long."""
     data = keycaps.PROFILES[profile]
     name = data['well_rows'][row]
     outside = keycaps.real_caps(profile)[name]
@@ -100,7 +103,9 @@ def make_keycap(profile, row, thumb_units=None):
     outer, inner, dish = [m3.Manifold.hull_points(c) for c in corners]
     solids = [unfold_walls(outer), inner, dish]
     if thumb_units and thumb_units > 1:
-        solids = [s.warp_batch(lambda p: keycaps.longer(p @ QUARTER_TURN, thumb_units)) for s in solids]
+        solids = [s.warp_batch(lambda p: keycaps.stretched(p @ QUARTER_TURN, thumb_units, 1)) for s in solids]
+    if width > 1:
+        solids = [s.warp_batch(lambda p: keycaps.stretched(p, width, 0)) for s in solids]
     outer, inner, dish = solids
     post = cylinder(20, 2.75, 2.75, 48).translate([0, 0, data['stem_inset']])
     post = post - box(4.1, 1.25, 60) - box(1.25, 4.1, 60)  # fits onto the switch
@@ -138,6 +143,8 @@ def main():
     with open(os.path.join(GENERATOR, 'data', 'layout.json')) as f:
         profile = json.load(f)['WELL_KEYCAP_PROFILE']
     caps = {'r%d' % row: make_keycap(profile, row) for row in range(5)}
+    for size in WIDE_SIZES:
+        caps |= {'r%d_%s' % (row, size): make_keycap(profile, row, width=float(size[:-1])) for row in range(5)}
     caps |= {'thumb_' + u: make_keycap(profile, THUMB_ROW, float(u[:-1])) for u in THUMB_SIZES}
     for name, cap in caps.items():
         to_trimesh(cap).export(os.path.join(out, 'keycap_%s.stl' % name))

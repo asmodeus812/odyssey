@@ -38,7 +38,7 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', 'generator'))
 sys.path.insert(0, os.path.join(HERE, '..', 'holders'))
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pcb', 'thumbs'))
 import geom as thumb_board  # noqa: E402  the thumb board: its islands and lips, a slot apart
-from case_keys import FIN_MIN, THUMB_ROW, thumb_fin  # noqa: E402  the case between the thumb and key-well openings
+from case_keys import FIN_MIN, THUMB_ROW, key_of, thumb_fin  # noqa: E402  the case between thumb and key-well openings
 from case_steps import MIN_WALL  # noqa: E402  the thinnest wall the case may have, also between a U key and the others
 from envelopes import (  # noqa: E402
     HALF_1U,
@@ -176,8 +176,9 @@ def first_feasible(f, low, high, step=0.25):
 # ---------------------------------------------------------------- clearances
 with open(sys.argv[1]) as layout_file:
     layout = json.load(layout_file)
-well_frames = {k['id']: np.array(k['matrix']) for k in layout['keys'] if k['group'] != 'thumb'}
-well_solids = {key: KeySolids(frame) for key, frame in well_frames.items()}
+well_keys = {k['id']: key_of(k) for k in layout['keys'] if k['group'] != 'thumb'}
+well_frames = {key: k['M'] for key, k in well_keys.items()}
+well_solids = {key: KeySolids(k['M'], width=k['width']) for key, k in well_keys.items()}
 C4R4 = well_frames['c4r4']
 
 
@@ -486,14 +487,10 @@ def case_fin(frames):
     """The case between the openings of the thumb keys on these places and those of the key well, mm, as the case
     cuts the openings (case_keys.thumb_fin).
     """
-    keys = [
-        {
-            'id': key['id'],
-            'M': frames[key['id']].round(9) if key['id'] in frames else np.array(key['matrix'], float),
-            'u': ROW_SIZE if key['id'] in ROW else float(key.get('size', '1u').rstrip('u')),
-        }
-        for key in layout['keys']
-    ]
+    keys = [key_of(key) for key in layout['keys']]
+    for key in keys:
+        key['M'] = frames[key['id']].round(9) if key['id'] in frames else key['M']
+        key['u'] = ROW_SIZE if key['id'] in ROW else key['u']
     return thumb_fin(keys, WELL_PROFILE, CAP_TOP, CAP_CLEARANCE)[0]
 
 

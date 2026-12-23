@@ -7,6 +7,9 @@ environment (odyssey.toml [layout] well_keycap_profile), and their gaps are the 
 them stay the profile's least gap apart, two of the same column WELL_ROW_GAP (well_row_gap) and two of neighbouring
 columns WELL_COLUMN_GAP (well_column_gap) if that is more. The thumb keys have the same real caps, of the bottom row and
 as long as the key (thumb_key); thumbs.py keeps them THUMB_SPACING (thumb_spacing) apart.
+
+The caps of the outer column are OUTER_SIZE (odyssey.toml [layout] outer_key_size) wide: key_width. This is the only
+place that says so: shape.py writes it into the layout's file with the key, where all that is built reads it.
 """
 
 import functools
@@ -35,6 +38,7 @@ WELL_ROW_GAP_SET = float(os.environ.get('WELL_ROW_GAP') or 0.0)  # the settings:
 WELL_COLUMN_GAP_SET = float(os.environ.get('WELL_COLUMN_GAP') or 0.0)  # where caps stay the least gap apart
 WELL_ROW_GAP = WELL_ROW_GAP_SET or WELL_LEAST_GAP
 WELL_COLUMN_GAP = WELL_COLUMN_GAP_SET or WELL_LEAST_GAP
+OUTER_WIDTH = float(os.environ.get('OUTER_SIZE') or 1.25)  # units: how wide the outer column's caps are
 CAP_REACH = 1.0  # mm: two caps further apart than the least gap asked and this count as this far (measuring is slow)
 
 
@@ -73,7 +77,8 @@ def gap(a, b, limit=FAR):
 class KeySolids:
     """The solids of one key.
 
-    cap       the keycap, from pressed to not pressed: a block, or the solid given in the key's axes
+    cap       the keycap, from pressed to not pressed: a block, or the solid given in the key's axes; width: of the
+              key's cap, in units (all but the cap and its room are 1u wide)
     switch    the hole in the plate, and the switch below it
     cell      the key's part of the plate
     holder    the printed frame that holds the switch
@@ -82,10 +87,10 @@ class KeySolids:
     cap_room  the space that the case leaves for the cap
     """
 
-    def __init__(self, frame, half_y=HALF_1U, cap=None):
+    def __init__(self, frame, half_y=HALF_1U, cap=None, width=1.0):
         self.frame, self.half_y = frame, half_y
         extra = half_y - HALF_1U
-        half_x = HALF_1U
+        half_x = self.half_x = HALF_1U + keycaps.half_extra(width)
         inset = CAP_TOP_INSET
         if cap is None:
             corners = (
@@ -104,12 +109,12 @@ class KeySolids:
         self.room = box(frame, (-8.8, -room_y, -12.0), (8.8, room_y, -4.8))
         self.column = box(frame, (-9, -half_y, -13.0), (9, half_y, 0))
         cap_y = half_y + 0.5 if extra > 0.01 else 9
-        self.cap_room = box(frame, (-9, -cap_y, 0.02), (9, cap_y, 20.0))
+        self.cap_room = box(frame, (-half_x, -cap_y, 0.02), (half_x, cap_y, 20.0))
 
     def opening(self, height):
         """The hole in the case for the cap."""
-        y = self.half_y + 0.5
-        return box(self.frame, (-9.5, -y, 0.0), (9.5, y, height))
+        x, y = self.half_x + 0.5, self.half_y + 0.5
+        return box(self.frame, (-x, -y, 0.0), (x, y, height))
 
 
 def sockets_gap(a, b):
@@ -131,14 +136,26 @@ def clearances(a, b, cap_far=30.0):
 
 
 @functools.cache
-def real_cap(row, u=1.0):
-    """The real cap of a key-well row, u units long, as it sweeps from pressed to not pressed, in the key's axes."""
-    return m3.Manifold.hull_points(keycaps.cap_points(WELL_PROFILE, row, u))
+def real_cap(row, u=1.0, width=1.0):
+    """The real cap of a key-well row, u units long and width units wide, as it sweeps from pressed to not pressed, in
+    the key's axes.
+    """
+    return m3.Manifold.hull_points(keycaps.cap_points(WELL_PROFILE, row, u, width))
+
+
+def key_width(key):
+    """How wide the cap of a key is, in units, by the key's name: the outer column's is OUTER_WIDTH."""
+    return OUTER_WIDTH if key.startswith('c0') else 1.0
+
+
+def well_cap(key):
+    """The real cap of a key of the well (real_cap), by its name c<column>r<row>."""
+    return real_cap(int(key[3]), width=key_width(key))
 
 
 def well_key(key, frame):
-    """The solids of a key of the well, by its name c<column>r<row>, with the real cap of its row."""
-    return KeySolids(frame, cap=real_cap(int(key[3])))
+    """The solids of a key of the well, by its name, with its real cap."""
+    return KeySolids(frame, cap=well_cap(key), width=key_width(key))
 
 
 def thumb_key(frame, row, u):
@@ -150,7 +167,7 @@ def well_caps_gap(a, b, frame_a, frame_b, least):
     """The gap between the real caps of two keys of the well, by their names and frames, measured up to least +
     CAP_REACH.
     """
-    cap_a, cap_b = (real_cap(int(key[3])).transform(frame[:3]) for key, frame in ((a, frame_a), (b, frame_b)))
+    cap_a, cap_b = (well_cap(key).transform(frame[:3]) for key, frame in ((a, frame_a), (b, frame_b)))
     return gap(cap_a, cap_b, least + CAP_REACH)
 
 

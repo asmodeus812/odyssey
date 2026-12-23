@@ -105,10 +105,11 @@ PROFILES = {
 DEFAULT = 'oem'
 
 
-def cap_corners(profile, row, margin=0.0, low=None):
+def cap_corners(profile, row, margin=0.0, low=None, width=1.0):
     """The corners of the space of a key-well cap of a row (0 the number row .. 4), from pressed to not pressed, in the
     key's axes (z = 0: the top of its plate). margin: added to each side, across and along the key; low: if lower than
-    the pressed skirt, the space goes down to it, as wide as the skirt's bottom.
+    the pressed skirt, the space goes down to it, as wide as the skirt's bottom; width: the
+    cap's, in units (stretched).
     """
     data = PROFILES[profile]
     cap = data['rows'][data['well_rows'][row]]
@@ -122,7 +123,7 @@ def cap_corners(profile, row, margin=0.0, low=None):
                 corners += [(sx * (ring_w + margin), y, bottom if z == 0 else skirt + z) for sx in (-1, 1)]
         for y, z in ((back + margin, z_back), (-front - margin, z_front)):
             corners += [(sx * (half_w + margin), y, skirt + z) for sx in (-1, 1)]
-    return corners
+    return stretched(np.array(corners, float), width, 0)
 
 
 @functools.cache
@@ -131,19 +132,24 @@ def real_caps(profile):
         return {row: shapes[row] for row in shapes.files}
 
 
-def cap_points(profile, row, u=1.0):
-    """The corners of the real cap of a key-well row (0 the number row .. 4), for a key u units long, from pressed to
-    not pressed, in the key's axes (z = 0: the top of its plate): their hull is the space the cap sweeps. A longer cap
-    is the same cap with a straight middle (UNIT_LENGTH per unit), as real_footprint.
+def cap_points(profile, row, u=1.0, width=1.0):
+    """The corners of the real cap of a key-well row (0 the number row .. 4), for a key u units long and width units
+    wide, from pressed to not pressed, in the key's axes (z = 0: the top of its plate): their hull is the space the cap
+    sweeps. A longer or wider cap is the same cap with a straight middle (stretched), as real_footprint.
     """
     data = PROFILES[profile]
-    cap = longer(real_caps(profile)[data['well_rows'][row]], u)
+    cap = stretched(stretched(real_caps(profile)[data['well_rows'][row]], u, 1), width, 0)
     rest = SLIDER_TOP - data['stem_inset']
     return np.r_[cap + (0, 0, rest - TRAVEL), cap + (0, 0, rest)]
 
 
-# A cap one unit longer is this much longer: Keychron's OEM 1.25u bottom-row cap is 22.95 long, its 1u one 18.2
+# A cap one unit longer or wider is this much more: Keychron's OEM 1.25u bottom-row cap is 22.95 long, its 1u one 18.2
 UNIT_LENGTH = 19.0
+
+
+def half_extra(units):
+    """How much further a cap that many units long or wide reaches than a 1u cap, on each of the two sides."""
+    return (units - 1) * UNIT_LENGTH / 2
 
 
 def skirt(profile, row, u=1.0):
@@ -152,7 +158,7 @@ def skirt(profile, row, u=1.0):
     """
     data = PROFILES[profile]
     rings = data['rows'][data['well_rows'][row]]['rings']
-    longer = (u - 1) * UNIT_LENGTH / 2
+    longer = half_extra(u)
     return (
         max(ring[1] for ring in rings),
         max(ring[2] for ring in rings) + longer,
@@ -164,14 +170,16 @@ def real_footprint(profile, row, u=1.0):
     """The plan outline of a key-well row's real cap (real_caps), for a key u units long, in the key's axes: the points
     whose hull it is. A longer cap is the same cap with a straight middle (UNIT_LENGTH per unit).
     """
-    return longer(real_caps(profile)[PROFILES[profile]['well_rows'][row]], u)[:, :2]
+    return stretched(real_caps(profile)[PROFILES[profile]['well_rows'][row]], u, 1)[:, :2]
 
 
-def longer(cap, u):
-    """The points of a 1u cap, in its axes, moved out along the key for a cap u units long: the same cap with a straight
-    middle, UNIT_LENGTH per unit.
+def stretched(cap, units, axis):
+    """The points of a 1u cap, in its axes, moved out along one of them for a cap that many units long there (axis 1,
+    along the key: longer; axis 0, across it: wider): the same cap with a straight middle, UNIT_LENGTH per unit.
     """
-    return cap + np.sign(cap[:, 1:2]) * (u - 1) * UNIT_LENGTH / 2 * np.array([0, 1, 0][: cap.shape[1]])
+    out = np.zeros(cap.shape[1])
+    out[axis] = half_extra(units)
+    return cap + np.sign(cap[:, axis : axis + 1]) * out
 
 
 def skirt_heights(profile):

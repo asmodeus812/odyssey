@@ -20,18 +20,22 @@ well_keycap_profile = "oem"  #   "oem" (rows: number row R4, QWERTY R3, ASDF R2,
                           #      "dsa" (one cap for every row). It also sets the default and the least well_column_gap
 thumb_key_size = 1        # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size.
                           #      At 1 their switches sit as on the key well, LED to the back
+outer_key_size = 1.25     # u    width of the outer column's keycaps: 1 or 1.25. Buy 10 of that size, one for each of its
+                          #      five rows and half. Their switches stay in the middle of the caps. 1.25 makes the case
+                          #      and the palm rest 4.75 mm wider on that side. Nothing with outer_column = false
 
 # -- key well
 curve_ps = [50.0, 25.0, 16.0, 32.0]  # deg  how far the keys of both pinky columns (c0 and c1) tilt up toward the
                           #      home row, row by row: [number row, Q row, Z row, bottom row]. Each number moves only
                           #      its row; the keys beyond it keep their gap to it
-curve_we = [46.0, 23.0, 14.1, 27.93]  # deg  the same for the W and E columns (c2 and c3)
+curve_we = [46.0, 24.0, 14.1, 27.93]  # deg  the same for the W and E columns (c2 and c3)
 curve_rt = [48.0, 24.0, 14.1, 28.58]  # deg  the same for the R, T and inner columns (c4, c5 and c6; T and the inner
                           #      column have no bottom-row key, the inner column no Z-row key)
 roll_c4 = 5.0             # deg  sideways tilt of column c4 into the well
 roll_c5 = 10.0            # deg  the same for c5
 c6_counter_roll = 0.0     # deg  how far c6 tilts back from there: at 0 it stands to c5 as c5 to c4
-pinky_stagger = 0.0       # mm   how much further c0 and c1 sit towards you (below 0: away from you)
+pinky_stagger = 4.0       # mm   how far c0 and c1 move towards you (below 0: away from you), without turning. They
+                          #      rise about 0.3 per mm
 pinky_number_row_back = 0.0  # mm   how far c0r0 and c1r0 move straight back, at most until level with c2r0; the
                           #      case between them and c0r1 / c1r1 becomes a bridge. inputs says which values work
 well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of each column move together (or apart)
@@ -82,9 +86,11 @@ board_bend = "tight"      # how tightly the boards may bend between two keys: "t
 # -- palm rest
 # The front heights are measured from the key datum: the desk, when the keys are not lifted. The keys rise with a thicker
 # cover, and the palm rest rises with them. The apex is measured from the edge of the thumb opening behind it.
-palm_length = 85.0        # mm   palm rest length in front of the lowest key: 70 to 100
+palm_length = 85.0        # mm   palm rest length in front of the lowest thumb key: 70 to 100
 palm_front_height = 28.7  # mm   palm height at the front edge, under the apex: 20 to 40
-palm_front_pinky_height = 20.4  # mm   palm height at the front-pinky corner: 12 to 40
+palm_front_pinky_height = 20.4  # mm   palm height at the front-pinky corner: 12 to 40, where a case with 1u outer
+                          #      caps and pinky_stagger 0 has it. A wider case runs the same slope on to its own
+                          #      corner: with 1.25u caps about 0.6 mm lower
 palm_apex_height = 1.4    # mm   how high the palm's ridge starts, above the edge of the thumb opening: 0 to 3.9.
                           #      It stays below the thumb keycaps. In front of the thumb keys the top comes down to
                           #      their lip, so the highest spot is beside the main thumb key, to the pinky side

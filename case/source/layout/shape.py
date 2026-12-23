@@ -1,12 +1,13 @@
 """shape.py OUT.json: shape the columns of the measured base layout (base_keyframes.json).
 
-In order: the pinky columns c0 and c1 slide toward the user; c2r4 and c3r4 move in line with their column (row5.py);
-each row of each column turns to the tilt that its curve setting gives it; c4 and c5 roll into the well; a column nearer
-than the profile's least gap to the next one in moves apart to it, as the column gap moves it; with a well row gap, the
-rows of each column move together, and with a well column gap, then the columns sideways. All that as if the inner
-column c6 were not there: it is placed last, its keys to c5's as those are to c4's (follow_c5). Then its rows and column
-move the same way, only c6's keys moving. Then the pinky number-row keys c0r0 and c1r0 may move straight back. Stops if
-they would go past c2r0.
+In order: the pinky columns c0 and c1 slide along their arc to their place beside c2 (slide_pinky); c2r4 and c3r4 move
+in line with their column (row5.py); each row of each column turns to the tilt that its curve setting gives it; c4 and
+c5 roll into the well; keys with caps wider than 1u move out by half of the difference (widen); the pinky columns move
+toward the user, rising but not turning (stagger_pinky); a column nearer than the profile's least gap to the next one in
+moves apart to it, as the column gap moves it; with a well row gap, the rows of each column move together, and with a
+well column gap, then the columns sideways. All that as if the inner column c6 were not there: it is placed last, its
+keys to c5's as those are to c4's (follow_c5). Then its rows and column move the same way, only c6's keys moving. Then
+the pinky number-row keys c0r0 and c1r0 may move straight back. Stops if they would go past c2r0.
 
 Environment, in degrees (odyssey.toml [layout] sets them):
   CURVE_PS, CURVE_WE, CURVE_RT  the tilt of the rows 0, 1, 3 and 4 to r2, toward it, of c0 and c1, of c2 and c3, of
@@ -14,13 +15,16 @@ Environment, in degrees (odyssey.toml [layout] sets them):
   ROLL_C4, ROLL_C5               roll
   C6_COUNTER                     how far c6 rolls back from where it stands to c5 as c5 to c4 (0)
 and in mm:
-  PINKY_STAGGER                  how much further the pinky columns slide
+  PINKY_STAGGER                  how far the pinky columns then move toward the user, rising along the plate of c1r3,
+                                 without turning (stagger_pinky)
   PINKY_NUMBER_ROW_BACK          how far c0r0 and c1r0 move straight back (level, along their column), at most
                                  until one is level with c2r0
   WELL_ROW_GAP                   0: the keys stay as measured; else the least gap between two keycaps of the same
                                  column (WELL_KEYCAP_PROFILE, see keycaps.py), that its rows move to
   WELL_COLUMN_GAP                0: the columns stay as measured; else the least gap between two keycaps of
                                  neighbouring columns, that the columns move to (c3 stays)
+  OUTER_SIZE                     how wide the outer column's keycaps are, in units (envelopes.key_width): the keys get
+                                 it as their width, and stand further out by half of what it adds (widen)
   OUTER, INNER                   0: the outer column c0 / 1: the inner column c6 is built (geom.LEFT_OUT). A column
                                  left out is placed all the same, but takes no part in the gaps
 """
@@ -42,6 +46,7 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', 'generator'))
 import case_steps  # noqa: E402  the case's steps between columns, as stage 03 makes them
 import envelopes  # noqa: E402
 import geom  # noqa: E402  the key-well board: its islands, how tightly a neck may bend, the slots between islands
+import keycaps  # noqa: E402
 import row5  # noqa: E402
 
 
@@ -52,7 +57,7 @@ def setting(name, default):
 CURVE_ROWS = (0, 1, 3, 4)  # the rows of a curve setting, in its order: number, Q, Z and bottom row
 CURVE_DEFAULTS = {
     'CURVE_PS': '50,25,16,32',
-    'CURVE_WE': '46,23,14.1,27.93',
+    'CURVE_WE': '46,24,14.1,27.93',
     'CURVE_RT': '48,24,14.1,28.58',
 }
 CURVE_OF = {0: 'CURVE_PS', 1: 'CURVE_PS', 2: 'CURVE_WE', 3: 'CURVE_WE', 4: 'CURVE_RT', 5: 'CURVE_RT'}
@@ -68,7 +73,8 @@ CURVE = {column: curve(variable) for column, variable in CURVE_OF.items()}  # by
 ROLL = {4: setting('ROLL_C4', 5.0), 5: setting('ROLL_C5', 10.0)}
 C6_COUNTER = setting('C6_COUNTER', 0.0)
 # The pinky slides until the top rim of c1r1 is this far above the bottom rim of c2r1, mm
-PINKY_RIM_OFFSET = 1.5 - setting('PINKY_STAGGER', 0.0)
+PINKY_RIM_OFFSET = 1.5
+PINKY_STAGGER = setting('PINKY_STAGGER', 4.0)  # mm c0 and c1 then move toward the user, without turning
 NUMBER_ROW_BACK = setting('PINKY_NUMBER_ROW_BACK', 0.0)  # mm c0r0 and c1r0 move straight back
 WELL_ROW_GAP = setting('WELL_ROW_GAP', 0.0)
 WELL_COLUMN_GAP = setting('WELL_COLUMN_GAP', 0.0)
@@ -157,6 +163,16 @@ def slide_pinky(frames, shift):
             frames[name(column, row)] = turn @ frames[name(column, row)]
 
 
+def stagger_pinky(frames, distance):
+    """Move c0 and c1 this far toward the user, without turning them. They rise as they go, along the plate of c1r3: so
+    it stays level with c2r4, to which the board joins it.
+    """
+    along = frames['c1r3'][:3, 1]
+    for column in (0, 1):
+        for row in ROWS:
+            frames[name(column, row)][1:3, 3] -= distance * along[1:] / along[1]
+
+
 def tilt(frames, column, row):
     """How far a key of a column is turned to its r2 key, about r2's x, in degrees: + toward r0, as r0 and r1 are."""
     z = (np.linalg.inv(frames[name(column, 2)]) @ frames[name(column, row)])[:3, 2]
@@ -208,8 +224,19 @@ def follow_c5(frames):
             frames[key] = rotation_about(pivot, frames[key][:3, 1], C6_COUNTER) @ frames[key]
 
 
+def widen(frames):
+    """Stand each outer key with a cap wider than 1u (envelopes.key_width) further out along its own x, by half of what
+    its cap is wider: the cap's side toward the next column stays where a 1u cap has it. So the width moves the key
+    outward only. Left to the column gap (close_columns), which moves a column along the next one's slant, it would lower
+    the key too.
+    """
+    for key, frame in frames.items():
+        frame[:3, 3] -= keycaps.half_extra(envelopes.key_width(key)) * frame[:3, 0]
+
+
 # ---------------------------------------------------------------- the well row and column gaps: rows and columns move
 MEASURED = {}  # the frames before the well gaps move them
+PAIRS = list(geom.BRIDGES)  # the keys that the board's bridges between the columns join (bridged_well)
 COLUMNS = range(7)
 # the columns that take no part in the gaps: those not built (geom.LEFT_OUT: outer_column, inner_column), and c6 until
 # the others are placed (place_well)
@@ -217,8 +244,8 @@ LEFT_OUT = set(geom.LEFT_OUT)
 
 
 def well_key(key, frame):
-    """A key as the case sees it (case_keys): its id, frame and size."""
-    return {'id': key, 'M': frame, 'u': 1.0}
+    """A key as the case sees it (case_keys): its id, frame, length and width."""
+    return {'id': key, 'M': frame, 'u': 1.0, 'width': envelopes.key_width(key)}
 
 
 boards = geom.key_boards  # a key's boards and their copper, in its axes (case_steps.layout_rooms cuts them back)
@@ -277,7 +304,7 @@ def limits(a, b, frame_a, frame_b, cap_gap=None):
     found = {'parts below the plate': envelopes.sockets_gap(solids_a, solids_b) - envelopes.MIN_SOCKET_GAP}
     if cap_gap is not None:
         found['caps'] = caps_room(a, b, frame_a, frame_b, cap_gap)
-    bend = geom.spacing_kappa(a, b, frame_a, frame_b)  # a neck or a bridge, on the left and the right board
+    bend = geom.spacing_kappa(a, b, frame_a, frame_b, PAIRS)  # a neck or a bridge, on the left and the right board
     if bend is not None:
         found['board bend'] = geom.KAPPA_MAX - bend  # "safe" whatever board_bend is: keys never move closer for it
     return found
@@ -294,7 +321,7 @@ def board_room(frames):
     """geom.board_room for the well keys' frames: how much room the boards have, their joints and islands beside the
     other keys' islands and their connectors on the strip.
     """
-    return geom.board_room({key: frame for key, frame in frames.items() if built(key)})
+    return geom.board_room({key: frame for key, frame in frames.items() if built(key)}, PAIRS)
 
 
 def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False):
@@ -610,6 +637,34 @@ def place_well(frames, gaps):
     return moves
 
 
+def bridged_well():
+    """The keys as measured, moved to the gaps (place_well), with each of the board's bridges between the two keys where
+    it bends least (PAIRS): (frames, moves). A bridge holds its columns apart, so its keys are chosen on the moved keys
+    (geom.better_pair); if others than the usual ones win, the keys move again from where they were measured, and the
+    bridge joins those if it does bend less there.
+    """
+    frames = {key: frame.copy() for key, frame in MEASURED.items()}
+    moves = place_well(frames, GAPS)
+    for i, usual in enumerate(PAIRS):
+        plates = {key: frame for key, frame in frames.items() if built(key)}
+        if not set(usual) <= set(plates):
+            continue
+        PAIRS[i] = geom.better_pair(plates, PAIRS, usual)
+        if PAIRS[i] != usual:
+            others = {key: frame.copy() for key, frame in MEASURED.items()}
+            other_moves = place_well(others, GAPS)
+            was, now = geom.pair_kappa(plates, usual), geom.pair_kappa(others, PAIRS[i])
+            if now <= was - geom.BRIDGE_GAIN and len(shortfalls(other_moves)) <= len(shortfalls(moves)):
+                frames, moves = others, other_moves
+                print(
+                    'bridges: the key-well board is joined %s, where it bends to %.1f mm, not %s, where it would bend'
+                    ' to %.1f mm' % (geom.strip_name(*PAIRS[i]), 1 / now, geom.strip_name(*usual), 1 / was)
+                )
+            else:
+                PAIRS[i] = usual
+    return frames, moves
+
+
 def shortfalls(moves):
     """The moves that could not go as far apart as asked: (gap, what, what holds it, how far apart its caps are)."""
     return [(gap, what, held, caps) for (gap, what), (_, held, apart, caps) in moves.items() if not apart]
@@ -656,6 +711,7 @@ def shaped(base, pinky_shift):
     row5.in_line(frames)
     curve_rows(frames)
     roll_columns(frames)
+    widen(frames)
     return frames
 
 
@@ -706,7 +762,7 @@ def move_number_row_back(frames, distance):
             % (
                 distance,
                 math.floor(limit * 100) / 100,
-                setting('PINKY_STAGGER', 0.0),
+                PINKY_STAGGER,
                 ', '.join('%g' % CURVE[0][row] for row in CURVE_ROWS),
                 ', '.join('%g' % CURVE[2][row] for row in CURVE_ROWS),
                 WELL_ROW_GAP,
@@ -724,8 +780,9 @@ def main():
         layout = json.load(f)
     base = {key['id']: np.array(key['matrix']) for key in layout['keys']}
     frames = shaped(base, solve_pinky_shift(base))
+    stagger_pinky(frames, PINKY_STAGGER)
     measure(frames)
-    moves = place_well(frames, GAPS)
+    frames, moves = bridged_well()
     if WELL_ROW_GAP > NEGLIGIBLE or WELL_COLUMN_GAP > NEGLIGIBLE:
         report_well(moves)
     if NUMBER_ROW_BACK > NEGLIGIBLE:
@@ -735,9 +792,13 @@ def main():
     for key in layout['keys']:
         if key['id'] in moved:  # unrounded: the limits that held them were measured on these frames, not rounded ones
             key['matrix'] = frames[key['id']].tolist()
+        if envelopes.key_width(key['id']) != 1:
+            key['width'] = '%gu' % envelopes.key_width(key['id'])
         # notes on how the base layout was measured: not true of the shaped one
         key.pop('matrix_raw', None)
         key.pop('source', None)
+    if PAIRS != list(geom.BRIDGES):
+        layout['bridges'] = PAIRS
     with open(target, 'w') as f:
         json.dump(layout, f, indent=1)
 
