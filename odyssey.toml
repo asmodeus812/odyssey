@@ -172,12 +172,13 @@ opening_edge_round = 1.5  # mm   round on the edges of the key openings: 0.5 to 
                           #      is up to 4 (as wide as the top there allows) and its depth this
 
 # -- shell
-top_skin = 3.0            # mm   thickness of the case's top: 2 to 3.5
+top_skin = 3.0            # mm   thickness of the case's top, around the key well: 2 to 3.5
 wall_thickness = 3.0      # mm   outer wall thickness: 2 to 3
 skin_min = 1.2            # mm   the top gets thinner to make room for the boards, but never thinner than this: 0.8 to
-                          #      1.3, and at most top_skin. skin_min + board_clearance: 1.29 to 1.4 with the default
-                          #      layout, so 1.09 to 1.2 with the default board_clearance (the boards are cut back
-                          #      beside the steps between columns for the defaults)
+                          #      1.3, and at most top_skin. The key well's floor and walls are 1.2, or this if it is
+                          #      more, and get as thin as this only where a board is close. skin_min + board_clearance:
+                          #      1.29 to 1.4 with the default layout, so 1.09 to 1.2 with the default board_clearance
+                          #      (the boards are cut back beside the steps between columns for the defaults)
 board_clearance = 0.2     # mm   gap between the boards and the case, over them and beside and below their edges: 0 to
                           #      1, and with skin_min (see there). The boards' outlines are made to within 0.2 mm, and
                           #      the switches hold the boards in place

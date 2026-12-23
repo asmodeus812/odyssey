@@ -141,6 +141,6 @@ def ear(centre, z0=None):
     )
     top = top ^ prism(case_outline.buffer(-0.3, join_style=1), z0, 300)
     solid = rim + top
-    if (solid ^ flex_room).volume() > 1e-3:  # more than rounding: like the collars, it leaves the boards room
+    if (solid ^ flex_room).volume() > 1e-3:  # more than rounding: the boards keep their room
         solid = solid - flex_room
     return solid, rise

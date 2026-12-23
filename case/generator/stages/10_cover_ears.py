@@ -20,8 +20,6 @@ COUNTERSINK_D = setting('CS_D', 6.9)  # 90 degree countersink for an ISO 10642 s
 # ---- shell
 TOP_T = setting('SKIN', 3.0)  # thickness of the top
 HOLDER_WALL = setting('HKW', 1.5)  # material kept around a key's plate
-COLLAR_WIDTH = setting('COLLAR_W', 2.5)  # a collar around each keycap: its width, and its depth under the plate
-COLLAR_DEPTH = setting('COLLAR_D', 3.0)
 # the bottom opening is this far from the outline: inside both the ledge and the wall above it
 BOTTOM_INSET = max(COVER_INSET + LEDGE_WIDTH, OUTER_WALL_T)
 

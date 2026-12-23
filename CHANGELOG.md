@@ -52,6 +52,11 @@
 - The strips under the key-well plates that held the board 0.15 mm lower outside the home row are gone. Nothing in the
   case touches the board's pads: every key's board sits at its own height again, with the switch on it and the holder
   0.3 mm above it, as in 1.1.0.
+- The underside of the key well follows what you see from above: its floor, the walls between the columns, its sides and
+  the floor round the thumb keys are all 1.2 mm thick, measured square to them, or `skin_min` if that is more. They were
+  up to 4.7 mm, with ledges, steps and thick blocks beside the columns and round the switch holders. The two sides of a
+  switch holder without a clip are 1.2 mm thick, were 2. The left case is 26 cm³ (14 %) lighter. The outside of the case
+  is unchanged.
 - The inner column carries on from the T column: each of its keys stands to 5, T and G as those stand to 4, R and F,
   tilted by the same angle again and turned the same way. Before, it lay flatter than T and was turned against it, by 8
   degrees at its number key. Its rows are 0.6 mm apart, as in the other columns, its board bends to a radius of 18 mm at

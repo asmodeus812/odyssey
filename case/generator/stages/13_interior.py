@@ -1,12 +1,16 @@
 """Stage 13: hollow out the case.
 
-What is left is the top, the "skin", and the outer wall. Also kept are the switch holders, a collar
-around each keycap, the ears, and a ledge around the bottom for the cover.
+What is left is the top, the "skin", and the outer wall, and in the opening the well's shell: the floor that the keys
+sit on, the walls between the columns, and the opening's own wall. Also kept are the switch holders, the ears, and a
+ledge around the bottom for the cover.
 
 The skin is TOP_T thick. Where a board is close below it, it is thinner, to leave a gap of SKIN_BOARD_GAP,
 but never thinner than SKIN_MIN. A board closer than SKIN_MIN to the visible top stops the build here (the fit
 check); stage 20 reports the rest of the boards that still don't fit. Between two thin
 spots, a narrow ridge of thick skin is smoothed away (SKIN_BLEND).
+
+The well's shell has one thickness everywhere, WELL_WALL, measured square to what is seen of it (sheets.py): so the
+hollow under it follows the well's own shape, with no ledges, steps or thicker corners.
 
 Takes:    the top on the fine grid (07); the well floor, the holders and WALL_EPSILON (09); the board clearance
           (03); the dimensions of stage 10; body.
@@ -16,7 +20,7 @@ Provides: body                                with the recess for the cover and 
           interior_top, interior_top_clamped  the interior's top on that grid; the same, at least
                                               0.5
           cut_limit_top                       the visible top offset down by MIN_CUT_WALL
-          is_skin_thinned, is_near_thinned    where the skin is thinned; within the blend around it
+          is_skin_thinned, is_near_thinned    where the skin is thinned; within the blend around it, or by the well
           all_holders, hollow, recess         all holders; the interior; the cover's recess
           interior_cut_mesh                   the interior, lip pockets and cable channels, as a mesh
           ear_rise                            the farthest that an ear rises to the wall
@@ -25,10 +29,17 @@ Provides: body                                with the recess for the cover and 
 """
 
 import case_steps
+import sheets
 from edgeband import sample_line
-from scipy.ndimage import distance_transform_edt, grey_dilation, grey_erosion, minimum_filter1d
+from scipy.ndimage import distance_transform_edt, grey_dilation, grey_erosion
+from step_profile import section_geometry, section_rounds
 
 SKIN_BLEND = setting('SKIN_BLEND', 2.5)
+# The well's shell: the floor, the walls between the columns, the opening's wall. A board close to it can take it down
+# to SKIN_MIN.
+WELL_WALL = max(setting('WELL_WALL', 1.2), SKIN_MIN)
+# A holder's two sides without a clip's notch: as thick as what the notches leave of the other two (holder.step).
+HOLDER_SIDE = setting('HOLDER_SIDE', 1.2)
 
 # ---------------------------------------------------------------- the visible top
 floor_height = mtri.LinearTriInterpolator(
@@ -115,7 +126,7 @@ def off_grid_samples():
     the shell has a hole for, even where the top's height there is lower: points on the floor's own mesh, as its steps
     are exact there and not on the grid (lattice_hits, FLOOR_STEP apart). Elsewhere it is the top, on the fine grid,
     also where the floor reaches on under it; where it drops more than a grid square between two squares, points on
-    the wall between them. The shell's wall at the opening is where the opening's edge is, from the floor up to the
+    the slope between them. The shell's wall at the opening is where the opening's edge is, from the floor up to the
     top: points on it, not on the grid, where a coarse grid would put it up to half a square off.
     As (the points on the top, the points in the opening and on its wall).
     """
@@ -123,18 +134,11 @@ def off_grid_samples():
     on_top = in_outline_fine & ~in_opening_fine
     points = [np.zeros((0, 3))]
     in_opening = [np.zeros((0, 3))]
-    mid_x, mid_y = (fine_grid_x[:, :-1] + fine_grid_x[:, 1:]) / 2, (
-        fine_grid_y[:-1, :] + fine_grid_y[1:, :]
-    ) / 2
-    for z0, z1, top_side, x, y in (
-        (seen[:-1, :], seen[1:, :], on_top[:-1, :] & on_top[1:, :], fine_grid_x[:-1, :], mid_y),
-        (seen[:, :-1], seen[:, 1:], on_top[:, :-1] & on_top[:, 1:], mid_x, fine_grid_y[:, :-1]),
-    ):
-        step = (np.abs(z0 - z1) > FINE_STEP) & top_side
-        low, high = np.minimum(z0, z1)[step], np.maximum(z0, z1)[step]
-        for px, py, pz0, pz1 in zip(x[step], y[step], low, high):
-            z = np.arange(pz0, pz1, FINE_STEP)
-            points.append(np.c_[np.full(len(z), px), np.full(len(z), py), z])
+    grid = np.dstack([fine_grid_x, fine_grid_y, seen])
+    for a, b, top_side in ((grid[:-1], grid[1:], on_top[:-1] & on_top[1:]),
+                           (grid[:, :-1], grid[:, 1:], on_top[:, :-1] & on_top[:, 1:])):
+        for p, q in zip(*(each[(np.abs(a[..., 2] - b[..., 2]) > FINE_STEP) & top_side] for each in (a, b))):
+            points.append(p + np.arange(0, 1, FINE_STEP / abs(q[2] - p[2]))[:, None] * (q - p))
     rings = [ring for polygon in polygons_of(joined_opening) for ring in (polygon.exterior, *polygon.interiors)]
     edge = np.vstack([sample_line(ring, EDGE_STEP) for ring in rings])
     edge_floor, edge_top = np.ma.filled(floor_height(edge[:, 0], edge[:, 1]), np.nan), top_height(edge)
@@ -169,16 +173,16 @@ UNDER_POINTS = {'corner': (0, 0), 'x': (0.5, 0), 'y': (0, 0.5), 'middle': (0.5, 
                 'acd': (1 / 3, 2 / 3)}  # (x, y) in squares from a square's first corner
 
 
-def ball_under(shift, extra, radius=SKIN_MIN, heights=None, flat=False):
+def ball_under(shift, extra, heights, radius=SKIN_MIN):
     """The lowest that a ball of radius rolled under the visible surface reaches, at each grid corner moved by shift
-    (x, y in squares): from the visible top on the grid (shift 0: grey_erosion's ball), or from heights in its place,
-    and from the extra points. flat: a disc of radius held radius under the surface, as offset_down's."""
+    (x, y in squares): from the surface's heights on the grid (shift 0: grey_erosion's ball) and from the extra
+    points."""
     reach = int(np.ceil(radius / FINE_STEP)) + 1
-    rows, columns = visible_top.shape
-    padded = np.pad(visible_top if heights is None else heights, reach, mode='edge')
+    rows, columns = heights.shape
+    padded = np.pad(heights, reach, mode='edge')
 
     def depth(dist2):
-        return np.full(np.shape(dist2), radius) if flat else np.sqrt(radius * radius - dist2)
+        return np.sqrt(radius * radius - dist2)
 
     low = np.full(visible_top.shape, np.inf)
     i0 = np.floor((extra[:, 1] - fine_y[0]) / FINE_STEP - shift[1]).astype(int)
@@ -257,96 +261,41 @@ def height_field_of(solid):
     return z, len(points)
 
 
-# The skin is measured from two surfaces apart: the top (outside the outline at 0, so that the skin is measured from
-# the outer walls too) and the opening's floor with its wall. The skin under a surface ends where its measure stops
-# reaching: TOP_T from the opening for the full skin, SKIN_MIN for the thin skin. There the interior's top drops by
-# the height of the opening's wall. That drop is a wall of the interior. The grid can't hold it, as it falls between
-# grid corners: so each of the interior's zones gets its top from the surfaces that reach it, and the zones' plan
-# outlines, offsets of the opening, are its walls (open_interior). The outer walls are inside_walls' own.
-in_top_fine = in_outline_fine & ~in_opening_fine
-floor_reach = joined_opening.buffer(TOP_T)  # the full skin's measure reaches the floor here
-floor_thin_reach = joined_opening.buffer(SKIN_MIN)  # and the thin skin's
-full_skin_top = offset_down(np.where(in_top_fine, visible_top, np.inf), TOP_T)
-full_skin_floor = np.minimum(
-    offset_down(np.where(in_opening_fine, visible_top, np.inf), TOP_T),
-    ball_under((0, 0), opening_off_grid, TOP_T, np.full(visible_top.shape, np.inf), flat=True),
-)
-
-
-# The floor's steps (03, 09): the flat measure takes each step's face TOP_T toward the high column and TOP_T down. That
-# face is steep, so on the grid it would be a wall falling between grid corners. Each step's section is exact (its
-# step_profile), so the measure there is too: along each station's section, the lowest of the step within TOP_T, less
-# TOP_T (step_keep). The rest of the skin rule is the grid's own, read on the grid's surface at the keep's points
-# (on_grid): the top's measure and the thin skin, and the thinning for the parts. So the keep thins the skin wherever
-# the grid does, and holds no case the grid would not. Over the step's band the keep alone owns the interior's top
-# (open_interior): the grid can't hold the step's face between its corners, so none of its squares shows there.
-def step_band(S):
-    """Per valid station, the s along N from which the step's face reaches the flat measure to where it stops."""
-    names = ('zH0', 'gH', 'zLw', 'gL', 'w', 'st', 'lam')
-    foot_s = section_geometry(*(S[name] for name in names))[2]
-    return S['st'] - TOP_T, foot_s + TOP_T
-
-
-def step_keep(S, index):
-    """Over the step's band between the stations in index (consecutive): the solid above the interior's top there,
-    and the interior under it. The two share only the top, so the band's sides have one owner each."""
-    s_from, s_to = (end[index] for end in step_band(S))
-    span = int(np.ceil((s_to - s_from).max() / EDGE_STEP))
-    count, window = span + 1, int(round(TOP_T / EDGE_STEP))
-    s = s_from[:, None] + np.linspace(0.0, 1.0, count)[None, :] * (s_to - s_from)[:, None]
-    fine = s_from[:, None] + np.arange(-window, span + window + 1)[None, :] * EDGE_STEP
-    fine_z = step_profile(S, fine.ravel(), np.repeat(index, fine.shape[1])).reshape(fine.shape)
-    lowest = minimum_filter1d(fine_z, 2 * window + 1, axis=1, mode='nearest')
-    under = np.array([np.interp(row_s, row_fine, row_low) for row_s, row_fine, row_low in zip(s, fine, lowest)])
-    xy = S['P'][index][:, None, :] + s[:, :, None] * S['N'][index][:, None, :]
-    full, thin, room = (on_grid(z, xy.reshape(-1, 2)).reshape(s.shape)
-                        for z in (np.minimum(full_skin_top, thin_skin), thin_skin, parts_room))
-    under = np.maximum(np.minimum(under - TOP_T, full), np.minimum(thin, room))
-    return tube(xy, under, np.full(under.shape, 300.0)), tube(xy, np.full(under.shape, -1.0), under)
-
-
-def tube(xy, low_z, high_z):
-    """The solid over the stations' sections xy (station, point along the section), from low_z up to high_z."""
-    stations, count = low_z.shape
-    plan = xy.reshape(-1, 2)
-    vertices = np.r_[np.c_[plan, low_z.ravel()], np.c_[plan, high_z.ravel()]]
-    at = lambda i, k, upper: (upper * stations + i) * count + k
-    triangles = []
-    for i in range(stations - 1):
-        for k in range(count - 1):
-            for upper in (0, 1):
-                a, b, c, d = at(i, k, upper), at(i, k + 1, upper), at(i + 1, k + 1, upper), at(i + 1, k, upper)
-                triangles += [(a, b, c), (a, c, d)] if upper else [(a, c, b), (a, d, c)]
-        for k in (0, count - 1):
-            a, b, c, d = at(i, k, 0), at(i + 1, k, 0), at(i + 1, k, 1), at(i, k, 1)
-            triangles += [(a, c, b), (a, d, c)] if k == 0 else [(a, b, c), (a, c, d)]
-    for i in (0, stations - 1):
-        for k in range(count - 1):
-            a, b, c, d = at(i, k, 0), at(i, k + 1, 0), at(i, k + 1, 1), at(i, k, 1)
-            triangles += [(a, b, c), (a, c, d)] if i == 0 else [(a, c, b), (a, d, c)]
-    triangles = np.array(triangles)
-    if trimesh.Trimesh(vertices, triangles, process=False).volume < 0:
-        triangles = triangles[:, ::-1]
-    return solid_from_mesh(vertices, triangles)
-
-
+# Past the opening, the skin is measured from the top alone (outside the outline at 0, so that it is measured from the
+# outer walls too). The round of the opening's lip is not the top's: it belongs to the opening's wall, which is the
+# well's shell's (below). Where the shell starts, the skin ends. The measure is good a little farther, for the grid
+# squares across that edge, and from there on it stays as it is (no_measure).
+well_reach = joined_opening.buffer(WELL_WALL, quad_segs=32)  # from above, the well's shell
+in_reach = shapely.contains_xy(well_reach, fine_grid_x, fine_grid_y)
+past_lip = joined_opening.buffer(OPENING_ROUND)
+top_past_lip = np.where(
+    in_outline_fine & shapely.contains_xy(past_lip, fine_grid_x, fine_grid_y), np.inf, visible_top)
+off_grid_past_lip = top_off_grid[~in_region(past_lip, top_off_grid)]
+no_measure = shapely.contains_xy(joined_opening.buffer(WELL_WALL / 2), fine_grid_x, fine_grid_y)
+nearest_measured = tuple(distance_transform_edt(no_measure, return_distances=False, return_indices=True))
 clear_of_walls = minimum_filter(in_outline_fine, footprint=disc(OUTER_WALL_T)[0], mode='nearest')
 under_top = {
-    name: ball_under(shift, top_off_grid, heights=np.where(in_opening_fine, np.inf, visible_top))
+    name: ball_under(shift, off_grid_past_lip, top_past_lip)[nearest_measured]
     for name, shift in UNDER_POINTS.items()
 }
-under_floor = {
-    name: ball_under(shift, opening_off_grid, heights=np.where(in_opening_fine, visible_top, np.inf))
-    for name, shift in UNDER_POINTS.items()
-}
-under_skin = {name: np.minimum(under_top[name], under_floor[name]) for name in UNDER_POINTS}
-thin_skin = under_skin['corner']
+thin_skin = under_top['corner']
+# Beside the well the full skin is measured square to the top, as the shell is: the top falls to the lip there, and
+# offset_down's flat disc would make terraces of that. SQUARE_BESIDE mm out of the well the one goes over to the other.
+SQUARE_BESIDE = (6.0, 16.0)
+flat_share = smoothstep(np.clip(
+    (shapely.distance(well_reach, fine_points).reshape(in_reach.shape) - SQUARE_BESIDE[0])
+    / (SQUARE_BESIDE[1] - SQUARE_BESIDE[0]), 0, 1))
+top_alone = np.where(in_outline_fine, top_past_lip, np.inf)  # the outer walls are inside_walls' own
+square = ball_under((0, 0), off_grid_past_lip, top_alone, TOP_T)[nearest_measured]
+flat = offset_down(top_alone, TOP_T)[nearest_measured]
+with np.errstate(invalid='ignore'):  # far outside the outline there is nothing to measure from
+    full_skin = np.fmin(square + flat_share * (flat - square), thin_skin)
 
 
-def below_skin(z, what, under=None):
+def below_skin(z, what):
     """A surface on the grid (height_field_solid's), brought down where its straight triangles would come nearer to
-    the visible surface than SKIN_MIN (sag_guard), measured by under (under_skin)."""
-    guard = sag_guard(z, under_skin if under is None else under)
+    the visible top than SKIN_MIN (sag_guard)."""
+    guard = sag_guard(z, under_top)
     print('thin skin: %s brought down for its straight triangles: most %.3f mm, %.0f mm2 by more than 0.01'
           % (what, guard.max(), (guard > 0.01).sum() * FINE_STEP * FINE_STEP))
     return z - guard
@@ -358,79 +307,16 @@ parts_z, sample_count = height_field_of(board_parts())
 near_parts = disc(SKIN_BOARD_GAP + FINE_STEP * 0.75)[0]
 parts_room = maximum_filter(parts_z, footprint=near_parts, mode='constant', cval=-1e3) + SKIN_BOARD_GAP
 blend_ball = ball(SKIN_BLEND)
-
-
-def on_grid(z, xy):
-    """The height of the grid's surface z (height_field_solid's triangles) at the points xy."""
-    u, v = (xy[:, 0] - fine_x[0]) / FINE_STEP, (xy[:, 1] - fine_y[0]) / FINE_STEP
-    j, i = np.clip(np.floor(u).astype(int), 0, z.shape[1] - 2), np.clip(np.floor(v).astype(int), 0, z.shape[0] - 2)
-    u, v = u - j, v - i
-    a, b, c, d = z[i, j], z[i, j + 1], z[i + 1, j + 1], z[i + 1, j]
-    return np.where(u >= v, a + u * (b - a) + v * (c - b), a + v * (d - a) + u * (c - d))
-
-
-step_keeps = []
-for S in STEPS:
-    valid = np.nonzero(S['valid'])[0]
-    step_keeps += [step_keep(S, run) for run in np.split(valid, np.nonzero(np.diff(valid) > 1)[0] + 1) if len(run) > 1]
-
-
-def skin_underside(full_skin, thin_skin, under, what, in_zone):
-    """The interior's top for a full skin and a thin skin: the full skin, thinned to the thin one near the parts.
-    Between two thin spots, a narrow ridge of thick skin is smoothed away. On the grid corners just past the zone
-    (in_zone) it is held to their lowest neighbours in it (held_to), before its straight triangles are brought below
-    the skin: the squares across the zone's wall stay below the zone's top, and what is past the wall can't pull the
-    zone's corners down. As (top, where the skin is thinner, near that, where the parts thin it)."""
-    unblended = np.maximum(full_skin, np.minimum(thin_skin, parts_room))
-    thinned = unblended > full_skin + 1e-6
-    near_thinned = distance_transform_edt(~thinned) * FINE_STEP <= 2 * SKIN_BLEND
-    closed = grey_erosion(grey_dilation(unblended, **blend_ball), **blend_ball)
-    top = np.where(near_thinned, np.maximum(unblended, np.minimum(closed, thin_skin)), unblended)
-    top = below_skin(held_to(top, in_zone), what, under)
-    return top, top > full_skin + 0.01, near_thinned, thinned
-
-
-def held_to(z, reached):
-    """z where reached; on the grid corners around that, the lowest of their reached neighbours."""
-    held = np.where(reached, z, np.inf)
-    for _ in range(2):
-        held = np.where(np.isinf(held), minimum_filter(held, size=3, mode='nearest'), held)
-    return np.where(np.isinf(held), z, held)
-
-
-def or_all(z, all_z):
-    """A measure from the top alone; deep in the opening, where the top's measure doesn't reach, all surfaces'."""
-    return np.where(np.isfinite(z), z, all_z)
-
-
-full_skin = np.minimum(np.minimum(full_skin_top, full_skin_floor), thin_skin)
-under_top = {name: or_all(under_top[name], under_skin[name]) for name in UNDER_POINTS}
-thin_top = under_top['corner']
-full_with_floor = np.minimum(full_skin_top, full_skin_floor)
-# on the grid: each corner from its zone
-zone_of_corner = shapely.contains_xy(floor_reach, fine_grid_x, fine_grid_y).astype(int) + shapely.contains_xy(
-    floor_thin_reach, fine_grid_x, fine_grid_y)
-zone_tops = [
-    skin_underside(or_all(np.minimum(full_skin_top, thin_top), full_skin), thin_top, under_top,
-                   'the interior top past the floor', np.full(zone_of_corner.shape, True)),
-    skin_underside(np.minimum(full_with_floor, thin_top), thin_top, under_top, 'the interior top under the floor',
-                   zone_of_corner >= 1),
-    skin_underside(np.minimum(full_with_floor, thin_skin), thin_skin, under_skin, 'the interior top by the opening',
-                   zone_of_corner == 2),
-]
-# Inside a reach, the zone past it is cut down to the zone's top (open_interior): there the outer zone's top is held
-# up to the inner zone's, so that the inner zone's own top (thinned for the parts) is what is cut.
-zone_tops[0] = (np.where(zone_of_corner >= 1, np.maximum(zone_tops[0][0], zone_tops[1][0]), zone_tops[0][0]),
-                *zone_tops[0][1:])
-zone_tops[1] = (np.where(zone_of_corner == 2, np.maximum(zone_tops[1][0], zone_tops[2][0]), zone_tops[1][0]),
-                *zone_tops[1][1:])
-# each zone's top is the lowest of its own and the zones' around it (open_interior)
-interior_top = np.minimum.reduce([zone_tops[0][0], np.where(zone_of_corner >= 1, zone_tops[1][0], np.inf),
-                                  np.where(zone_of_corner == 2, zone_tops[2][0], np.inf)])
-is_skin_thinned, is_near_thinned, thinned = (
-    np.choose(zone_of_corner, [zone[k] for zone in zone_tops]) for k in range(1, 4))
-is_skin_thinned &= in_outline_fine
-interior_top_clamped = np.maximum(interior_top, 0.5)  # above the bottom of height_field_solid
+# the full skin, thinned to the thin one near the parts; between two thin spots, a narrow ridge of thick skin is
+# smoothed away
+unblended = np.maximum(full_skin, np.minimum(thin_skin, parts_room))
+thinned = unblended > full_skin + 1e-6
+is_near_thinned = distance_transform_edt(~thinned) * FINE_STEP <= 2 * SKIN_BLEND
+closed = grey_erosion(grey_dilation(unblended, **blend_ball), **blend_ball)
+skin_underside = np.where(is_near_thinned, np.maximum(unblended, np.minimum(closed, thin_skin)), unblended)
+skin_underside = below_skin(skin_underside, 'the interior top past the well')
+is_skin_thinned = (skin_underside > full_skin + 0.01) & in_outline_fine & ~in_reach
+is_near_thinned |= shapely.contains_xy(well_reach.buffer(TOP_T), fine_grid_x, fine_grid_y)
 print(
     'variable skin: SKIN %.1f, SKIN_MIN %.1f, CLR %.1f, blend ball %.1f; parts %d points; plan area'
     ' thinned below SKIN %.0f mm2 (%.0f mm2 by the parts, rest the blend)'
@@ -441,9 +327,252 @@ print(
         SKIN_BLEND,
         sample_count,
         is_skin_thinned.sum() * FINE_STEP * FINE_STEP,
-        (thinned & in_outline_fine).sum() * FINE_STEP * FINE_STEP,
+        (thinned & in_outline_fine & ~in_reach).sum() * FINE_STEP * FINE_STEP,
     )
 )
+
+# ---------------------------------------------------------------- the well's shell
+# Everything that is seen in the opening is WELL_WALL thick, square to what is seen: the opening's own wall, which is
+# upright (well_reach), the round of its lip, the floor, and the walls between columns at different heights (STEPS).
+# Each smooth piece of the floor is a sheet with an inside of its own (sheets.py), and the solids behind them are cut
+# with each other, so that the edges between floor and walls are straight and sharp. A sheet has to go on past its edge
+# for that, as straight as it gets there: the high floor to the wall's corner, the low floor on under the wall, the wall
+# up and down, and all of them out through the opening's wall.
+SHELL_STEP = setting('SHELL_STEP', 0.3)  # mm between the lattice points that the insides are found on
+FLAT_WITHIN = 0.001  # mm; what is flat to this gets as few triangles as it needs, not the lattice's
+PAST_EDGE = 3.0  # mm that the sheets go on past the opening's edge
+SEAM = 0.6  # mm of floor on each side of a step that is made from the step's own planes;
+SEAM_PAST_EDGE = 2.5  # past the opening's edge, where no other floor is known beside it
+HIGH_FLOOR_SEEN = 0.8  # mm of a high floor beside a step that counts as floor; less is only the step's round
+UP = np.array([0.0, 0.0, 1.0])
+
+
+def carried_on(values, slope, before, after):
+    """Values per station, and those of more stations before and after them: straight on (slope 1), or the same (0)."""
+    k = min(6, len(values) - 1)
+    first, last = (values[0] - values[k]) / k * slope, (values[-1] - values[-1 - k]) / k * slope
+    steps = np.arange(1, max(before, after) + 1).reshape(-1, *[1] * (values.ndim - 1))
+    return np.concatenate([(values[0] + steps[:before] * first)[::-1], values, values[-1] + steps[:after] * last])
+
+
+def long_step(S, index):
+    """A step's stations in index (consecutive), and more where it runs out of the opening: their P and N, the planes
+    of floor and face, and what follows from them (step_profile)."""
+    apart = np.linalg.norm(np.diff(S['P'][index], axis=0), axis=1).mean()
+    ends = shapely.contains_xy(joined_opening.buffer(-1.0), S['P'][index][[0, -1]])
+    more = [0 if inside else int(np.ceil(PAST_EDGE / apart)) for inside in ends]
+    T = {name: carried_on(S[name][index], name in ('P', 'zH0', 'zLw'), *more)
+         for name in ('P', 'N', 'zH0', 'gH', 'zLw', 'gL', 'w', 'st', 'lam', 'rT', 'rB')}
+    T['top_z'], T['foot_z'], T['foot_s'], *turns, _, _ = section_geometry(
+        *(T[name] for name in ('zH0', 'gH', 'zLw', 'gL', 'w', 'st', 'lam')))
+    T['ts'], T['te'], T['fs'], T['fe'] = section_rounds(
+        *(T[name] for name in ('gH', 'gL', 'st', 'lam', 'rT', 'rB', 'foot_s')), *turns)
+    T['ends'] = MultiPoint(S['P'][index][[0, -1]][ends])  # where it ends in the opening
+    edge = T['P'] + (T['ts'] - HIGH_FLOOR_SEEN)[:, None] * T['N']
+    T['high_seen'] = shapely.contains_xy(joined_opening, edge)
+    T['seam'] = np.where(shapely.contains_xy(joined_opening, T['P']), SEAM, SEAM_PAST_EDGE)
+    # what is no floor: the step, and a high floor beside it that isn't seen
+    T['band'] = step_strip(T, np.where(T['high_seen'], T['ts'], T['ts'] - SEAM - PAST_EDGE), T['fe'])
+    return T
+
+
+def step_strip(T, s_from, s_to):
+    """The step's stations from s_from to s_to, seen from above."""
+    sides = [T['P'] + s[:, None] * T['N'] for s in (s_from, s_to)]
+    quads = np.stack([sides[0][:-1], sides[0][1:], sides[1][1:], sides[1][:-1]], axis=1)
+    return unary_union([quad for quad in shapely.polygons(quads) if quad.is_valid])
+
+
+def step_ribbon(T, s, z, values, way):
+    """A sheet through the points s (station, column) of the step's sections, at the heights z. Where the step bends,
+    the sections run into each other on its inner side: there each keeps only what is nearest to its own station."""
+    points = np.concatenate([T['P'][:, None] + s[..., None] * T['N'][:, None], z[..., None]], axis=2)
+    vertices, triangles, values = sheets.ribbon(points, values)
+    middle, own = vertices[triangles].mean(axis=1)[:, :2], triangles.min(axis=1) // s.shape[1]
+    nearest = cKDTree(T['P']).query(middle)[1]
+    apart = np.linalg.norm(T['P'][nearest] - T['P'][own], axis=1)
+    triangles = triangles[apart < 0.15 * np.linalg.norm(middle - T['P'][own], axis=1) + 0.25]
+    return vertices, sheets.turned(vertices, triangles, way[triangles.min(axis=1) // s.shape[1]]), values
+
+
+def high_plane(T, s):
+    return T['zH0'][:, None] + T['gH'][:, None] * s
+
+
+def low_plane(T, s):
+    return T['zLw'][:, None] + T['gL'][:, None] * (s - T['w'][:, None])
+
+
+def floor_mesh(steps):
+    """The floor in the opening and as far past it as it is known, without the steps: (vertices, triangles, middles)."""
+    vertices = np.c_[floor_xy, floor_heights]
+    triangles = sheets.turned(vertices, floor_triangles, UP)
+    middles = vertices[triangles].mean(axis=1)[:, :2]
+    triangles = triangles[in_region(joined_opening.buffer(FLOOR_REACH - 0.2), middles)]
+    # small triangles beside the steps, so that what is left of the floor ends where they start
+    bands = unary_union([T['band'] for T in steps])
+    beside = in_region(bands.buffer(SEAM), vertices[triangles].reshape(-1, 3)).reshape(-1, 3).any(axis=1)
+    beside |= shapely.intersects(bands, shapely.polygons(vertices[triangles][..., :2]))
+    small = sheets.split(vertices, triangles[beside], SEAM / 2)
+    vertices, triangles = np.r_[vertices, small[0]], np.r_[triangles[~beside], small[1] + len(vertices)]
+    middles = vertices[triangles].mean(axis=1)[:, :2]
+    free = ~in_region(bands.buffer(0.02), middles)
+    return vertices, triangles[free], middles[free]
+
+
+def floor_past_edge(steps):
+    """The floor carried on from where the mesh ends past the opening's edge, straight out from the edge. Round an
+    inner corner of the opening, two sides run into each other: each keeps what is nearest to its own place."""
+    start = FLOOR_REACH - 0.3
+    ring = shapely.get_coordinates(orient(joined_opening.buffer(start), 1.0).exterior.segmentize(0.3))[:-1]
+    ring = ring[np.linalg.norm(np.roll(ring, -1, axis=0) - ring, axis=1) > 1e-4]
+    along = np.roll(ring, -1, axis=0) - np.roll(ring, 1, axis=0)
+    outward = np.c_[along[:, 1], -along[:, 0]] / np.linalg.norm(along, axis=1)[:, None]
+    behind = ring - 0.8 * outward
+    z, z_behind = (np.ma.filled(floor_height(*at.T), np.nan) for at in (ring, behind))
+    slope = (z - z_behind) / 0.8
+    bands = unary_union([T['band'] for T in steps])
+    straight = np.isfinite(slope) & (np.abs(slope) < 2.0)
+    straight &= ~shapely.intersects(bands, shapely.linestrings(np.stack([behind, ring], axis=1)))
+    out = np.r_[-0.3, np.arange(0.0, PAST_EDGE + 0.1, 0.75)]
+    points = np.concatenate([ring[:, None] + out[:, None] * outward[:, None],
+                             (np.nan_to_num(z)[:, None] + out * np.nan_to_num(slope)[:, None])[..., None]], axis=2)
+    closed = np.r_[np.arange(len(ring)), 0]
+    vertices, triangles, values = sheets.ribbon(points[closed], np.zeros(len(closed)))
+    station, column = triangles // len(out), triangles % len(out)
+    middles = vertices[triangles].mean(axis=1)[:, :2]
+    kept = straight[closed][station].all(axis=1) & ~in_region(bands, middles)
+    kept &= shapely.distance(joined_opening, shapely.points(middles)) > start + out[column].mean(axis=1) - 0.15
+    return vertices, sheets.turned(vertices, triangles[kept], UP), values
+
+
+def above_floor(points):
+    """Are these points above the floor? By its height on the grid; past it, by the nearest."""
+    row, column = (np.clip(np.rint((points[:, k] - first[0]) / FINE_STEP).astype(int), 0, len(first) - 1)
+                   for k, first in ((1, fine_y), (0, fine_x)))
+    return points[:, 2] > floor_z_everywhere[row, column]
+
+
+SHELL_TOP = visible_top[in_outline_fine & shapely.contains_xy(past_lip, fine_grid_x, fine_grid_y)].max() + 1.0
+
+
+def solid_behind(distance, plan, rate=1.0, hollow=True):
+    """The solid under the plan where distance(points) is more than 0. All of them have their points on one lattice, on
+    whole multiples of its step from the world's origin: where two of them follow the same piece of the floor, their
+    faces are the same, so that cutting one with the other leaves no scratches there."""
+    x0, y0, x1, y1 = np.array(plan.bounds) // SHELL_STEP * SHELL_STEP + np.array([-2, -2, 3, 3]) * SHELL_STEP
+    low, high = (x0, y0, -7 * SHELL_STEP), (x1, y1, SHELL_TOP)
+    return solid_from_mesh(*sheets.solid_where(distance, low, high, SHELL_STEP, plan, rate, hollow))
+
+
+def worked_out(solid):
+    """The solid, cut now and not when it is first used: until then manifold3d keeps all that it is made of."""
+    solid.num_tri()
+    return solid
+
+
+def corner_cut(T, face_way, low_way):
+    """How much less than twice WELL_WALL a point may be behind a step's face and the low floor, both added up, so that
+    it is still WELL_WALL from the round between the two. The step's sections are upright, and the round is a circle in
+    them, but its foot can rise steeply from one section to the next: the planes' own normals tell."""
+    foot = np.c_[T['P'] + T['foot_s'][:, None] * T['N'], T['foot_z']]
+    along = np.gradient(foot, axis=0)
+    both = np.zeros_like(foot)  # the two planes' normals, added up
+    for down, way in ((np.c_[T['N'] * T['lam'][:, None], -np.ones(len(foot))], face_way),
+                      (np.c_[T['N'], T['gL']], low_way)):
+        normal = np.cross(down, along)
+        normal *= np.sign((normal * way).sum(axis=1))[:, None]
+        both += normal / np.linalg.norm(normal, axis=1)[:, None]
+    # from the foot to the round's centre, in the section
+    centre = (face_way + low_way) * (T['rB'] / (1 + (face_way * low_way).sum(axis=1)))[:, None]
+    in_section = np.hypot((both[:, :2] * T['N']).sum(axis=1), both[:, 2])
+    cut = WELL_WALL * (2 - np.linalg.norm(both, axis=1)) + (both * centre).sum(axis=1) - T['rB'] * in_section
+    # where the foot's slope changes, what lies behind one section is close to the next ones too: the least of them
+    apart = np.linalg.norm(np.diff(foot, axis=0), axis=1).mean()
+    return minimum_filter(cut, size=2 * int(np.ceil(WELL_WALL / apart)) + 1)
+
+
+def step_wall(T, floor_vertices, floor_triangles_, middles):
+    """The wall of a step as a solid: what is nearer than WELL_WALL to its face or to the low floor carried on under it,
+    less the corner between the two. That is cut off by a flat face, as far from the step's rounded foot as the shell
+    is thick."""
+    n = len(T['P'])
+    face_len, low_len = np.sqrt(1 + T['lam'] ** 2), np.sqrt(1 + T['gL'] ** 2)
+    face_way = np.c_[T['N'] / face_len[:, None], T['lam'] / face_len]
+    low_way = np.c_[-T['N'] * (T['gL'] / low_len)[:, None], 1 / low_len]
+    reach = 2.5 * WELL_WALL + PAST_EDGE
+    height = (T['top_z'] - T['foot_z']) * face_len
+    down = np.stack([np.full(n, -8.0), np.full(n, -4.0), np.zeros(n), height, height + reach / 2, height + reach], 1)
+    face = sheets.Sheet(step_ribbon(T, T['st'][:, None] + down * (T['lam'] / face_len)[:, None],
+                                    T['top_z'][:, None] - down / face_len[:, None],
+                                    corner_cut(T, face_way, low_way), face_way))
+    beside = in_region(step_strip(T, T['fe'], T['fe'] + 8.0), middles)
+    under = np.c_[T['fe'][:, None] - reach * np.linspace(1, 0, 8), T['fe'] + T['seam']]
+    low = sheets.Sheet(sheets.joined(
+        (floor_vertices, floor_triangles_[beside], np.zeros(len(floor_vertices))),
+        step_ribbon(T, under, low_plane(T, under), np.zeros(n), np.tile(UP, (n, 1)))))
+
+    def past_corner(points):
+        (from_face, corner), from_low = face.behind(points), low.behind(points)[0]
+        return from_face + from_low - 2 * WELL_WALL + corner
+
+    plan = step_strip(T, np.minimum(T['te'], T['fs']) - 1.5 * WELL_WALL - 1.5, T['fe'] + 1.0)
+    return worked_out(prism(plan, -3.0, 300) - m3.Manifold.batch_boolean([
+        solid_behind(lambda points: face.behind(points)[0] - WELL_WALL, plan),
+        solid_behind(lambda points: low.behind(points)[0] - WELL_WALL, plan),
+        solid_behind(past_corner, plan, rate=2.0)], m3.OpType.Add))
+
+
+def seen_edges(steps):
+    """What is seen and is neither the floor's nor a step's: the opening's own wall, the round of its lip, and the
+    steps' faces where they end in the opening, as a step's own wall stops there too. From the shell's mesh."""
+    seen = mesh_from_solid(shell)
+    vertices, triangles = np.asarray(seen.vertices, float), np.asarray(seen.faces)
+    middles, normals = vertices[triangles].mean(axis=1), sheets.normals(vertices[triangles])
+    region = unary_union([T['band'] & T['ends'].buffer(T['fe'].max() + 2 * WELL_WALL) for T in steps])
+    region |= past_lip.buffer(FINE_STEP) - joined_opening.buffer(-0.05)
+    kept = in_region(region, middles) & (normals[:, 2] > -0.1 * np.linalg.norm(normals, axis=1))  # not from below
+    return sheets.joined((vertices, triangles[kept], np.zeros(len(vertices))))
+
+
+def well_shell():
+    """The well's shell, up to over the top: what the hollow leaves of the case in well_reach."""
+    steps = []
+    for S in STEPS:
+        valid = np.nonzero(S['valid'])[0]
+        runs = np.split(valid, np.nonzero(np.diff(valid) > 1)[0] + 1)
+        steps += [long_step(S, run) for run in runs if len(run) > 1]
+    vertices, triangles, middles = floor_mesh(steps)
+    edges = seen_edges(steps)
+    pieces = [(vertices, triangles, np.zeros(len(vertices))), floor_past_edge(steps), edges]
+    for T in steps:
+        n, seen = len(T['P']), T['high_seen']
+        s = np.stack([T['ts'] - T['seam'], T['ts'], T['st']], axis=1)
+        high = step_ribbon(T, s, high_plane(T, s), np.zeros(n), np.tile(UP, (n, 1)))
+        on_seen = seen[high[1] // s.shape[1]].all(axis=1)
+        s = np.stack([T['fe'], T['fe'] + T['seam']], axis=1)
+        pieces += [(high[0], high[1][on_seen], high[2]),
+                   step_ribbon(T, s, low_plane(T, s), np.zeros(n), np.tile(UP, (n, 1)))]
+    floor = sheets.Sheet(sheets.joined(*pieces), above_floor)
+    hollow = solid_behind(lambda points: floor.behind(points)[0] - WELL_WALL, well_reach.buffer(1.0))
+    floor = None  # large, as its hollow is
+    walls = [step_wall(T, vertices, triangles, middles) for T in steps]
+    hollow = worked_out(hollow - m3.Manifold.batch_boolean(walls, m3.OpType.Add))
+    shell_in_reach = worked_out(prism(well_reach, -2.0, 300) - hollow)
+    # past well_reach, what the skin leaves of the lip's round
+    lip = sheets.Sheet(edges)
+    around = past_lip.buffer(2 * WELL_WALL) - joined_opening
+    past_reach = solid_behind(lambda points: WELL_WALL - np.abs(lip.behind(points)[0]), around, hollow=False)
+    shell_of_well = shell_in_reach + (past_reach - prism(well_reach.buffer(-WALL_EPSILON), -3.0, 300))
+    return worked_out(shell_of_well.simplify(FLAT_WITHIN))
+
+
+floor_z_everywhere = floor_z[tuple(distance_transform_edt(np.isnan(floor_z), return_distances=False,
+                                                          return_indices=True))]
+shell_start = time.time()
+under_well = well_shell()
+print('well shell: %.1f mm thick, %d triangles (%.0f s)'
+      % (WELL_WALL, under_well.num_tri(), time.time() - shell_start))
 
 # ---------------------------------------------------------------- the interior
 cover_opening = case_outline.buffer(-BOTTOM_INSET, join_style=1)
@@ -453,62 +582,42 @@ inside_walls = prism(cover_opening, COVER_T - 0.1, 300) + (
     prism(case_outline.buffer(-OUTER_WALL_T, join_style=1), COVER_T + LEDGE_HEIGHT, 300)
     - height_field_solid(np.minimum(ledge_z, 290.0), -2.0)
 )
-# The interior's zones (above): up to the top past the floor, less the skin over each reach of the floor, which has
-# the plan outline of the reach for its wall. The reaches nest, so no two walls or tops meet face to face.
-far_top, under_top_zone, by_opening_top = (np.maximum(zone[0], -0.5) for zone in zone_tops)
-open_interior = m3.Manifold.batch_boolean([
-    height_field_solid(far_top, -1.0),
-    prism(floor_reach, -2.0, 300) - height_field_solid(under_top_zone, -3.0),
-    prism(floor_thin_reach, -2.0, 300) - height_field_solid(by_opening_top, -3.0),
-], m3.OpType.Subtract)
-# Over each step's band, the keep alone owns the interior's top: what is above it is cut, what is under it is the
-# band's own interior. Added and cut as one band from -1 to 300, the keep's sides would lie on the band's, and the cut
-# would leave films there that close sealed crumbs; the keep and the interior under it share only the keep's bottom.
-open_interior = (open_interior - m3.Manifold.batch_boolean([keep for keep, _ in step_keeps], m3.OpType.Add)
-                 + m3.Manifold.batch_boolean([band for _, band in step_keeps], m3.OpType.Add)) ^ inside_walls
-inside_walls = None
+# Up to the skin past the well, and in the well up to its shell. The room for the shell stays WALL_EPSILON inside its
+# edge, so that no two walls meet face to face.
+open_interior = (
+    height_field_solid(np.maximum(skin_underside, -0.5), -1.0)
+    + prism(well_reach.buffer(-WALL_EPSILON), -0.9, 299)
+    - under_well
+) ^ inside_walls
+inside_walls = under_well = None
+# Its top on the grid: in the well, the highest that a line straight up at a grid corner gets
+interior_top = np.where(in_reach, -1.0, skin_underside)
+in_well = lattice_hits(mesh_from_solid(open_interior).triangles, 2, FINE_STEP, (fine_x[0], fine_y[0], 0.0))
+row, column = (np.rint((in_well[:, k] - first[0]) / FINE_STEP).astype(int) for k, first in ((1, fine_y), (0, fine_x)))
+in_well, row, column = (each[in_reach[row, column]] for each in (in_well, row, column))
+np.maximum.at(interior_top, (row, column), in_well[:, 2])
+interior_top_clamped = np.maximum(interior_top, 0.5)  # above the bottom of height_field_solid
+
+
+# A holder's clip notches are in two of its sides. The other two only join those and keep the board down, and so do the
+# ends of a longer key's holder: they are HOLDER_SIDE thick. A longer key's holder is turned a quarter (holders.py).
+def thin_holder(key):
+    """The room of a key's holder that is kept."""
+    half = np.array([envelopes.HOLDER_HOLE + HOLDER_SIDE, envelopes.HALF_1U + WALL_EPSILON])
+    half_x, half_y = half if key['u'] == 1 else half[::-1]
+    block = m3.Manifold.cube([2 * half_x, 2 * half_y, 6.0]).translate([-half_x, -half_y, -5.0])
+    return block.transform(key['M'][:3, :4])
+
+
 # A key's own board lies flat, 0.3 mm below its holder, but what bends rises from it, under the holder's edge: there the
 # holder keeps the boards' clearance as the rest of the case does.
-all_holders = m3.Manifold.batch_boolean(holders, m3.OpType.Add) - m3.Manifold.batch_boolean(
+all_holders = (
+    m3.Manifold.batch_boolean(holders, m3.OpType.Add)
+    ^ m3.Manifold.batch_boolean([thin_holder(key) for key in KEYS], m3.OpType.Add)
+) - m3.Manifold.batch_boolean(
     [strip_halves(kid, SKIN_BOARD_GAP) for kid in BOARD_KEYS]
     + [loose_solid(part, SKIN_BOARD_GAP) for part in BOARDS.loose], m3.OpType.Add)
 
-
-def collar(key, depth=COLLAR_DEPTH):
-    """The block under a key that the collar is part of, depth deep."""
-    half_x, half_y = 9.5 + COLLAR_WIDTH, (19 * key['u'] - 1) / 2 + 0.5 + COLLAR_WIDTH
-    block = m3.Manifold.cube([2 * half_x, 2 * half_y, depth + 0.01])
-    return block.translate([-half_x, -half_y, -depth]).transform(key['M'][:3, :4])
-
-
-if COLLAR_DEPTH > 0:
-    collars = m3.Manifold.batch_boolean([collar(key) for key in KEYS], m3.OpType.Add)
-else:
-    collars = m3.Manifold()
-# The collars make room for a neighbouring key's parts: everywhere for what keeps the cover (named_board_parts: a board
-# with its socket, a connector's room, a bend's room), which stays below the visible surface by its cover (the fit
-# check below stops where one comes nearer than SKIN_MIN), and for the boards' clearance down to SKIN_MIN. That limit
-# is the grid's (below_skin), which at a cliff of the skin comes down past it, beside the cliff too: it may hold a
-# collar's cut for a board's clearance, not for what keeps the cover.
-board_room = m3.Manifold.batch_boolean(list(piece_rooms.values()), m3.OpType.Add) ^ height_field_solid(
-    below_skin(np.maximum(thin_skin, -0.5), 'the collars\' cut'), -1.0)
-board_room = board_room + board_parts()
-uncut_volume = collars.volume()
-collars = collars - board_room
-board_room = None
-# A board's room and the switch cavities can cut the bottom off a collar. That would hang loose in the hollow: only
-# what still reaches up to the key stays.
-collar_tops = m3.Manifold.batch_boolean([collar(key, 0.3) for key in KEYS], m3.OpType.Add)
-collar_pieces = (collars ^ body).decompose()
-hanging = [q.volume() > 1e-4 and (q ^ collar_tops).volume() < 1e-6 for q in collar_pieces]
-if any(hanging):
-    collars = collars - m3.Manifold.batch_boolean([q for q, off in zip(collar_pieces, hanging) if off], m3.OpType.Add)
-    print('variable skin: %d collar pieces cut off below a board dropped' % sum(hanging))
-collar_pieces = collar_tops = None
-print(
-    'variable skin: collars cut back to the parts clearance below the SKIN_MIN offset: %.1f mm3'
-    % (uncut_volume - collars.volume())
-)
 
 ears_and_rises = [ear(position) for _, position in corner_ears]
 ear_rise = max(rise for _, rise in ears_and_rises)
@@ -530,12 +639,10 @@ def switch_hole(key):
     return m3.Manifold.cube(list(high - low)).translate(list(low)).transform(key['M'][:3, :4])
 
 
-# A holder's hole is the switch's (stage 09 leaves it empty): the hollow stays out of it, as out of the holder. Between
-# the holder's bottom and the collar, it would otherwise lie on the hole's walls face to face, and the cut would leave
-# films there.
+# A holder's hole is the switch's (stage 09 leaves it empty): the hollow stays out of it, as out of the holder.
 hollows = (
     open_interior
-    - m3.Manifold.batch_boolean([all_holders, collars, ears] + [switch_hole(key) for key in KEYS], m3.OpType.Add)
+    - m3.Manifold.batch_boolean([all_holders, ears] + [switch_hole(key) for key in KEYS], m3.OpType.Add)
 ).decompose()
 hollow = m3.Manifold.batch_boolean(
     [q for q in hollows if is_open_below(q)] or [m3.Manifold()], m3.OpType.Add
@@ -607,7 +714,7 @@ body_volume_before = body.volume()
 holder_bottoms = [round(np.asarray(holder.bounding_box())[2], 2) for holder in holders]
 body = body - m3.Manifold.batch_boolean([recess, interior_cuts], m3.OpType.Add)
 # The solids above are each as large as the fine grid: free them, so that the finest grids fit in memory.
-open_interior = hollows = channel_cut = lip_pocket_cut = under_skin = None
+open_interior = hollows = channel_cut = lip_pocket_cut = under_top = None
 # stage 20 only needs the interior's surface: as a mesh, it takes far less memory than the solid
 interior_cut_mesh = mesh_from_solid(interior_cuts)
 interior_cuts = None

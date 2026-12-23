@@ -129,8 +129,9 @@ def embedded_volume(solid):
     return (solid ^ body).volume()
 
 
-# The longer posts end inside the skin, just short of the visible top.
-into_skin = height_field_solid(np.maximum(interior_top_clamped, visible_top - SKIN_MIN / 2), 0.0)
+# The longer posts end inside the skin, just short of the visible top, and of what is lower beside it: at the opening's
+# edge the grid's surface goes from the floor to the top within one square, on the floor's side of the edge too.
+into_skin = height_field_solid(np.maximum(interior_top_clamped, offset_down(visible_top, SKIN_MIN / 2)), 0.0)
 
 
 def fit(uncut, pick, keep_out):
