@@ -24,13 +24,13 @@
   column, and unlocking ZMK Studio moved from Esc to left Shift.
 - `curve_ps`, `curve_we` and `curve_rt` replace `curl_c0_c1`, `curl_c2_c3`, `curl_c4` and `curl_c5`. Each sets the tilt
   of every row of its columns to the home row: `[number row, Q row, Z row, bottom row]`, in degrees. A number turns only
-  its own row. By default the number and Q rows now turn in even steps from the home row, each column on one circle,
-  so their keys sit closer to the fingertip and face it more: 25 degrees a step for both pinky columns
-  (`[50, 25, ...]`), 23 for W and E, 24 for R, T and the inner column. The number row's keys move 2 to 3.5 mm toward
-  you and up to 2.8 mm up. Below the home row both pinky columns turn 16 degrees a step (`[..., 16, 32]`), were 14: the
-  Z row's keys sit 0.35 mm higher, the bottom row's 1.4 mm. The other columns keep the 1.2.0 angles there, but the E
-  column's bottom-row key tilts 0.7 degrees less, like the W column's: in 1.2.0 they differed. The number row's range is
-  25 to 50. New boards are needed.
+  its own row. By default the number and Q rows now turn in even steps from the home row, each column on one circle, so
+  their keys sit closer to the fingertip and face it more: 25 degrees a step for both pinky columns (`[50, 25, ...]`),
+  23 for W and E, 24 for R, T and the inner column. The number row's keys move 2 to 3.5 mm toward you and up to 2.8 mm
+  up. Below the home row both pinky columns turn 16 degrees a step (`[..., 16, 32]`), were 14: the Z row's keys sit 0.35
+  mm higher, the bottom row's 1.4 mm. The other columns keep the 1.2.0 angles there, but the E column's bottom-row key
+  tilts 0.7 degrees less, like the W column's: in 1.2.0 they differed. The number row's range is 25 to 50. New boards
+  are needed.
 - The default `back_margin` is 12 mm, was 9: the steeper number row ends further forward, and 12 keeps the case's back
   where it was, with room for the controller.
 - A column left out (`outer_column`, `inner_column`) no longer holds the other keys back, nor stops the layout. So the
@@ -80,8 +80,8 @@
   8.3 mm further toward the pinky side in the default case. `usb_port_offset` works as before.
 - The rails on the case cover fit the smaller controller board. The battery is wider than the board now, so the rails
   stand 35.5 mm apart beside it and hold the board on shelves 1.75 mm thick that reach in over it. The rails are 4 mm
-  thick, as before. `battery_slot` is the same. The battery goes in from the back and can be at most 34.5 mm wide, was
-  40. That is the widest a 503450 battery gets.
+  thick, as before. `battery_slot` is the same. The battery goes in from the back and can be at most 34.5 mm wide,
+  was 40. That is the widest a 503450 battery gets.
 - The case generator takes the controller board's size and the places of its parts from
   `pcb/controller/controller_layout.py`, which the board is made from.
 - The controller boards' tracks are drawn by the router of the other boards, in about 10 seconds each.
@@ -122,10 +122,10 @@
   parts that it hangs on, and the parts on the boards no longer bend with it. The boards are unchanged.
 - The thumb board's arm, the strip past `U3`'s outer side down to `N`, is laid out and checked as the key-well board's
   strips and the thumb board's other strips are: as long on the flat board as bends it the least, and its bend along
-  that curve, with its twist, against its own limit, still a radius of 30 mm. A rough estimate made it 0.03 mm too
-  short and set `N` 0.01 to 0.02 mm to the side of it: at that length the default arm bends to a radius of 18 to 19 mm,
-  where a rougher formula read 55 to 58 mm. Now it bends to 46.5 mm; `N`, `T2` and `T3` move 0.03 mm along the arm on
-  the flat board, and up to 0.02 mm across. Every strip on the thumb board is checked at its length on the flat board.
+  that curve, with its twist, against its own limit, still a radius of 30 mm. A rough estimate made it 0.03 mm too short
+  and set `N` 0.01 to 0.02 mm to the side of it: at that length the default arm bends to a radius of 18 to 19 mm, where
+  a rougher formula read 55 to 58 mm. Now it bends to 46.5 mm; `N`, `T2` and `T3` move 0.03 mm along the arm on the flat
+  board, and up to 0.02 mm across. Every strip on the thumb board is checked at its length on the flat board.
 - The rounded edges of the case's top end on the top without a line: their bend now grows from nothing there, as the
   crest's does, instead of starting all at once. It showed most where the round along the back of the upper thumb keys
   is narrow, beside B without the inner column. The rounds keep their width and depth; the tight ones (the outer edge,
@@ -158,10 +158,8 @@
   with or without the inner column.
 - The bend of the bridges between columns is measured with the length that is really free at each end, up to the solder
   pads that hold it. It was taken as free for 1.6 mm into both keys' pieces, though a pad holds it at 1.33 mm at one end
-  and at the very edge at the other. The bridge between the W column's bottom key and Z bends to 10.1 mm on the left
-  board and 11.2 mm on the right, not the 17.1 and 16.7 mm reported before. The keys, the boards' outlines and their
-  parts stay where they are: the columns are spaced by the same rule as before. A changed layout that bends a bridge
-  tighter than 9.5 mm, which could pass before, is refused.
+  and at the very edge at the other. So a bridge could bend tighter than the build said. The columns are spaced by the
+  same rule as before. A changed layout that bends a bridge tighter than 9.5 mm, which could pass before, is refused.
 - The 3D models keep the case's full detail; walls no longer show stripes. They are no longer simplified to stay under
   50 MB, but keep every triangle of the case, the palm rest and the boards, and are Draco-compressed instead.
 - The left key-well board routes at the default layout: the number-row line and ground no longer both squeeze into the
@@ -196,16 +194,18 @@
 
 ### Settings
 
-| Setting                                          | Default                  | Range                                | Note                                    |
-| ------------------------------------------------ | ------------------------ | ------------------------------------ | --------------------------------------- |
-| `board_bend`                                     | "tight"                  | "safe" or "tight"                    | Added, in `[case]`                      |
-| `thumb_turn`                                     | 3                        | -8 to 15                             | Added                                   |
-| `thumb_key_size`                                 | 1.25 → 1                 | 1, 1.25 or 1.5                       |                                         |
-| `curve_ps`                                       | 50, 25, 16, 32           | 25 to 50, 5 to 30, 0 to 25, 10 to 40 | Added, replaces `curl_c0_c1`            |
-| `curve_we`                                       | 46, 23, 14.1, 27.93      | as `curve_ps`                        | Added, replaces `curl_c2_c3`            |
-| `curve_rt`                                       | 48, 24, 14.1, 28.58      | as `curve_ps`                        | Added, replaces `curl_c4` and `curl_c5` |
-| `back_margin`                                    | 9 → 12                   | 7 to 30                              |                                         |
-| `curl_c0_c1`, `curl_c2_c3`, `curl_c4`, `curl_c5` | 12.5, 5, 7.5, 12.5       |                                      | Removed                                 |
+| Setting                                          | Default             | Range                                | Note                                    |
+| ------------------------------------------------ | ------------------- | ------------------------------------ | --------------------------------------- |
+| `board_bend`                                     | "tight"             | "safe" or "tight"                    | Added, in `[case]`                      |
+| `thumb_turn`                                     | 3                   | -8 to 15                             | Added                                   |
+| `thumb_key_size`                                 | 1.25 → 1            | 1, 1.25 or 1.5                       |                                         |
+| `curve_ps`                                       | 50, 25, 16, 32      | 25 to 50, 5 to 30, 0 to 25, 10 to 40 | Added, replaces `curl_c0_c1`            |
+| `curve_we`                                       | 46, 23, 14.1, 27.93 | as `curve_ps`                        | Added, replaces `curl_c2_c3`            |
+| `curve_rt`                                       | 48, 24, 14.1, 28.58 | as `curve_ps`                        | Added, replaces `curl_c4` and `curl_c5` |
+| `back_margin`                                    | 9 → 12              | 7 to 30                              |                                         |
+| `split_offset`                                   | 7 → 8               | 0 to 20                              | The exact place of the seam now         |
+| `c6_counter_roll`                                | 10 → 0              | -2 to 15, was 8 to 20                | From the new inner column               |
+| `curl_c0_c1`, `curl_c2_c3`, `curl_c4`, `curl_c5` | 12.5, 5, 7.5, 12.5  |                                      | Removed                                 |
 
 ### Known
 

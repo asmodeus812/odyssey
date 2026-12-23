@@ -75,9 +75,9 @@ inner_column = false      # the inner column: the 3 keys beside 5, T and G. fals
                           #      `build pcb` makes the key-well board without it too
 board_bend = "tight"      # how tightly the boards may bend between two keys: "tight" to a radius of 9.5 mm, what a
                           #      printed board has been bent to, and it works; "safe" to 16.7 mm, to be cautious. The
-                          #      default layout needs "tight": its tightest strip, between the W column's bottom key
-                          #      and Z, bends to 10.1 mm. inputs and build pcb name the tightest strip, and stop if one
-                          #      bends tighter than this allows. It moves no keys
+                          #      default layout needs "tight": its tightest strip, between the Z-row keys of the R
+                          #      and T columns, bends to 16.4 mm. inputs and build pcb name the tightest strip, and stop
+                          #      if one bends tighter than this allows. It moves no keys
 
 # -- palm rest
 # The front heights are measured from the key datum: the desk, when the keys are not lifted. The keys rise with a thicker
