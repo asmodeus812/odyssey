@@ -109,6 +109,9 @@
   boards' 0.3 mm from the edge at the notches beside the bridges between columns. On the left board the notch behind the
   W column's bottom key, beside its bridge to Z, touched a capacitor pad. The notches, the boards' outline and the case
   are unchanged.
+- The room inside the case's top over the boards is measured from the boards' exact heights. It was measured from random
+  points on them, drawn anew whenever anything changed: raising one key's board 0.15 mm moved hidden inside faces all
+  over the case by up to 0.3 mm, and two builds of the same layout differed as much. The outside is unchanged.
 
 ### Settings
 

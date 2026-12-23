@@ -66,14 +66,56 @@ def offset_down(z, distance):
     return minimum_filter(z, footprint=disc(distance)[0], mode='nearest') - distance
 
 
+# ---------------------------------------------------------------- points on a surface, exact and fixed in the world
+# A surface's points lie where it crosses the lines of a lattice on whole multiples of a step from the world's origin
+# (as world_axis), or on the grid's lines: each point depends only on the triangle it is on, so a change of the
+# surface in one place moves no point anywhere else (random samples, counted by the surface's area, would all move).
+FLOOR_STEP = 0.1  # mm between the lines that the floor's points lie on
+
+
+def lattice_hits(triangles, axis, step, origin=(0.0, 0.0, 0.0)):
+    """Where triangles (n, 3 corners, xyz) cross the lines along an axis whose other two coordinates are whole
+    multiples of step from origin."""
+    u, v = [k for k in range(3) if k != axis]
+    a, b, c = triangles[:, 0], triangles[:, 1], triangles[:, 2]
+    area = (b[:, u] - a[:, u]) * (c[:, v] - a[:, v]) - (b[:, v] - a[:, v]) * (c[:, u] - a[:, u])
+    at = np.array([origin[u], origin[v]])
+    low = np.ceil((triangles[:, :, [u, v]].min(axis=1) - at) / step).astype(int)
+    span = np.maximum(np.floor((triangles[:, :, [u, v]].max(axis=1) - at) / step).astype(int) - low + 1, 0)
+    count = span[:, 0] * span[:, 1] * (np.abs(area) > 1e-12)
+    t = np.repeat(np.arange(len(triangles)), count)
+    k = np.arange(len(t)) - np.repeat(np.cumsum(count) - count, count)
+    pu, pv = at[0] + (low[t, 0] + k % span[t, 0]) * step, at[1] + (low[t, 1] + k // span[t, 0]) * step
+    wb = ((pu - a[t, u]) * (c[t, v] - a[t, v]) - (pv - a[t, v]) * (c[t, u] - a[t, u])) / area[t]
+    wc = ((b[t, u] - a[t, u]) * (pv - a[t, v]) - (b[t, v] - a[t, v]) * (pu - a[t, u])) / area[t]
+    wa = 1.0 - wb - wc
+    inside = (wa >= -1e-9) & (wb >= -1e-9) & (wc >= -1e-9)
+    points = np.empty((inside.sum(), 3))
+    points[:, u], points[:, v] = pu[inside], pv[inside]
+    points[:, axis] = (wa * a[t, axis] + wb * b[t, axis] + wc * c[t, axis])[inside]
+    return points
+
+
+def plane_hits(segments, axis, step, origin):
+    """Where segments (n, 2 ends, xyz) cross the planes across an axis at whole multiples of step from origin."""
+    p, q = segments[:, 0], segments[:, 1]
+    low = np.ceil((np.minimum(p[:, axis], q[:, axis]) - origin) / step).astype(int)
+    high = np.floor((np.maximum(p[:, axis], q[:, axis]) - origin) / step).astype(int)
+    count = np.maximum(high - low + 1, 0) * (p[:, axis] != q[:, axis])
+    s = np.repeat(np.arange(len(segments)), count)
+    k = low[s] + np.arange(len(s)) - np.repeat(np.cumsum(count) - count, count)
+    along = (origin + k * step - p[s, axis]) / (q[s, axis] - p[s, axis])
+    return p[s] + along[:, None] * (q[s] - p[s])
+
+
 # ---------------------------------------------------------------- the visible surface, sampled
 def off_grid_samples():
     """Points on the visible surface that its heights on the fine grid miss. In the opening that is the floor, which
     the shell has a hole for, even where the top's height there is lower: points on the floor's own mesh, as its steps
-    are exact there and not on the grid. Elsewhere it is the top, on the fine grid, also where the floor reaches on
-    under it; where it drops more than a grid square between two squares, points on the wall between them. The
-    shell's wall at the opening is where the opening's edge is, from the floor up to the top: points on it, not on the
-    grid, where a coarse grid would put it up to half a square off.
+    are exact there and not on the grid (lattice_hits, FLOOR_STEP apart). Elsewhere it is the top, on the fine grid,
+    also where the floor reaches on under it; where it drops more than a grid square between two squares, points on
+    the wall between them. The shell's wall at the opening is where the opening's edge is, from the floor up to the
+    top: points on it, not on the grid, where a coarse grid would put it up to half a square off.
     As (the points on the top, the points in the opening and on its wall).
     """
     seen = np.where(in_opening_fine, floor_z, top_z)
@@ -98,8 +140,8 @@ def off_grid_samples():
     for (px, py), pz0, pz1 in zip(edge, edge_floor, edge_top):
         z = np.arange(pz0, pz1, EDGE_STEP) if pz1 > pz0 else []
         in_opening.append(np.c_[np.full(len(z), px), np.full(len(z), py), z])
-    floor = trimesh.Trimesh(np.c_[floor_xy, floor_heights], floor_triangles, process=False)
-    on_floor = np.r_[floor.vertices, trimesh.sample.sample_surface(floor, int(floor.area / 0.01), seed=2)[0]]
+    floor = np.c_[floor_xy, floor_heights][floor_triangles]
+    on_floor = np.r_[np.c_[floor_xy, floor_heights], *(lattice_hits(floor, axis, FLOOR_STEP) for axis in range(3))]
     in_opening.append(on_floor[shapely.contains_xy(joined_opening, on_floor[:, 0], on_floor[:, 1])])
     points, in_opening = np.vstack(points), np.vstack(in_opening)
     return points[points[:, 2] > 0.05], in_opening[in_opening[:, 2] > 0.05]
@@ -196,18 +238,22 @@ def board_parts():
 
 
 def height_field_of(solid):
-    """The highest point of a solid in each grid square (-1000: none), and how many points were
-    used.
-    """
+    """The highest point of a solid in each grid square (-1000: none), and how many points were used. Exact: the
+    highest point of a triangle in a square is a corner of its part in the square, which is one of the triangle's
+    corners, where one of its sides crosses a side of the square (plane_hits), or where it passes over a corner of the
+    square (lattice_hits). A point counts in each square that it is in or on the side of."""
     surface = mesh_from_solid(solid)
-    n = int(surface.area / 0.02)
-    samples, _ = trimesh.sample.sample_surface(surface, n, seed=7)
-    points = np.r_[samples, surface.vertices]
-    column = np.clip(np.rint((points[:, 0] - fine_x[0]) / FINE_STEP).astype(int), 0, len(fine_x) - 1)
-    row = np.clip(np.rint((points[:, 1] - fine_y[0]) / FINE_STEP).astype(int), 0, len(fine_y) - 1)
+    sides = surface.vertices[surface.edges_unique]
+    corner = np.array([fine_x[0], fine_y[0], 0.0]) - FINE_STEP / 2  # the squares' corners, around the grid's
+    points = np.r_[surface.vertices, plane_hits(sides, 0, FINE_STEP, corner[0]),
+                   plane_hits(sides, 1, FINE_STEP, corner[1]), lattice_hits(surface.triangles, 2, FINE_STEP, corner)]
     z = np.full(visible_top.shape, -1e3)
-    np.maximum.at(z, (row, column), points[:, 2])
-    return z, n
+    u, v = (points[:, 0] - fine_x[0]) / FINE_STEP, (points[:, 1] - fine_y[0]) / FINE_STEP
+    for column in (np.ceil(u - 0.5 - 1e-9), np.floor(u + 0.5 + 1e-9)):
+        for row in (np.ceil(v - 0.5 - 1e-9), np.floor(v + 0.5 + 1e-9)):
+            np.maximum.at(z, (np.clip(row.astype(int), 0, len(fine_y) - 1),
+                              np.clip(column.astype(int), 0, len(fine_x) - 1)), points[:, 2])
+    return z, len(points)
 
 
 # The skin is measured from two surfaces apart: the top (outside the outline at 0, so that the skin is measured from
@@ -385,7 +431,7 @@ is_skin_thinned, is_near_thinned, thinned = (
 is_skin_thinned &= in_outline_fine
 interior_top_clamped = np.maximum(interior_top, 0.5)  # above the bottom of height_field_solid
 print(
-    'variable skin: SKIN %.1f, SKIN_MIN %.1f, CLR %.1f, blend ball %.1f; parts %d samples; plan area'
+    'variable skin: SKIN %.1f, SKIN_MIN %.1f, CLR %.1f, blend ball %.1f; parts %d points; plan area'
     ' thinned below SKIN %.0f mm2 (%.0f mm2 by the parts, rest the blend)'
     % (
         TOP_T,
