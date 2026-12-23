@@ -22,7 +22,7 @@ thumb_key_size = 1        # u    length of the three lower thumb keys: 1, 1.25 o
                           #      At 1 their switches sit as on the key well, LED to the back
 
 # -- key well
-curve_ps = [50.0, 25.0, 14.1, 27.95]  # deg  how far the keys of both pinky columns (c0 and c1) tilt up toward the
+curve_ps = [50.0, 25.0, 16.0, 32.0]  # deg  how far the keys of both pinky columns (c0 and c1) tilt up toward the
                           #      home row, row by row: [number row, Q row, Z row, bottom row]. Each number moves only
                           #      its row; the keys beyond it keep their gap to it
 curve_we = [46.0, 23.0, 14.1, 27.93]  # deg  the same for the W and E columns (c2 and c3)

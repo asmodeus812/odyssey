@@ -51,7 +51,7 @@ def setting(name, default):
 
 CURVE_ROWS = (0, 1, 3, 4)  # the rows of a curve setting, in its order: number, Q, Z and bottom row
 CURVE_DEFAULTS = {
-    'CURVE_PS': '50,25,14.1,27.95',
+    'CURVE_PS': '50,25,16,32',
     'CURVE_WE': '46,23,14.1,27.93',
     'CURVE_RT': '48,24,14.1,28.58',
 }
@@ -471,24 +471,37 @@ def add_move(moves, gap, what, moving, move):
 def close_rows(frames, moves, gap, columns=COLUMNS):
     """In each of some columns (those built), the rows move toward r2 along the line between their middles, to
     well_row_gap (gap): r1 with r0, then r0, and the same for r3 with r4, then r4. The other columns stay, and their
-    keys (those built) hold the moving ones too. Rows that cannot move again (Moves.still) are not moved. Adds how far
-    each moved, and what holds it, to moves (add_move); returns the most that any moved.
+    keys (those built) hold the moving ones too. Rows that cannot move again (Moves.still) are not moved. Rows held by
+    the bridge that joins their board to the next column's move once more after that column's rows. Adds how far each
+    moved, and what holds it, to moves (add_move); returns the most that any moved.
     """
-    most = 0.0
+    most, again = 0.0, []
+
+    def close(column, row, toward):
+        """Move a row, with those beyond it, and return how far and whether a bridge holds it."""
+        rows = [r for r in ROWS if name(column, r) in frames]
+        outer = rows[: rows.index(row) + 1] if row < toward else rows[rows.index(row) :]
+        moving = [name(column, r) for r in outer]
+        against = [key for key in frames if built(key) and key not in moving]
+        step = frames[name(column, toward)][:3, 3] - frames[name(column, row)][:3, 3]
+        what = '%s of c%d, to r%d,' % ('+'.join('r%d' % r for r in outer), column, toward)
+        distance, bridged = 0.0, False
+        if not moves.still('well_row_gap', what):
+            own = functools.partial(own_caps, str(column))
+            move = close_up(frames, moving, against, step / np.linalg.norm(step), gap, own)
+            add_move(moves, 'well_row_gap', what, moving, move)
+            joined = re.search(r'board bend \(c(\d)r\d-c(\d)r\d\)', move[1])
+            distance, bridged = abs(move[0]), bool(joined) and joined[1] != joined[2]
+        return distance, bridged
+
     for column in set(columns) - LEFT_OUT:
-        rows = [row for row in ROWS if name(column, row) in frames]
         for row, toward in ((1, 2), (0, 1), (3, 2), (4, 3)):
-            if row in rows:
-                outer = rows[: rows.index(row) + 1] if row < toward else rows[rows.index(row) :]
-                moving = [name(column, r) for r in outer]
-                against = [key for key in frames if built(key) and key not in moving]
-                step = frames[name(column, toward)][:3, 3] - frames[name(column, row)][:3, 3]
-                what = '%s of c%d, to r%d,' % ('+'.join('r%d' % r for r in outer), column, toward)
-                if not moves.still('well_row_gap', what):
-                    own = functools.partial(own_caps, str(column))
-                    move = close_up(frames, moving, against, step / np.linalg.norm(step), gap, own)
-                    add_move(moves, 'well_row_gap', what, moving, move)
-                    most = max(most, abs(move[0]))
+            if name(column, row) in frames:
+                distance, bridged = close(column, row, toward)
+                most = max(most, distance)
+                again += [(column, row, toward)] * bridged
+    for column, row, toward in again:
+        most = max(most, close(column, row, toward)[0])
     return most
 
 

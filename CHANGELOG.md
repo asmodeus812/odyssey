@@ -27,8 +27,10 @@
   its own row. By default the number and Q rows now turn in even steps from the home row, each column on one circle,
   so their keys sit closer to the fingertip and face it more: 25 degrees a step for both pinky columns
   (`[50, 25, ...]`), 23 for W and E, 24 for R, T and the inner column. The number row's keys move 2 to 3.5 mm toward
-  you and up to 2.8 mm up. The Z and bottom rows keep the 1.2.0 angles, but the E column's bottom-row key tilts 0.7
-  degrees less, like the W column's: in 1.2.0 they differed. The number row's range is 25 to 50. New boards are needed.
+  you and up to 2.8 mm up. Below the home row both pinky columns turn 16 degrees a step (`[..., 16, 32]`), were 14: the
+  Z row's keys sit 0.35 mm higher, the bottom row's 1.4 mm. The other columns keep the 1.2.0 angles there, but the E
+  column's bottom-row key tilts 0.7 degrees less, like the W column's: in 1.2.0 they differed. The number row's range is
+  25 to 50. New boards are needed.
 - The default `back_margin` is 12 mm, was 9: the steeper number row ends further forward, and 12 keeps the case's back
   where it was, with room for the controller.
 - A column left out (`outer_column`, `inner_column`) no longer holds the other keys back, nor stops the layout. So the
@@ -135,6 +137,9 @@
   0.4 mm once, on the outer side and in front of the key well, as it is solved on the new grid.
 - `tools/assets.py inputs` no longer stops after 10 minutes while it places the keys: a curled layout on a busy computer
   takes longer.
+- The Q column's Z-row and bottom-row keys could stop short of `well_row_gap`, up to 0.8 mm, and leave W and 2 further
+  back: they were placed while the board joined them to the W column's bottom-row key, which had yet to move. They now
+  move once more after it. Layouts where this did not happen are the same as before.
 - `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bent to 10.2
   and 13.0 mm.
 - The corner between B, G and the inner column's home-row key has no creases or pits: one even surface runs between the
@@ -186,7 +191,7 @@
 | `board_bend`                                     | "tight"                  | "safe" or "tight"                    | Added, in `[case]`                      |
 | `thumb_turn`                                     | 3                        | -8 to 15                             | Added                                   |
 | `thumb_key_size`                                 | 1.25 → 1                 | 1, 1.25 or 1.5                       |                                         |
-| `curve_ps`                                       | 50, 25, 14.1, 27.95      | 25 to 50, 5 to 30, 0 to 25, 10 to 40 | Added, replaces `curl_c0_c1`            |
+| `curve_ps`                                       | 50, 25, 16, 32           | 25 to 50, 5 to 30, 0 to 25, 10 to 40 | Added, replaces `curl_c0_c1`            |
 | `curve_we`                                       | 46, 23, 14.1, 27.93      | as `curve_ps`                        | Added, replaces `curl_c2_c3`            |
 | `curve_rt`                                       | 48, 24, 14.1, 28.58      | as `curve_ps`                        | Added, replaces `curl_c4` and `curl_c5` |
 | `back_margin`                                    | 9 → 12                   | 7 to 30                              |                                         |

@@ -166,7 +166,7 @@ LAYOUT = {
     # (CURVE_RANGES).
     # More tips the R column's number-row key back over the E column's: where the step down to it then has too little
     # room, the layout moves the R column away until it has (as roll_c4); check_steps refuses what it can't
-    'curve_ps': ('CURVE_PS', (50.0, 25.0, 14.1, 27.95), None),
+    'curve_ps': ('CURVE_PS', (50.0, 25.0, 16.0, 32.0), None),
     'curve_we': ('CURVE_WE', (46.0, 23.0, 14.1, 27.93), None),
     'curve_rt': ('CURVE_RT', (48.0, 24.0, 14.1, 28.58), None),
     # with too little roll, c3's keycaps can hold the step to c3 back, closer than skin_min over c4's board: check_steps
