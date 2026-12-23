@@ -24,7 +24,8 @@ Without the inner column (inner_column = false), the shelf is not the one stage 
 it slopes up from the flank's top behind the upper thumbs, just steep enough to stay on or above the
 T column's inner lip.
 
-Last, the left and right sides are raised to RIM_SIDES as smooth curves, and the shelf is tilted up to match. The lip
+Last, the left and right sides are raised to RIM_SIDES as smooth curves, and the shelf is tilted up to match. In front
+of the Q row the pinky side follows the outer column's keys, as high above each as beside the Q row's. The lip
 in front of the bottom row is raised to RIM_FRONT, and runs onto the thumbs' lip as one curve. Behind the thumbs the
 edge becomes one arch.
 
@@ -40,6 +41,7 @@ Provides: rim_points, rim_z, rim_tree  the rim: points every rim_step, heights, 
           main_segments                the segments of the main well's ring, with its front corners
                                        lifted onto the palm
           outline_points, outline_z    points along the outline, and the top's height there
+          palm_outline_z               the same as if the pinky side's edge went on straight from the palm rest
           palm_height(x, y)            the palm's height
           pinky_bridge_z(x, y)         the height of the pinky bridge's top (stage 03)
           SHELF_PLANE                  the shelf's plane, raised beside high upper thumb keys, now with the tilt of the
@@ -60,7 +62,7 @@ Provides: rim_points, rim_z, rim_tree  the rim: points every rim_step, heights, 
           smoothstep                   helper
 """
 
-from scipy.interpolate import BPoly, BSpline, CubicHermiteSpline
+from scipy.interpolate import BPoly, BSpline, CubicHermiteSpline, CubicSpline
 from scipy.optimize import brentq, nnls
 
 # ---- the finished palm's heights (the settings). The apex is measured from the edge of the thumb opening in front of
@@ -68,7 +70,7 @@ from scipy.optimize import brentq, nnls
 # KEY_LIFT (stage 00).
 APEX_ABOVE_EDGE = setting('PALM_ZA', 1.4)  # near the apex
 PALM_FRONT_HEIGHT = setting('PALM_ZFT', 28.7) + KEY_LIFT  # at the front end of the ridge
-PALM_PINKY_HEIGHT = setting('PALM_ZLOW', 20.4) + KEY_LIFT  # at the front pinky corner
+PALM_PINKY_HEIGHT = setting('PALM_ZLOW', 20.4) + KEY_LIFT  # at the front pinky corner (palm_side_x)
 PALM_INNER_SLOPE = setting('PALM_IN', 8)  # degrees: how steeply it falls to the inner side
 
 # ---- the palm triangle, before the thumbs' edge raises it: heights in mm, angles in degrees
@@ -98,13 +100,20 @@ EXCESS_ROUND = setting('PTK', 2.0)
 # rim_thumb changes the lip, and the free top between the lip and the palm takes up the difference (stage 07).
 PALM_THUMB_EDGE = setting('DECKMIN', 1.5)
 
-# These heights are 3 mm inside the front and the pinky side.
-anchor_x, anchor_y = pinky_side_x + 3, palm_front_y + 3
+# The palm's slope on the pinky side is laid from these places: where the case's pinky side and the main well's front
+# corner are with 1u caps on the outer column and the pinky columns not moved (pinky_stagger 0). So the palm does not
+# move with the pinky columns. Where they put the case's side further out, the slope runs on to there; a narrower case
+# (without the outer column) has its slope laid from its own side.
+PALM_SIDE_X, PALM_WELL_X = -85.56, -74.57
+palm_side_x = max(pinky_side_x, PALM_SIDE_X)
+past_palm_side = palm_side_x - pinky_side_x  # how much further out the case's side is
+# These heights are 3 mm inside the front and that side.
+anchor_x, anchor_y = palm_side_x + 3, palm_front_y + 3
 palm_depth = CREST_Y - anchor_y
 anchor_z = FRONT_PINKY_Z + EDGE_ROLL_DROP * (1 - 3 / EDGE_ROLL_WIDTH) ** 2  # without the roll at the edge
 # The main well's lip faces the palm in front of this y: at least its frontmost part does
 FACING_Y = max(CREST_Y + 2, main_opening.bounds[1] + 1)
-well_front_x = min(p[0] for p, *_ in main_corners if p[1] < FACING_Y and p[0] < APEX_X)
+well_front_x = max(min(p[0] for p, *_ in main_corners if p[1] < FACING_Y and p[0] < APEX_X), PALM_WELL_X)
 # slope of that line after KNEE_X
 knee_rise = (APEX_Z - (PINKY_BACK_Z + BACK_RISE * (KNEE_X - well_front_x))) / (APEX_X - KNEE_X)
 front_rise = (RIDGE_FRONT_Z - anchor_z) / (APEX_X - anchor_x)
@@ -581,7 +590,9 @@ front_rim_z = thumb_edge_height(front_rim, PALM_THUMB_EDGE)
 
 
 def find_palm_spots():
-    """Where the heights are measured: near the apex, and 3 mm inside the front and the front pinky corner."""
+    """Where the heights are measured: near the apex, and 3 mm inside the front and the front pinky corner, that one
+    where palm_side_x has it.
+    """
     ridge = LineString([(APEX_X, -1e3), (APEX_X, CREST_Y)])
     front_y = case_outline.intersection(ridge).bounds[1]
     edge, sharp_corner = case_outline.exterior, np.array(case_outline.bounds[:2])
@@ -591,7 +602,7 @@ def find_palm_spots():
     return {
         'apex': (APEX_X, CREST_Y - 4),
         'front': (APEX_X, front_y + 3),
-        'pinky': (corner.x + 3 * inward[0], corner.y + 3 * inward[1]),
+        'pinky': (corner.x + 3 * inward[0] + past_palm_side, corner.y + 3 * inward[1]),
     }
 
 
@@ -636,10 +647,14 @@ def missing_fall():
     return np.tan(np.radians(PALM_INNER_SLOPE)) - np.tan(np.radians(slope))
 
 
-def missing_height(spot, wanted):
+def missing_height(spot, wanted, edge=0.0):
     """How much higher a spot must be. Its height now is rounded to 0.1 mm, like the settings' defaults (which don't
-    count KEY_LIFT)."""
-    return wanted - KEY_LIFT - round(float(palm_height(*spot, plain=True)) - KEY_LIFT, 1)
+    count KEY_LIFT). edge: how much further out the case's edge is than where the setting has it: the height counts the
+    palm's roll there.
+    """
+    x, y = spot
+    height = float(palm_height(x, y, plain=True)) + float(edge_roll(x, y) - edge_roll(x - edge, y))
+    return wanted - KEY_LIFT - round(height - KEY_LIFT, 1)
 
 
 def apex_height():
@@ -661,7 +676,7 @@ def apex_height():
 apex_change, front_change, pinky_change = (
     missing_height(apex_spot, apex_height()),
     missing_height(front_spot, PALM_FRONT_HEIGHT),
-    missing_height(pinky_spot, PALM_PINKY_HEIGHT) / forward_share(pinky_spot[1]),
+    missing_height(pinky_spot, PALM_PINKY_HEIGHT, past_palm_side) / forward_share(pinky_spot[1]),
 )
 extra_fall = missing_fall()
 
@@ -903,7 +918,7 @@ fill_spline = solve_fill()
 # ---------------------------------------------------------------- heights along the outline
 # The height at the back comes from the back lip, at the inner side from the deck, in front from the
 # palm, and on the pinky side it is a little below the rim. These blend at the corners.
-PINKY_BLEND = setting('PBLEND', 20)
+OUTER_KEYS = [KEY['c%dr%d' % (OUTER_COL, row)] for row in range(5)]  # the outer column, from the number row on
 c6_back_corner_x = max(p[0] for p, _ in c6_lip_points if p[1] > shelf_level_y - 1)
 
 
@@ -923,8 +938,8 @@ def back_outline_height(x, y):
 
 
 def pinky_outline_height(points, palm):
-    """Height of the pinky side: a little below the rim, then blending into the palm. The blend must
-    end at the palm's crest, or the edge would be lower than the palm there.
+    """Height of the pinky side: a little below the rim beside the keys, and the palm's in front of them. From one to
+    the other, between the home row and slope_end_y, the edge has its own line (pinky_edge_line, below).
     """
     y = points[:, 1]
     fade = np.clip((back_pinky_y - y) / setting('DROPFADE', 25), 0, 1)
@@ -932,8 +947,7 @@ def pinky_outline_height(points, palm):
     if PINKY_BRIDGE is not None:  # beside the bridge, its height at its outer end
         rim = np.where((y > pinky_gap_y0) & (y < pinky_gap_y1), pinky_bridge_z(PINKY_BRIDGE.bounds[0], y), rim)
     rim = rim - setting('DROP', 6) * fade**2 * (3 - 2 * fade)
-    palm_share = smoothstep(np.clip((CREST_Y + PINKY_BLEND - y) / PINKY_BLEND, 0, 1))
-    return rim + palm_share * (palm - rim)
+    return np.where(y > OUTER_KEYS[4]['M'][1, 3], rim, palm)
 
 
 def outline_heights(points):
@@ -972,11 +986,13 @@ outline_z = outline_heights(outline_points)
 # SIDE_RULE; SIDE_RISE is the rest. The back, the palm and the edges in front of the keys stay as they are.
 #
 # On the left, the lip beside the little finger becomes one arch, which starts and ends as the lip did. It is as
-# close as it can be to the lip raised by PINKY_LIFT. The outline rises with it. On the right, the edge becomes one
+# close as it can be to the lip raised by PINKY_LIFT. The outline rises with it. In front of the Q row both follow the
+# outer column's keys (pinky_front_lip, pinky_edge_line). On the right, the edge becomes one
 # smooth slope: the shelf tilts up about its back, and from its front a single curve runs past the thumbs down to
 # the palm's edge. The tilt is such that the edge rises by SIDE_RISE where it rises most, or 0 if the curve alone
 # rises more.
 SIDE_RISE = RIM_SIDES - SIDE_RULE
+FRONT_RISE = RIM_FRONT - FRONT_RULE  # the raised front (below)
 PINKY_LIFT = setting('PINKY_LIFT', SIDE_RISE)  # the same for the arch: the less, the deeper it dips
 LIFT_FADE_FRONT = setting('LIFTFF', 30.0)  # lengths of the fades: behind the palm's crest,
 LIFT_FADE_BACK = setting('LIFTFB', 24.0)  # at the back corners of the main well,
@@ -1064,8 +1080,27 @@ def front_lift_share(y):
     return ramp_up((np.asarray(y, float) - CREST_Y) / LIFT_FADE_FRONT)
 
 
+# ---- beside the keys of the outer column
+def beside_middle(key, x, height):
+    """y and z of the point at x that is beside the middle of a key and this high above its plate."""
+    along, up, centre = key['M'][:3, 1], key['M'][:3, 2], key['M'][:3, 3]
+    level = np.array([0.0, height]) - (x - centre[0]) * np.array([along[0], up[0]])
+    return centre[1:] + np.linalg.solve(np.array([along[1:], up[1:]]), level)
+
+
+def height_beside(key, x, y, z):
+    """How high a line (y, rising, and z, at x) stands above a key's plate beside its middle."""
+    from_key = np.c_[np.full(len(y), x), y, z] - key['M'][:3, 3]
+    return float(np.interp(0, from_key @ key['M'][:3, 1], from_key @ key['M'][:3, 2]))
+
+
+def slope_at(y, z, at):
+    """The slope of a line at y = at, over 2 mm."""
+    return float(np.interp(at + 1, y, z) - np.interp(at - 1, y, z)) / 2
+
+
 def find_pinky_arch():
-    """The arch: y along the lip, and how far the arch is above the lip."""
+    """The arch: y along the lip, how far the arch is above the lip, and the arch's height."""
     on_lip = np.nonzero(on_pinky_side(*rim_points.T))[0]
     on_lip = on_lip[np.argsort(rim_points[on_lip, 1])]
     y, old_z = rim_points[on_lip, 1], rim_z[on_lip]
@@ -1078,10 +1113,33 @@ def find_pinky_arch():
     bulges = (t * (1 - t))[:, None] ** 2 * np.c_[np.ones(len(t)), t]
     raised = old_z + PINKY_LIFT * front_lift_share(y) * ramp_up((y[-1] - y) / LIFT_FADE_BACK)
     arch = ends + bulges @ np.linalg.lstsq(bulges, raised - ends, rcond=None)[0]
-    return y, arch - old_z
+    return y, arch - old_z, arch
 
 
-pinky_y, pinky_above = find_pinky_arch()
+def pinky_front_lip(y, above, arch):
+    """How far the lip rises above the old one, with its front part: from between the Q row and the home row on, it
+    stands as high above each key as beside the Q row's, and ends as the raised front begins (raised_front, which adds
+    its share here too)."""
+    upper, *front_keys = OUTER_KEYS[1:]
+    height = height_beside(upper, pinky_lip_x(upper), y, arch)
+    join = 0.5 * (upper['M'][1, 3] + front_keys[0]['M'][1, 3])
+    points = [beside_middle(key, pinky_lip_x(key), height) for key in front_keys[::-1]]
+    line = CubicSpline(
+        [y[0], *(p[0] for p in points), join],
+        [arch[0] + FRONT_RISE, *(p[1] for p in points), np.interp(join, y, arch)],
+        bc_type=((1, slope_at(y, arch, y[0] + 1)), (1, slope_at(y, arch, join))),
+    )
+    rise = FRONT_RISE * (1 - front_lift_share(y))
+    return np.where(y < join, line(y) - rise - (arch - above), above)
+
+
+def pinky_lip_x(key):
+    """x of the lip beside a key of the outer column."""
+    return float(np.interp(key['M'][1, 3], pinky_edge[:, 1], pinky_edge[:, 0]))
+
+
+pinky_y, pinky_arch_above, pinky_arch_z = find_pinky_arch()
+pinky_above = pinky_front_lip(pinky_y, pinky_arch_above, pinky_arch_z)
 
 
 def pinky_lift(y):
@@ -1229,7 +1287,8 @@ def blend_along_rim(share, step_to):
 def outline_lift(points):
     x, y = points.T
     # smoothed as in outline_heights, or the edge would keep the lip's old waves
-    pinky = gaussian_filter1d(pinky_side_lift(x, y), 6.0, mode='wrap')
+    arch_lift = np.where(on_pinky_side(x, y), np.interp(y, pinky_y, pinky_arch_above), 0)
+    pinky = gaussian_filter1d(arch_lift, 6.0, mode='wrap')
     return np.where(x > lift_slope_corner[0], side_lift(y) * thumb_side_share(points), pinky)
 
 
@@ -1265,7 +1324,6 @@ def palm_at_slope_end(x):
 # point where the raised front's height and slope can still be carried onto the thumbs' lip, height and slope, by a
 # cubic that only rises (Fritsch and Carlson: neither end's slope, as a share of the mean slope between them, may lie
 # farther than MONOTONE_CUBIC from 0 together with the other's), to where the front meets it.
-FRONT_RISE = RIM_FRONT - FRONT_RULE
 MONOTONE_CUBIC = 3.0
 
 
@@ -1349,6 +1407,35 @@ rim_z = arch_behind_thumbs(rim_z + rim_lift(rim_points, rim_z))
 front_rise_z = raised_front(rim_z) if FRONT_RISE else np.zeros(len(rim_points))
 rim_z = rim_z + front_rise_z
 outline_z = outline_z + outline_lift(outline_points)
+
+
+def pinky_edge_line(z):
+    """The outline's heights with the pinky side's edge from the home row to slope_end_y: beside the Z row's and the
+    bottom key it stands as high above the key as beside the home row's. It goes on with the bottom key's tilt until it
+    meets the palm's edge, carried straight on from slope_end_y, and turns onto that as widely as the way from
+    slope_end_y allows: as one parabola, from slope_end_y to as far behind the place where the two lines meet.
+    Also the heights without that turn: the palm rest's edge is as if it were not there (stage 07)."""
+    home, *front_keys = OUTER_KEYS[2:]
+    side = np.flatnonzero(outline_points[:, 0] < pinky_side_x + 0.01)
+    side = side[np.argsort(outline_points[side, 1])]
+    y, old_z = outline_points[side, 1], z[side]
+    height = height_beside(home, pinky_side_x, y, old_z)
+    knots = np.array([beside_middle(key, pinky_side_x, height) for key in [*front_keys[::-1], home]])
+    tilt = front_keys[-1]['M'][2, 1] / front_keys[-1]['M'][1, 1]
+    keys_line = CubicSpline(*knots.T, bc_type=((1, tilt), (1, slope_at(y, old_z, knots[-1, 0]))))
+    (key_y, key_z), end_z = knots[0], np.interp(slope_end_y, y, old_z)
+    palm_slope = slope_at(y, old_z, slope_end_y - 1)
+    meet = (key_z - tilt * key_y - end_z + palm_slope * slope_end_y) / (palm_slope - tilt)
+    beside_keys = np.where(y > key_y, keys_line(np.maximum(y, key_y)), key_z + tilt * (y - key_y))
+    palm_edge = end_z + palm_slope * (y - slope_end_y)
+    turned = palm_edge - hinge(palm_edge - beside_keys, (meet - slope_end_y) * (palm_slope - tilt))
+    own = (y > slope_end_y) & (y < knots[-1, 0])
+    turned_z, sharp_z = z.copy(), z.copy()
+    turned_z[side[own]], sharp_z[side[own]] = turned[own], np.minimum(palm_edge, beside_keys)[own]
+    return turned_z, sharp_z
+
+
+outline_z, palm_outline_z = pinky_edge_line(outline_z)
 
 
 # The pinky bridge rises with the lip beside it: each column's arc starts from r1's lip raised by the lip's lift there.

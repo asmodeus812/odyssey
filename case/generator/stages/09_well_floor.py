@@ -303,7 +303,7 @@ def lower_band_to_case_top(S):
     its line in plan, which is the opening's edge there (stage 03, add_step_wall): the face hangs from the lip.
     """
     band = S['band']
-    fit = np.nonzero(band & S['valid'] & ~S['ext'])[0]
+    fit = fitted_stations(S)
     if len(fit) > 3:
         face_top = section_points(S, S['st'])
         origin, direction = face_top[fit[0]], S['D'][fit[0]]
@@ -311,15 +311,16 @@ def lower_band_to_case_top(S):
         along = (face_top[fit] - origin) @ direction
         line = np.polyfit(along, wall_top, 1)
         line[-1] -= max(np.max(np.polyval(line, along) - wall_top), 0.0) + 2 * STEP_EPSILON
-        line_z = np.polyval(line, (face_top[band] - origin) @ direction)
+        along = (face_top[band] - origin) @ direction
         plane_top = S['zH0'][band] + S['gH'][band] * S['st'][band]
-        drop = hinge(plane_top - line_z, BAND_DROP_ROUND)
+        rise = plane_top - np.polyval(line, along)  # how far the plate's top would stand above the line
+        drop_round = band_drop_round(S, np.polyfit(along, rise, 1)[0])
+        drop = hinge(rise, drop_round)
         S['zH0'][band] -= drop
         S['dnb'] = np.zeros(len(S['st']))
         S['dnb'][band] = drop
-        # how far the plate's top would stand above the line: it is lowered (drop > 0) above -BAND_DROP_ROUND
         S['lip_rise'] = np.full(len(S['st']), -np.inf)
-        S['lip_rise'][band] = plane_top - line_z
+        S['lip_rise'][band] = rise + drop_round  # > 0 where the top is lowered (drop > 0)
 
 
 def fit_step_rounds(S):
@@ -341,7 +342,7 @@ def fit_step_rounds(S):
         shapely.contains(joined_opening, beside_top), 1.0, -1.0
     )
     lip_rise = S.get('lip_rise', np.full(len(S['st']), -np.inf))
-    on_lip = np.where(S['band'], np.minimum(0.3 - into_well, lip_rise + BAND_DROP_ROUND), -1.0)
+    on_lip = np.where(S['band'], np.minimum(0.3 - into_well, lip_rise), -1.0)
     S['rT'] = grown_from_lip(S, np.clip(on_lip, -1.0, 1.0), S['top_round'], top_run)
     S['rB'] = np.minimum(S['foot_round'], case_steps.smooth_radius(STEP_RULE, S['rBcap'], S['valid']))
     max_top_r = np.minimum(

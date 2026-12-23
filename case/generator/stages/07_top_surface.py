@@ -588,10 +588,11 @@ PALM_RAMP = setting('PRAMP', 3.0)  # at the palm's edges, the pull reaches its f
 # only from there on. Held closer, it stood up beside T3's outer end as a steep step behind the lip.
 SLOPE_BAND = SLOPE_LENGTH - PALM_RAMP
 PALM_CORNER_ROUND = setting('PZR', 6.0)
-# In the band beside the main well, the top climbs from the lip and turns over onto the palm. A
+# In the band beside the main well, the top climbs from the lip and turns over onto the palm. Beside the well's sides a
 # higher climb would turn more sharply, so the band is wider there. That keeps the turn equally
-# round everywhere. The climb is the palm's above the lip as the keys set it: the front's rise (stage 06) raises the
-# lip within the band, as rim_thumb does beside the thumbs, and leaves the palm as it is.
+# round. The climb is the palm's above the lip as the keys set it: the front's rise (stage 06) raises the
+# lip within the band, as rim_thumb does beside the thumbs, and leaves the palm as it is. In front of the well's front
+# edge the band has one width, so that the top's highest line there runs parallel to the edge (front_crest, below).
 CREST_RADIUS = setting('PCREST', 1.8)
 MAX_WELL_BAND = setting('PCRMAX', 12.0)
 # Climb and width are smoothed along the lip, so that the turn doesn't wobble from column to column.
@@ -627,6 +628,64 @@ def smooth_along(points):
     return smooth
 
 
+# ---- the highest line in front of the pinky columns
+# The main well's front edge, in front of the bottom pinky keys, stands nearest to the palm. There the top climbs from
+# the lip to its highest line, front_crest in front of the edge all along it, and falls from that line to the palm
+# rest. The palm climbs toward the keys all the way; from slope_end_y on, where the top is no longer the palm rest's
+# own (stage 06), its climb levels off, and ends at that line. So the line follows the edge, wherever the pinky columns
+# put it. It is as near to the edge as the slope between them allows.
+FRONT_CREST = setting('FCREST', 5.0)  # at least this far in front of the edge,
+CREST_SLOPE = setting('FCSLOPE', 0.48)  # and at most this much higher than the lip for each mm of that
+CLIMB_LEAST, CLIMB_MOST = 0.45, 0.65  # how much of the palm's climb up to that line is left, as a share
+CREST_FADE = 8.0  # beside the edge's inner end, the palm gets its whole climb back over this length
+PALM_GRIP = 1.0  # the top turns over this far inside the palm's held area, as the pull there starts from nothing
+
+
+def find_front_edge():
+    """The main well's front edge: its rim points without the round corners, a line through them (y at x, as polyfit
+    gives it) and the lip's height along them (the same)."""
+    points = rim_points[:, 1] < main_opening.bounds[1] + 0.4
+    run = max(rim_runs(on_main_edge & points), key=len)
+    x, y = rim_points[run].T
+    return run, np.polyfit(x, y, 1), np.polyfit(x, rim_z[run], 2)
+
+
+front_run, front_line, front_lip = find_front_edge()
+front_x0, front_x1 = np.sort(rim_points[front_run[[0, -1]], 0])
+
+
+def climb_to_lip(x):
+    """In front of the front edge: the palm's height at slope_end_y, its climb there for each mm toward the keys, and
+    how far it is from there to the edge."""
+    start, ahead = (palm_height(x, np.full(np.shape(x), slope_end_y + step)) for step in (0.0, 1.0))
+    return start, ahead - start, np.polyval(front_line, x) - slope_end_y
+
+
+def find_front_crest():
+    """How far in front of the edge the highest line is: as near as CREST_SLOPE allows at every point of it."""
+    x = np.linspace(front_x0, front_x1, 50)
+    start, climb, room = climb_to_lip(x)
+    least = (start + CLIMB_LEAST * climb * room - np.polyval(front_lip, x)) / (CREST_SLOPE + CLIMB_LEAST * climb)
+    return max(FRONT_CREST, float(least.max()))
+
+
+front_crest = find_front_crest()
+
+
+def palm_to_lip(x, y):
+    """The palm's height, with its climb levelled off toward the highest line in front of the pinky columns."""
+    along = np.clip(x, front_x0, front_x1)
+    start, climb, room = climb_to_lip(along)
+    length = room - front_crest
+    # where the climb would end without its round, as a share of the way: as high as CREST_SLOPE allows
+    share = (np.polyval(front_lip, along) + CREST_SLOPE * front_crest - start) / (climb * length)
+    share = CLIMB_LEAST + hinge(CLIMB_MOST - CLIMB_LEAST - hinge(CLIMB_MOST - share, 0.1), 0.1)
+    round_y = hinge(y - slope_end_y - share * length, np.minimum(share, 1 - share) * length)
+    whole = palm_height(x, y)
+    fade = smoothstep(np.clip((x - front_x1) / CREST_FADE, 0, 1))
+    return palm_height(x, y - round_y) * (1 - fade) + whole * fade
+
+
 def crest_band_width(run):
     """The free band's width at each point of a lip run."""
     points = rim_points[run]
@@ -636,7 +695,14 @@ def crest_band_width(run):
     outward = right_of(tangents) / np.linalg.norm(tangents, axis=1)[:, None]
     outward[shapely.contains_xy(joined_opening, *(points + 0.3 * outward).T)] *= -1
     climb = np.maximum(palm_height(*(smooth_xy + WELL_BAND * outward).T) - smooth_z, 0)
-    return smooth(np.clip(np.sqrt(6 * CREST_RADIUS * climb), WELL_BAND, MAX_WELL_BAND))
+    width = smooth(np.clip(np.sqrt(6 * CREST_RADIUS * climb), WELL_BAND, MAX_WELL_BAND))
+    # From the front edge up the well's sides, the band widens as the rim goes back: so its edge leaves the highest
+    # line as one curve.
+    ends = np.flatnonzero(np.isin(run, front_run))
+    if len(ends):
+        beside = np.maximum(np.maximum(ends[0] - np.arange(len(run)), np.arange(len(run)) - ends[-1]), 0) * rim_step
+        width = np.where(beside > 0, np.minimum(width, front_crest - PALM_GRIP + beside), front_crest - PALM_GRIP)
+    return width
 
 
 def palm_free_band():
@@ -650,6 +716,24 @@ def palm_free_band():
             for p, w in zip(rim_points[run][every_other], width[every_other])
         ]
     return unary_union(discs)
+
+
+# Where the pinky side's edge is below the palm's (stage 06's pinky_edge_line), the top needs more room to come down.
+EDGE_FALL = setting('EFALL', 0.5)  # how steeply it may, on average
+
+
+def find_pinky_edge_band():
+    """The free band beside that edge: up to the outer end of the front edge, so that the lip in front of the pinky
+    columns stays straight."""
+    x, y = outline_points.T
+    beside = np.flatnonzero((x < pinky_side_x + 0.01) & (y > slope_end_y) & (y < CREST_Y + MAX_WELL_BAND))
+    below = palm_height(x[beside], y[beside], plain=True) - outline_z[beside]
+    below -= below[np.argmin(y[beside])]
+    width = np.clip(OUTLINE_BAND + below / EDGE_FALL, OUTLINE_BAND, front_x0 - pinky_side_x)
+    return unary_union([Point(p).buffer(w, quad_segs=32) for p, w in zip(outline_points[beside], width)])
+
+
+pinky_edge_band = find_pinky_edge_band()
 
 
 def palm_hold_region(well_band):
@@ -680,15 +764,18 @@ outline_pos = np.r_[
     np.arange(len(outline_points)) * outline_length / len(outline_points), outline_length
 ]
 node_outline_pos = shapely.line_locate_point(case_outline.exterior, node_points)
+
+
+def outline_z_at(heights):
+    """These heights along the outline, at the place nearest to each node."""
+    return np.interp(node_outline_pos, outline_pos, np.r_[heights, heights[0]])
+
+
 held = ~in_outline | in_opening | on_shelf | on_bevel | on_palm
-held_z = np.where(
-    in_opening,
-    rim_z[rim_tree.query(nodes)[1]],
-    np.interp(node_outline_pos, outline_pos, np.r_[outline_z, outline_z[0]]),
-)
+held_z = np.where(in_opening, rim_z[rim_tree.query(nodes)[1]], outline_z_at(outline_z))
 held_z[on_shelf] = shelf(nodes[on_shelf, 0], nodes[on_shelf, 1])
 held_z[on_bevel] = bevel_z
-held_z[on_palm] = palm_height(nodes[on_palm, 0], nodes[on_palm, 1])
+held_z[on_palm] = palm_to_lip(nodes[on_palm, 0], nodes[on_palm, 1])
 
 
 THUMB_LIP_LEVEL = setting('PFALLA', 2 / 3)  # how level the shelf leaves the thumbs' lip: 1 level, 1/3 steepest
@@ -966,7 +1053,7 @@ def node_clearance(extra):
     """The least height of each node that keeps each part's cover + extra from it after the rounds (-inf where no part
     limits it)."""
     least = np.full(len(nodes), -np.inf)
-    bounded = np.nonzero(on_top & ~held)[0]
+    bounded = np.nonzero(on_top & (~held | on_palm))[0]  # part of the palm is let go later (solve_top)
     need = part_clearance(nodes[bounded], extra)
     near = np.isfinite(need)
     least[bounded[near]] = need[near] + node_rounds(nodes[bounded[near]])
@@ -1069,7 +1156,23 @@ CONTINUE_PASSES = int(setting('OCIT', 4))
 
 
 def solve_top():
-    """Solve the top on the coarse grid."""
+    """Solve the top on the coarse grid. The pinky side's edge falls beside the keys and starts to turn at slope_end_y
+    (stage 06's pinky_edge_line). The palm rest, in front of that, is solved first, as if its edge went straight on;
+    then it is held, and the rest is solved with that edge."""
+    outside = ~in_outline & ~in_opening
+    held_z[outside] = outline_z_at(palm_outline_z)[outside]
+    palm_rest = on_top & (nodes[:, 1] < slope_end_y)
+    palm_rest_z = solve_with_edges().ravel()[palm_rest]
+    beside_edge = np.clip(shapely.distance(pinky_edge_band, node_points) / PALM_RAMP, 0, 1)
+    let_go = on_palm & ~palm_rest & (beside_edge < 1)
+    release(let_go, np.where(held, FULL_PULL, pull)[let_go] * smoothstep(beside_edge[let_go]))
+    held[palm_rest], held_z[palm_rest] = True, palm_rest_z
+    held_z[outside] = outline_z_at(outline_z)[outside]
+    return solve_with_edges()
+
+
+def solve_with_edges():
+    """The top between the held heights, which continue its slope at the edges."""
     solve = make_top_solver()
     z = solve(held_z)
     tangents = np.roll(outline_points, -1, 0) - np.roll(outline_points, 1, 0)

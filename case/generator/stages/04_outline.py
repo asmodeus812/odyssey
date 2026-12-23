@@ -56,8 +56,9 @@ Provides: case_outline                       the outline
                                              the port's frame on the wall, as chord_frame gives it
           wall_y, frame_solid, chord_frame, check_wall
                                              helpers for wall ports
-Stops:    if the keys' parts come too close to the cover, or the controller runs into the boards' rooms
-          (the fit check, see fit.py): before the heights and the solids are made.
+Stops:    if the controller's 3D models are of another board than its layout; if the keys' parts come too close to the
+          cover, or the controller runs into the boards' rooms (the fit check, see fit.py): before the heights and
+          the solids are made.
 """
 
 import fit as fit_check
@@ -77,8 +78,7 @@ THUMB_BEND_TANGENT = setting('BENDT', 12.0)
 INNER_STRAIGHT = 1.0  # least straight piece of the inner side, between its rounded corners
 CONTROLLER_MARGIN = setting('BPM', 3.0)  # least distance from the controller to the outline
 MIN_BACK_STRIP = setting('BACKM', 12.0)  # least distance from a cap to the back
-THINNEST_BACK_KEY = SETTINGS.get('BACKKEY', 'c3r0')  # the key with exactly that distance, on the inner line ...
-THINNEST_PINKY_KEY = SETTINGS.get('BACKKEYP', OUTER_TOP)  # ... and on the pinky line
+THINNEST_PINKY_KEY = SETTINGS.get('BACKKEYP', OUTER_TOP)  # the key with exactly that distance on the pinky line
 ARC_SAMPLING = 0.5
 OUTER_WALL_T = setting('WALLT', 3.0)  # thickness of the outer wall
 COVER_INSET = setting('BWALL', 3.0)  # distance from the outline to the edge of the cover's recess
@@ -386,16 +386,11 @@ PALM_LENGTH = setting('PALM', 85)
 # shape, and the cut only says which of the two a part of it belongs to.
 SPLIT_OFFSET = setting('SPL_OFF', 8.0)
 split_y = joined_opening.bounds[1] - SPLIT_OFFSET
-# The palm rest's front is measured from the keys. It moves forward or back with the thumbs' front, as far as the turn
-# moves that.
-front_shift = min(main_opening.bounds[1], thumb_opening_points[:, 1].min()) - min(
-    main_opening.bounds[1], unturned(thumb_opening_points)[:, 1].min()
-)
-palm_front_y = (
-    min([KEY[i]['M'][1, 3] for i in FRONT_IDS] + list(unturned([KEY[i]['M'][:2, 3] for i in THUMB_IDS])[:, 1]))
-    - PALM_LENGTH
-    + front_shift
-)
+# The palm rest's front is measured from the thumb keys, as the palm's crest (stage 05) is: the keys of the
+# main well can stand closer to the palm without moving it. It moves forward or back with the thumbs' front, as far as
+# the turn moves that.
+front_shift = thumb_opening_points[:, 1].min() - unturned(thumb_opening_points)[:, 1].min()
+palm_front_y = unturned([KEY[i]['M'][:2, 3] for i in THUMB_IDS])[:, 1].min() - PALM_LENGTH + front_shift
 palm_front_inner_x = thumb_side_x(palm_front_y)
 FRONT_CORNERS = [
     (inner_side_x, bend_y),
@@ -404,8 +399,9 @@ FRONT_CORNERS = [
 ]  # thumb bend, front inner, front pinky
 
 # ---------------------------------------------------------------- the back, inner line
-# The line is y = slope * x + offset. It slopes as much as it can toward the shelf, while
-# THINNEST_BACK_KEY stays the key nearest to it.
+# The line is y = slope * x + offset. It lies MIN_BACK_STRIP behind the key nearest to it, whichever that is, and rises
+# toward the shelf as much as the controller needs. The pinky columns have their own line (below): this one may not rise
+# so far that one of their keys is the nearest.
 CAP_BACK = {  # the middle of each cap's back edge, seen from above
     i: key_to_world(KEY[i], np.array([[0.0, (19 * KEY[i]['u'] - 1) / 2, 0.0]]))[0, :2]
     for i in KEY
@@ -418,14 +414,9 @@ def back_offset(slope):
     return max(float(xy[1] - slope * xy[0]) for xy in CAP_BACK.values()) + MIN_BACK_STRIP
 
 
-def strip_behind(i, slope):
-    """Distance in y from a cap to that line."""
-    x, y = CAP_BACK[i]
-    return float(slope * x + back_offset(slope) - y)
-
-
-def is_thinnest_at_back_key(slope):
-    return strip_behind(THINNEST_BACK_KEY, slope) <= MIN_BACK_STRIP + 1e-6
+def nearest_to_back(slope):
+    """The key whose cap is nearest to a line of this slope behind them all."""
+    return max(CAP_BACK, key=lambda i: CAP_BACK[i][1] - slope * CAP_BACK[i][0])
 
 
 def clears_controller(outline):
@@ -458,9 +449,7 @@ def single_line_outline(slope, radius=None):
 
 
 slopes = np.arange(-0.6, 0.6, 1e-4)
-slopes = slopes[[is_thinnest_at_back_key(slope) for slope in slopes]]
-if not len(slopes):
-    sys.exit('no straight back line has its thinnest strip at %s' % THINNEST_BACK_KEY)
+slopes = slopes[[int(nearest_to_back(slope)[1]) > 1 for slope in slopes]]
 # The inner back corner: corner_radius, or the largest radius that leaves the controller room when it doesn't.
 inner_back_r = BACK_CORNER_R
 if not clears_controller(single_line_outline(slopes.max())):
@@ -494,7 +483,7 @@ pinky_start = CAP_BACK[THINNEST_PINKY_KEY] + np.array([0.0, MIN_BACK_STRIP])
 pinky_slope = max(
     (xy[1] + MIN_BACK_STRIP - pinky_start[1]) / (xy[0] - pinky_start[0])
     for xy in CAP_BACK.values()
-    if pinky_start[0] + 1 < xy[0] <= CAP_BACK[THINNEST_BACK_KEY][0] + 1e-6
+    if pinky_start[0] + 1 < xy[0] <= CAP_BACK[nearest_to_back(inner_slope)][0] + 1e-6
 )
 max_turn = np.radians(setting('BTURN', 16.0))
 pinky_slope = min(pinky_slope, np.tan(np.arctan(inner_slope) + max_turn))
@@ -744,9 +733,10 @@ def plan_from_board(plan, centre):
 
 
 # ---------------------------------------------------------------- the controller's real shape
-# The shape is read from the 3D models pcb/render3d/controller_*.glb: the height of the parts in
-# each square of about 1 mm of the board, above and below it. In the models (in mm here), the boards
+# The shape is read from the 3D models pcb/render3d/controller_*.glb, which `build pcb` makes: the height of the
+# parts in each square of about 1 mm of the board, above and below it. In the models (in mm here), the boards
 # are where they are on their KiCad pages. The parts point down; the board is from 0 to 1.6.
+MODEL_TOLERANCE = 0.15  # mm: how far the middle of a part's pins may be off its place (the reset button's is 0.1)
 BOARD_CENTRE_Y = controller_layout.PAGE_Y + BOARD_HALF_L
 LEFT_CENTRE_X, RIGHT_CENTRE_X = (controller_layout.PAGE_X[side] + BOARD_HALF_W for side in ('left', 'right'))
 CELL_U = np.linspace(-BOARD_HALF_L, BOARD_HALF_L, round(2 * BOARD_HALF_L) + 1)
@@ -759,9 +749,38 @@ def board_uw(part):
     return BOARD_HALF_L - y, BOARD_HALF_W - x
 
 
-def model_points(path):
+def check_model(scene, path, side):
+    """Stop if a model is of another controller board than controller_layout.py describes: another size, or a part
+    whose pins, the deepest it has, are not in the middle of its place.
+    """
+    pieces = set(scene.graph.nodes_geometry)
+
+    def middle_and_size(nodes, depth=np.inf):
+        """Of the pieces down to `depth` mm from their deepest point, in the board's plan."""
+        placed = [scene.graph[node] for node in nodes]
+        points = 1000.0 * np.vstack([trimesh.transform_points(scene.geometry[g].vertices, m) for m, g in placed])
+        plan = points[points[:, 1] >= points[:, 1].max() - depth][:, [0, 2]]
+        x, y = (plan.min(0) + plan.max(0)) / 2 - (controller_layout.PAGE_X[side], controller_layout.PAGE_Y)
+        return (x if side == 'left' else controller_layout.WIDTH - x, y), np.ptp(plan, axis=0)
+
+    parts = [scene.graph.transforms.successors(name) & pieces for name in scene.graph.nodes if name[0] in 'JSU']
+    _, size = middle_and_size(pieces.difference(*parts))
+    pins = np.array([middle_and_size(part, 0.3)[0] for part in parts])
+    places = [place for name, place in controller_layout.LAYOUT.items() if name not in ('hole', 'label')]
+    off = [np.hypot(*(pins - place).T).min() for place in places]
+    off.extend(np.abs(size - (controller_layout.WIDTH, controller_layout.HEIGHT)))
+    if len(parts) != len(places) or max(off) > MODEL_TOLERANCE:
+        sys.exit(
+            '%s is not the model of the controller board in pcb/controller/controller_layout.py.'
+            ' First run: python -m odyssey build pcb' % os.path.relpath(path)
+        )
+
+
+def model_points(path, side):
     """Points all over the model of a controller board, in mm, as (x, y, depth)."""
-    model = trimesh.load(path).to_geometry()
+    scene = trimesh.load(path)
+    check_model(scene, path, side)
+    model = scene.to_geometry()
     samples, _ = trimesh.sample.sample_surface(model, 400000, seed=3)
     points = np.r_[samples, model.vertices] * 1000.0
     return points[:, 0], points[:, 2], points[:, 1]
@@ -798,7 +817,7 @@ def default_model(side):
 
 
 left_model = SETTINGS.get('CTRL_GLB', default_model('L'))
-x, y, depth = model_points(left_model)
+x, y, depth = model_points(left_model, 'left')
 left_u, left_w = BOARD_CENTRE_Y - y, LEFT_CENTRE_X - x
 left_parts = cell_heights(left_u, left_w, depth)
 usb_mouth, usb_height = find_usb_mouth(left_u, left_w, depth)
@@ -808,7 +827,7 @@ usb_mouth, usb_height = find_usb_mouth(left_u, left_w, depth)
 both_parts = left_parts
 right_model = SETTINGS.get('CTRL_GLB_R', default_model('R'))
 if BOARD_UNION and os.path.exists(right_model):
-    x, y, depth = model_points(right_model)
+    x, y, depth = model_points(right_model, 'right')
     right_parts = cell_heights(BOARD_CENTRE_Y - y, x - RIGHT_CENTRE_X, depth)
     both_parts = tuple(map(np.maximum, left_parts, right_parts))
     raised_above, raised_below = (both - left for both, left in zip(both_parts, left_parts))

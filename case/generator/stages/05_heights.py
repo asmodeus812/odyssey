@@ -29,7 +29,8 @@ Provides: nearest                            the key nearest to a point
                                              rings and segments
           main_corners                       the main well's corners, as build_ring gives them
           RIM_BACK_LEAST                     the least rim_back for this layout (the build stops below it)
-          BAND_DROP_ROUND                    how far stage 09 rounds the start of the band's drop
+          fitted_stations(S)                 the stations where stage 09 fits a step's band to the case's top
+          band_drop_round(S, fall)           how much height stage 09 rounds the start of that band's drop over
           shelf(x, y), SHELF_PLANE           the shelf's height; its plane (z, dz/dx, dz/dy)
           shelf_level_y, SHELF_LEVEL_ROUND   it levels off behind shelf_level_y +- SHELF_LEVEL_ROUND
           c6_lip_points                      (point, height) along c6's inner lip
@@ -497,9 +498,26 @@ check_segments(build_ring(thumb_opening, False)[3], False)
 # plate continued (case_steps). Stage 09 keeps the band's top under the lip's round, OPENING_ROUND below the lip and
 # 2 STEP_EPSILON more, by lowering it along one straight line. It can't lower a band with no more than 3 stations of
 # its own (stage 03 added the rest, "ext"), and where a band it lowers meets the well, its drop (rounded over
-# BAND_DROP_ROUND) would leave a fin. There the band's top climbs above the high plate under the lip, and the lip stands
+# band_drop_round) would leave a fin. There the band's top climbs above the high plate under the lip, and the lip stands
 # rim_back above that plate: so rim_back must be at least OPENING_ROUND + 2 STEP_EPSILON + that climb.
-BAND_DROP_ROUND = setting('STEPBTR', 0.5)  # stage 09 rounds the start of the band's drop over this much
+BAND_DROP_ROUND = setting('STEPBTR', 0.5)  # stage 09 rounds the start of the band's drop over at least this much
+
+
+def fitted_stations(S):
+    """A step's own stations in the band (not those stage 03 added, "ext"). With more than 3, stage 09 lowers the band."""
+    return np.nonzero(S['band'] & S['valid'] & ~S['ext'])[0]
+
+
+def band_drop_round(S, fall):
+    """How much height the start of a band's drop is rounded over, to both sides of where the plate's line crosses the
+    lip's (hinge): BAND_DROP_ROUND, or more where the step's face would turn too much. fall: how fast the one line
+    leaves the other, along the band.
+
+    The face hangs from the band's top and leans, so where the top starts to drop the face turns: by its lean times the
+    change of the drop's slope, which over the round is even, fall^2 / (2 round) every mm. The face may turn there as
+    much as elsewhere: MAX_TURN every TURN_LENGTH (case_steps.solve_face).
+    """
+    return max(BAND_DROP_ROUND, S['lam0'] * fall**2 * case_steps.TURN_LENGTH / (2 * case_steps.TURN_UNIT))
 
 
 def least_rim_back():
@@ -508,16 +526,19 @@ def least_rim_back():
     least, worst = -np.inf, None
     for S in STEPS:
         band = np.nonzero(S['band'])[0]
-        fitted = np.count_nonzero(S['band'] & S['valid'] & ~S['ext'])
-        kept, extra = (band, 0.0) if fitted <= 3 else (band[-1:], BAND_DROP_ROUND)
-        if len(kept):
-            top = S['P'][kept] + S['st'][kept, None] * S['N'][kept]
+        if len(band):
+            top = S['P'][band] + S['st'][band, None] * S['N'][band]
             lip = shapely.get_coordinates(
                 shapely.line_interpolate_point(edge, shapely.line_locate_point(edge, shapely.points(top)))
             )
             key = KEY[S['kh'][0]]
-            climb = S['zH0'][kept] + S['gH'][kept] * S['st'][kept] - np.array([plate_z(key, p) for p in lip])
-            need = OPENING_ROUND + 2 * STEP_EPSILON + extra + float(climb.max())
+            climb = S['zH0'][band] + S['gH'][band] * S['st'][band] - np.array([plate_z(key, p) for p in lip])
+            if len(fitted_stations(S)) <= 3:
+                highest = float(climb.max())
+            else:  # where it meets the well, its drop has not started
+                fall = np.polyfit((top - top[0]) @ S['D'][band[0]], climb, 1)[0]
+                highest = float(climb[-1]) + band_drop_round(S, fall)
+            need = OPENING_ROUND + 2 * STEP_EPSILON + highest
             least, worst = (need, S) if need > least else (least, worst)
     return np.ceil(least * 100 - 1e-6) / 100, worst
 
