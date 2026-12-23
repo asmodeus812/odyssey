@@ -24,6 +24,7 @@ Provides: body                                with the recess for the cover and 
           skin_samples                        points on the visible top
 """
 
+import case_steps
 from edgeband import sample_line
 from scipy.ndimage import distance_transform_edt, grey_dilation, grey_erosion, minimum_filter1d
 
@@ -577,11 +578,27 @@ def lip_pockets():
     return m3.Manifold.batch_boolean(pockets, m3.OpType.Add) ^ below_walls
 
 
+# Around the boards: each key's piece of board and its socket, grown by SKIN_BOARD_GAP all round. The grid's interior
+# top keeps that gap over the boards, but beside a board's edge its wall falls between the grid's corners, up to a grid
+# square nearer. The room is exact: every edge keeps the gap. It stays SKIN_MIN below the visible surface, as that keeps
+# BOARD_COVER (SKIN_MIN + SKIN_BOARD_GAP) to the boards and their sockets (case_steps.rule, stage 20's check).
+def room_around(kid):
+    region = piece_to_local(kid, flat_pieces[kid]).buffer(SKIN_BOARD_GAP, quad_segs=8)
+    island = Polygon(BOARD_KEYS[kid]['island']).buffer(SKIN_BOARD_GAP - case_steps.SOCKET_INSET, quad_segs=8)
+    return (board_slab(kid, region, -BOARD_HALF - SKIN_BOARD_GAP, BOARD_HALF + SKIN_BOARD_GAP)
+            + board_slab(kid, island, -BOARD_HALF - case_steps.SOCKET_HEIGHT - SKIN_BOARD_GAP,
+                         -BOARD_HALF))
+
+
 channel_cut, lip_pocket_cut = ribbon_channels(), lip_pockets()
+board_rooms = m3.Manifold.batch_boolean([room_around(kid) for kid in flat_pieces], m3.OpType.Add)
 below_walls = None
 interior_cuts = (
-    m3.Manifold.batch_boolean([hollow, lip_pocket_cut, channel_cut], m3.OpType.Add) - all_holders
+    m3.Manifold.batch_boolean([hollow, lip_pocket_cut, channel_cut, board_rooms], m3.OpType.Add) - all_holders
 )
+print('interior: room around the boards (%.2f beside, below and over them): %.1f mm3 more than the hollow clears'
+      % (SKIN_BOARD_GAP, (((board_rooms - all_holders) - hollow) ^ body).volume()))
+board_rooms = None
 recess = prism(case_outline.buffer(-COVER_INSET, join_style=1), -1.0, COVER_T)
 body_volume_before = body.volume()
 holder_bottoms = [round(np.asarray(holder.bounding_box())[2], 2) for holder in holders]

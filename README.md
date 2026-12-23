@@ -305,7 +305,7 @@ and `board_bend` only how tightly the boards may bend. Lengths are in mm.
 | `top_skin`        | 3.0     | 2 to 3.5   | Thickness of the top of the case                                                                                                                                                                              | Weaker or stiffer resins, or saving resin       |
 | `wall_thickness`  | 3.0     | 2 to 3     | Thickness of the outer wall                                                                                                                                                                                   | Weaker resins, or saving resin and weight       |
 | `skin_min`        | 1.2     | 0.8 to 1.3 | Least thickness of the top where it thins over the boards, and of the lip over the display's glass. Plus `board_clearance`, 1.29 to 1.4 at the default layout: 1.09 to 1.2 with the default `board_clearance` | Brittle resins that crack where the top is thin |
-| `board_clearance` | 0.2     | 0 to 1     | Gap between the boards and the inside of the top                                                                                                                                                              | Boards that don't fit under the top             |
+| `board_clearance` | 0.2     | 0 to 1     | Gap between the boards and the case: over them, and beside and below their edges                                                                                                                              | Boards that don't fit under the top             |
 
 #### Build
 

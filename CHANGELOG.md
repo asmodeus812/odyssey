@@ -112,6 +112,12 @@
 - The room inside the case's top over the boards is measured from the boards' exact heights. It was measured from random
   points on them, drawn anew whenever anything changed: raising one key's board 0.15 mm moved hidden inside faces all
   over the case by up to 0.3 mm, and two builds of the same layout differed as much. The outside is unchanged.
+- The case keeps `board_clearance` beside and below every edge of the boards and their sockets, as it does over them.
+  Beside an edge, the inside of the case followed the grid of the top (`surface_resolution`), so the default 0.2 mm gap
+  came out anywhere from 0.07 to 0.3 mm: 0.07 to 0.13 mm at the tab on the side of the pads of the Q column's number and
+  Q keys, which carries a socket pad, and 0.09 to 0.17 mm at the tabs of the R column on the right half. The case
+  touched the right board at the back corner of the W column's number key. Now every edge keeps at least 0.2 mm; the
+  case's top and everything away from the boards are unchanged.
 
 ### Settings
 
