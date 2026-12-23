@@ -104,14 +104,17 @@ NECK_WIDTH = 12.0  # wide, for many tracks; that makes it no harder to bend
 BRIDGE_WIDTH = 8.0
 BRIDGE_OVERHANG = 0.12  # share of a bridge's width that may stick out past the side of an island
 BRIDGE_C4_C5_WIDTH = 12.5  # carries the c5 / c6 nets to the c3 strip
-# From key a to key b: where the bridge leaves a, in a's y; its width. c2r4 and c1r3 are tilted to each other mostly
-# about a line along the bridge, so their bridge leaves c2r4 just in front of where their planes meet: it twists more
-# than it steps, and stays as flat when c1 is nearer c2.
+# From key a to key b: where the bridge leaves a, in a's y; its width. The key layout spaces the keys with these.
 BRIDGES = {
     ('c5r3', 'c4r3'): (2.5, BRIDGE_C4_C5_WIDTH),
     ('c2r4', 'c1r3'): (-0.5, BRIDGE_WIDTH),
     ('c1r2', 'c0r2'): (4.0, BRIDGE_WIDTH),
 }
+# mm to both sides of that place, where the bridge may be instead: it is made where it bends least (bridge_place). c2r4
+# and c1r3 are tilted to each other mostly about a line along the bridge, so that is near where their planes meet: it
+# twists more than it steps there. Their tilts (curve_ps, curve_we) move that place by millimetres.
+BRIDGE_REACH = {('c2r4', 'c1r3'): 2.5}
+BRIDGE_PLACES = 0.25  # mm between the places tried
 ARM_WIDTH = 3.8  # for 8 tracks, as the thumb board's arm: narrow bends and twists easily
 # The arm leaves c5r3 as near its front as the ear allows: a slot between them
 ARM_Y = EAR_NORTH + SLOT_BUFFER + ARM_WIDTH / 2
@@ -245,7 +248,7 @@ class KeyTree:
         self.add_column(3, 4)
         self.add_loop('c3r4', 'c2r4')
         self.add_column(2, 4)
-        self.add_bridge('c2r4', 'c1r3', *BRIDGES['c2r4', 'c1r3'])
+        self.add_bridge('c2r4', 'c1r3', *bridge_place(self.side, self.frames, 'c2r4', 'c1r3'))
         self.add_column(1, 3)
         if self.rows[0]:
             self.add_bridge('c1r2', 'c0r2', *BRIDGES['c1r2', 'c0r2'])
@@ -427,13 +430,29 @@ def bridge_free(side, sign, y_a, y_b, width):
     return [bridge_root(side, s, y, width / 2)[1] for s, y in ((sign, y_a), (-sign, y_b))]
 
 
-def bridge_kappa(side, frames, a, b, spacing=False):
+def bridge_place(side, frames, a, b):
+    """Where the bridge from key a to key b leaves a on that side's board, and its width (as in BRIDGES): where it bends
+    least within its BRIDGE_REACH. A pad beside its end can hold it, so that a millimetre along the key can halve its
+    radius.
+    """
+    y_a, width = BRIDGES[a, b]
+    steps = round(BRIDGE_REACH.get((a, b), 0.0) / BRIDGE_PLACES)
+    places = [y_a + step * BRIDGE_PLACES for step in range(-steps, steps + 1)]
+    return min(places, key=lambda place: bridge_kappa(side, frames, a, b, place=place)), width
+
+
+def bridge_kappa(side, frames, a, b, spacing=False, place=None):
     """How tightly the bridge from key a to key b bends (rad/mm), with its twist, on that side's board, as add_bridge
-    measures it; spacing: as spacing_kappa does. frames: that board's frames of both keys.
+    measures it; spacing: as spacing_kappa does; place: where it leaves a (None: bridge_place). frames: that board's
+    frames of both keys.
     """
     tree = KeyTree.__new__(KeyTree)  # only these two keys
     tree.frames = frames
     y_a, width = BRIDGES[a, b]
+    if place is not None:
+        y_a = place
+    elif not spacing:
+        y_a, _ = bridge_place(side, frames, a, b)
     sign, y_a, y_b, relative = tree.bridge_ends(a, b, y_a, width)
     free = SPACING_FREE if spacing else bridge_free(side, sign, y_a, y_b, width)
     return bridge_bend(relative, sign, y_a, y_b, width, free).surface_kappa()

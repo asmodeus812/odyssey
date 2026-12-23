@@ -140,6 +140,9 @@
 - The Q column's Z-row and bottom-row keys could stop short of `well_row_gap`, up to 0.8 mm, and leave W and 2 further
   back: they were placed while the board joined them to the W column's bottom-row key, which had yet to move. They now
   move once more after it. Layouts where this did not happen are the same as before.
+- The strip of board between the Q column's Z-row key and the W column's bottom-row key had a fixed place, chosen for
+  the 1.2.0 angles. Now it sits where it bends least, worked out from the keys: at the default layout it bends to 17 mm,
+  was 10, and steeper Z and bottom rows are no longer refused for it.
 - `inner_column = true` was refused by `inputs` and `build pcb` at the default layout: the column's board bent to 10.2
   and 13.0 mm.
 - The corner between B, G and the inner column's home-row key has no creases or pits: one even surface runs between the
