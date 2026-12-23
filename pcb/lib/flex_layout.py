@@ -235,6 +235,7 @@ ELASTICA_STEPS = 16  # steps along a strip (Runge-Kutta): within 0.0003 rad/mm o
 ELASTICA_GRID = 12  # lengths tried at once, in each narrower round
 LEAST_BEND_CLOSE = 2e-5  # rad/mm: least_bend narrows until the best length's neighbours bend within this of it
 LEAST_BEND_ROUNDS = 24
+BEAM_TURN = 0.35  # rad: the most that a strip's ends turn from the line between them as a slightly bent beam's do
 STRAIGHT = 1e-6  # rad/mm: a strip that would bend less than this as a slightly bent beam is straight
 
 
@@ -300,11 +301,11 @@ def elastica_fit(end, turn, lengths, start):
 
 def least_bend(end, turn):
     """The length of strip from (0, 0) to `end`, heading `turn` there, that bends the least: its length, its tightest
-    bend (rad/mm) and its start (kappa0, nx, ny), for elastica_run. A slightly bent beam (beam_shape) says about
-    how much longer than the straight line it is: lengths from a quarter to 4 times that are tried, each from that
-    beam's shape; then narrower around the best, each from the shape at the nearest length tried, until the best's
-    neighbours bend within LEAST_BEND_CLOSE of it. A strip may take more than one shape: the one that bends the least
-    counts. The best must lie inside the lengths tried, else they reach further.
+    bend (rad/mm) and its start (kappa0, nx, ny), for elastica_run. A slightly bent beam (beam_shape) says about how
+    much longer than the straight line it is: lengths from a quarter to 4 times that are tried, each from that beam's
+    shape; then narrower around the best, each from the shape at the nearest length tried, until the best's neighbours
+    bend within LEAST_BEND_CLOSE of it. A strip may take more than one shape: the one that bends the least counts. The
+    best must lie inside the lengths tried, else they reach further.
     """
     end = np.asarray(end, float)
     straight = float(np.hypot(*end))
@@ -338,27 +339,43 @@ def least_bend(end, turn):
         lost = ~np.isfinite(tightest)
         if lost.any():
             tightest[lost], start[lost] = elastica_fit(end, turn, lengths[lost], beam_starts(end, turn, lengths[lost]))
+    else:  # it jumps between two shapes: neither is known to bend the least
+        raise ValueError(f'the search for a strip to {end} heading {turn} does not settle')
     best = int(np.argmin(tightest))
     return float(lengths[best]), float(tightest[best]), start[best]
 
 
 def beam_shape(end, turn, length):
-    """A slightly bent beam from (0, 0), level, to `end`, heading `turn` there: the cubic between them. How much
-    longer than its chord it is, and its bend and its bend's change at the start.
+    """A slightly bent beam of this length between (0, 0), level, and `end`, heading `turn` there: the cubic over the
+    straight line between them. How much longer than that line it is, and its bend and its bend's change at the start.
     """
-    rise, slope = end[1] * length / end[0], math.tan(turn) * length  # as a cubic over the length, along u
-    # y = rise (3t^2 - 2t^3) + slope (t^3 - t^2), t = u / length
-    extra = (1.2 * rise**2 - 0.2 * rise * slope + slope**2 * 2 / 15) / (2 * length)
-    return extra, ((6 * rise - 2 * slope) / length**2, (-12 * rise + 6 * slope) / length**3)
+    first = -math.atan2(end[1], end[0])  # its headings at both ends, from that line
+    last = turn + first
+    extra = (2 * first**2 - first * last + 2 * last**2) * length / 30
+    return extra, (-(4 * first + 2 * last) / length, 6 * (first + last) / length**2)
 
 
 def beam_starts(end, turn, lengths):
     """Starts for elastica_fit: the slightly bent beam's (beam_shape) over these lengths: its bend at the start, no
-    force along it and the force across it that changes its bend as the beam's does."""
+    force along it and the force across it that changes its bend as the beam's does. A strip that turns more than
+    BEAM_TURN from the straight line between its ends is no slightly bent beam: it is bent there in steps, each from the
+    shape of the one before, so that it never jumps to another shape.
+    """
+    straight = float(np.hypot(*end))
+    rise = math.atan2(end[1], end[0])
+    steps = max(1, math.ceil(max(abs(rise), abs(turn - rise)) / BEAM_TURN))
+
+    def part_way(share):  # the same strip, its ends turned by this share only
+        way = straight * np.array([math.cos(share * rise), math.sin(share * rise)])
+        return way, share * turn, straight + share**2 * (lengths - straight)
+
+    way, turned, parts = part_way(1 / steps)
     start = np.zeros((len(lengths), 3))
-    for i, length in enumerate(lengths):
-        _, (bend, change) = beam_shape(end, turn, length)
+    for i, length in enumerate(parts):
+        _, (bend, change) = beam_shape(way, turned, length)
         start[i] = (bend, 0.0, -change)
+    for step in range(1, steps):
+        _, start = elastica_fit(*part_way(step / steps), start)
     return start
 
 
