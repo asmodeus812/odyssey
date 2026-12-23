@@ -1145,9 +1145,12 @@ def longest_edges():
     return longest
 
 
+board_need = part_floor(PART_COVER + longest_edges())
+
+
 def least_ramp():
     """The least ramp at each point (-inf: no limit)."""
-    need = part_floor(PART_COVER + longest_edges())[free_index]
+    need = board_need[free_index]
     cap, half = cap_z[free_index], CAP_ROUND / 2
     # the floor that soft_minimum gives: the ramp eased as it is below cap - half, the cap itself from cap + half on
     into_round = np.clip((need - cap + half) / half, 0, 1)
@@ -1179,8 +1182,31 @@ ramp_z = solve_ramp()
 floor_heights = ramp_z.copy()
 floor_heights[free_index] = ease_plane + (ramp_z[free_index] - ease_plane) * ease_share
 below_cap = free & np.isfinite(cap_z)
-floor_heights[below_cap] = soft_minimum(floor_heights[below_cap], cap_z[below_cap], CAP_ROUND)
-floor_heights = np.maximum(np.minimum(floor_heights, cap_z), 0.5)
+pressed_z = floor_heights.copy()
+pressed_z[below_cap] = soft_minimum(floor_heights[below_cap], cap_z[below_cap], CAP_ROUND)
+pressed_z = np.maximum(np.minimum(pressed_z, cap_z), 0.5)
+
+# A cap's limit ends where its space does. The floor would jump up there along a line that follows the mesh: a row of
+# small teeth. So the depth by which a cap presses the floor down runs out beside it. The boards' cover comes first
+# (board_need).
+CAP_RUNOUT = 1.0  # over this width
+
+
+def run_out_beside_caps():
+    """How far down the caps press the floor at each point, running out beside them."""
+    pressed = np.maximum(floor_heights - pressed_z, 0)
+    sources = np.flatnonzero(pressed > 1e-4)
+    pairs = cKDTree(floor_xy[sources]).sparse_distance_matrix(
+        cKDTree(floor_xy[free_index]), CAP_RUNOUT, output_type='coo_matrix'
+    )
+    share = 1 - smoothstep(np.clip(pairs.data / CAP_RUNOUT, 0, 1))
+    beside = np.zeros(vertex_count)
+    np.maximum.at(beside, free_index[pairs.col], pressed[sources[pairs.row]] * share)
+    beside = np.minimum(beside, np.maximum(floor_heights - board_need, 0))
+    return np.maximum(pressed, beside)
+
+
+floor_heights = np.maximum(floor_heights - run_out_beside_caps(), 0.5)
 
 
 # ---------------------------------------------------------------- the B slope on the floor
