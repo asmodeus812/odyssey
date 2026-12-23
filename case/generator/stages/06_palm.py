@@ -10,12 +10,11 @@ the palm, that extra height fades out toward the front. With default settings th
 height settings then move the apex, the front and the front pinky corner up or down from there, and
 the slope setting tilts the inner side.
 
-The deck is the surface around the thumb keys: the higher of shelf and palm, blended. The thumbs
-have no raised lip; the edge of their opening is level with the deck.
+The deck is the surface around the thumb keys: the higher of shelf and palm, blended.
 
 The rim is the edge of the main well and the thumb opening together. It takes the height of the lip
-(stage 05) along the main well and of the deck along the thumbs. Where the two openings face each
-other, it dips to the level of the keys.
+(stage 05) along the main well. In front of the thumbs it stands rim_thumb above their plates, behind
+them at least that. Where the two openings face each other, it dips to the level of the keys.
 
 The flank is the strip of the top beside the thumbs. It is one straight slope that runs out into the
 palm.
@@ -507,8 +506,8 @@ def main_rim_heights(thumb_z):
 on_thumbs = thumb_share > 0
 thumb_plates = np.zeros(len(rim_points))
 # The rim's plate passes from key to key along the rim as one smooth curve (rim_thumb_plate): the keys' plates are
-# planes with their own slopes along the rim, so where the rim passed from one to the next within the gap between two
-# caps its slope changed there (about 5 deg between the thumb keys), and the lip bent at each junction.
+# planes with their own slopes along the rim, so if the rim passed from one to the next within the gap between two caps,
+# the lip would bend at each junction.
 rim_plate_along = rim_thumb_plate(rim_points, rim_step)
 thumb_plates[on_thumbs] = rim_plate_along[on_thumbs]
 thumb_z = np.zeros(len(rim_points))
@@ -1261,9 +1260,9 @@ def blend_along_rim(share, step_to):
     """How far the rim moves toward another height along a ramp of share (0..1; the whole rim, in order): share *
     step_to where share is 0 or 1, and along each ramp the rim takes the other height's slope by its share, not its
     height. Where the other height runs below the rim and steeper, a blend of the heights first pulls the rim down,
-    and its slope along the rim dips before it rises (beside N about 0.05 -> 0.02 -> 0.19 mm/mm). Blending the
-    slopes, the rim's slope runs from its own to the other's as the share grows; so it lands on share * step_to at the
-    ramp's end, the rest goes in as share * (1 - share), which is 0 at both ends.
+    and its slope along the rim dips before it rises (beside N). Blending the slopes, the rim's slope runs from its own
+    to the other's as the share grows; so it lands on share * step_to at the ramp's end, the rest goes in as
+    share * (1 - share), which is 0 at both ends.
     """
     moved = share * step_to
     ramp = (share > 0) & (share < 1)
@@ -1286,7 +1285,7 @@ def blend_along_rim(share, step_to):
 
 def outline_lift(points):
     x, y = points.T
-    # smoothed as in outline_heights, or the edge would keep the lip's old waves
+    # smoothed as in outline_heights, or the edge would keep the lip's waves
     arch_lift = np.where(on_pinky_side(x, y), np.interp(y, pinky_y, pinky_arch_above), 0)
     pinky = gaussian_filter1d(arch_lift, 6.0, mode='wrap')
     return np.where(x > lift_slope_corner[0], side_lift(y) * thumb_side_share(points), pinky)
@@ -1439,7 +1438,7 @@ outline_z, palm_outline_z = pinky_edge_line(outline_z)
 
 
 # The pinky bridge rises with the lip beside it: each column's arc starts from r1's lip raised by the lip's lift there.
-# It still ends where it did, CAP_CLEARANCE from r0's pressed cap, with the column's radius between.
+# It still ends CAP_CLEARANCE from r0's pressed cap, with the column's radius between.
 def lifted_arc(arc):
     a = arc['a'] + float(pinky_lift(arc['y_a']))
     return {**arc, 'a': a, 'centre': arc_centre((arc['y_a'], a), (arc['y_b'], arc['b']), arc['radius'])}

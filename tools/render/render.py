@@ -88,8 +88,8 @@ STEM_FROM, PINS_TO = 6.05, -5.0
 # depths in the display model, mm below the top of the glass
 GLASS_TO, DISPLAY_PCB_TO = 1.41, 2.61
 
-# The 3D models keep every triangle and are Draco-compressed. Positions take 20 bits over each part's size: about
-# 0.0002 mm on the case, so the model is as exact as the printed file.
+# The 3D models keep every triangle and are Draco-compressed. Positions take 20 bits over each part's size, so the
+# model is as exact as the printed file.
 DRACO_POSITION_BITS = 20
 DRACO_NORMAL_BITS = 16
 

@@ -10,7 +10,7 @@ Stages:
   renders   pictures of the keyboard, from the case files in the output folder
   all       all of these
   rig       a test rig to try the layout before you build it: the keys on printed arches and a stand (a minute;
-            10 to 20 more if the keys must first be placed for these settings; not part of all)
+            10 to 40 more if the keys must first be placed for these settings; not part of all)
 
 pcb, case and renders also remake the 3D models of the left half, in bin/case/.
 
@@ -419,8 +419,8 @@ def columns_gap(keys, clearance, cap_top, tolerance):
 
 
 def check_openings(v):
-    """Refuse a key_clearance that leaves too little case between the thumb keys and the key well (rule R19), or too
-    little room for the openings of neighbouring key-well columns to meet (with a large well_column_gap).
+    """Refuse a key_clearance that leaves too little case between the thumb keys and the key well, or too little
+    room for the openings of neighbouring key-well columns to meet (with a large well_column_gap).
     """
     keys = case_keys()
     fin_min = generator_module('case_keys').FIN_MIN
@@ -479,7 +479,7 @@ def check_board_bends(keyframes, cfg, env):
             enough = 'all of these' if not left else '%d of these' % (len(problems) - left)
             hints.append(
                 'Set board_bend = "tight" in [case], the default: it lets the boards bend to a radius of %.1f mm, which'
-                ' a printed board has been bent to, and is enough for %s' % (1 / geom.BOARD_BENDS['tight'], enough)
+                ' a printed board takes, and is enough for %s' % (1 / geom.BOARD_BENDS['tight'], enough)
             )
     if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
         hints.append(

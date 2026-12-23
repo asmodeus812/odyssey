@@ -32,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROUND_TURNS = np.linspace(1e-4, np.pi / 2, 181)  # radians, from level to upright
 ROUND_SHARES = 2001  # even shares of the width, from where the round starts on the top (0) to the edge (1)
 # The mesh has a row along each round at every ROW_TURN degrees of its turn. As its bend starts from nothing at its
-# ends, the facets there turn by up to 1.15 times that between rows: no more than 10 degrees, as the arc's did.
+# ends, the facets there turn by up to 1.15 times that between rows: no more than 10 degrees.
 ROW_TURN = 7.5
 
 

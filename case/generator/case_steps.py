@@ -663,12 +663,10 @@ TURN_UNIT = 2 * np.sin(np.radians(MAX_TURN) / 2)  # |d| of MAX_TURN
 # The face's program is solved by HiGHS's dual simplex, as scipy's linprog runs it; its presolve finds some of these
 # programs infeasible that are not. Every row is scaled to its largest coefficient (mm of st), and the solver meets a
 # row to within MET_TOLERANCE: a need the face rests on is met within that, and the rooms count it so. The objective
-# is in mm of st too: the sum of st, each coefficient the shares of its stations. (The mean of st gave coefficients of
-# 1e-6 and less: the dual simplex then met duals too large to take, and the solvers stopped short of the farthest
-# line by up to 0.06 mm summed over a face.) The dual simplex can still end without an answer at its first step
-# (HiGHS's 'Not Set'; measured: 5 of the 1195 programs of the layout at well gaps of 0.5, all of the step between c3
-# and c4; none at defaults or 0.3). Those the primal simplex solves (FALLBACK), which alone stalls on other programs
-# ('Unknown'), so it is only the fallback.
+# is in mm of st too: the sum of st, each coefficient the shares of its stations. Not the mean: its coefficients are so
+# small that the solvers stop short of the farthest line. The dual simplex can still end without an answer at its first
+# step (HiGHS's 'Not Set'). Those programs the primal simplex solves (FALLBACK), which stalls on others ('Unknown'), so
+# it is only the fallback.
 MET_TOLERANCE = 1e-7
 SOLVER = dict(method='highs-ds', options={'presolve': False, 'primal_feasibility_tolerance': MET_TOLERANCE})
 FALLBACK = dict(method='highs-ds', options={**SOLVER['options'], 'simplex_strategy': 4})  # HiGHS's primal simplex
@@ -710,11 +708,10 @@ def solve_face(R, S, least, top, reach, model):
     (turn_rows). It stays within top (where place_face would have it stand) wherever a line can: where none can, it
     goes past top by the least it must, all stations together (e, how far past top at each, summed), and no further
     there. Its objective: as far out as it may stand, the sum of st the greatest. That line is one: no other line has
-    its sum (the dual and the primal simplex and the interior point method find the same). Where the hard rows have no
-    line, the face is refused: then it is placed the same way with every need short by the least amount that lets a
-    line meet them all alike (t, one more variable), so a face that falls short by a little stands where it would
-    have, not elsewhere; where no line keeps its turns at all, the face stays where the model measured it. Returns st
-    and what refuses it: None, 'needs' or 'turn'.
+    its sum. Where the hard rows have no line, the face is refused: then it is placed the same way with every need short
+    by the least amount that lets a line meet them all alike (t, one more variable), so a face that falls short by a
+    little stands where it would have, not elsewhere; where no line keeps its turns at all, the face stays where the
+    model measured it. Returns st and what refuses it: None, 'needs' or 'turn'.
     """
     B, A_line, line_lower, line_upper, _ = line_basis(R, S)
     m = B.shape[1]

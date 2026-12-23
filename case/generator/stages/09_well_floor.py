@@ -1110,13 +1110,12 @@ CAP_ROUND = setting('CAPR', 1.0)
 # The free floor keeps its cover above every board, socket, connector and bend's room (BOARD_COVER, BEND_COVER:
 # all_part_samples), as stage 20's check measures them: a ball of the cover + PART_COVER around each of their points
 # stays under the floor's points, and the flat triangles between the points keep that too, as a point that is above the
-# balls grown by its longest edge does. That is a lower limit in
-# the free floor's own solve. The floor is the ramp eased into the plates and blended under the keycaps, each a rising
-# function of the ramp at each point, so the limit is the ramp that gives the needed floor through both. Under a
-# keycap the floor can rise no higher than the keycap's space: the limit is that height there. Where the smoothest
-# ramp would come lower, it rests on its limit and is as smooth as it can be around it (the active set: points come
-# to rest on the limit where they would pass below it, and are let go where the limit holds them down). The slope and
-# the corner near B are set into the floor after, as their own shapes (below).
+# balls grown by its longest edge does. That is a lower limit in the free floor's own solve. The floor is the ramp
+# eased into the plates and blended under the keycaps, each a rising function of the ramp at each point, so the limit is
+# the ramp that gives the needed floor through both. Under a keycap the floor can rise no higher than the keycap's
+# space: the limit is that height there. Where the smoothest ramp would come lower, it rests on its limit and is as
+# smooth as it can be around it (rest_on_limits, stage 07). The slope and the corner near B are set into the floor
+# after, as their own shapes (below).
 def part_floor(extra):
     """The height that the free floor keeps above to stay each part's cover + extra from it, at each point (-1000:
     no part near). extra: one for all points, or one for each."""
@@ -1186,9 +1185,8 @@ pressed_z = floor_heights.copy()
 pressed_z[below_cap] = soft_minimum(floor_heights[below_cap], cap_z[below_cap], CAP_ROUND)
 pressed_z = np.maximum(np.minimum(pressed_z, cap_z), 0.5)
 
-# A cap's limit ends where its space does. The floor would jump up there along a line that follows the mesh: a row of
-# small teeth. So the depth by which a cap presses the floor down runs out beside it. The boards' cover comes first
-# (board_need).
+# A cap's limit ends where its space does. The floor would jump up there along a line that follows the mesh. So the
+# depth by which a cap presses the floor down runs out beside it. The boards' cover comes first (board_need).
 CAP_RUNOUT = 1.0  # over this width
 
 

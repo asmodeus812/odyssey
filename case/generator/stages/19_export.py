@@ -53,7 +53,6 @@ report_rails()
 case_cover = case_cover + controller_rails
 
 # ---------------------------------------------------------------- fit check (see fit.py)
-# before PARTS: a quick build (run.py, level 2) stops right after it
 fit_check.begin()
 fit_parts = {'case': case, 'palm': palm, 'cover_case': case_cover, 'cover_palm': palm_cover}
 fit_part_names = list(fit_parts)

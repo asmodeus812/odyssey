@@ -291,9 +291,8 @@ def find_c6_lip():
 c6_segments, c6_lip = find_c6_lip()
 
 # Where there is room the bevel is made wider, up to SLOPE_WIDTH from the lip to where it meets the shelf, so that its
-# climb is gentler: beside the innermost column, with or without the inner column. At 13.1 it levels off about 12.3 mm
-# from the lip. It keeps clear of the display window, which needs a flat surface around it, and gets its least width
-# (BEVEL_WIDTH) again at the ends of the lip.
+# climb is gentler: beside the innermost column, with or without the inner column. It keeps clear of the display window,
+# which needs a flat surface around it, and gets its least width (BEVEL_WIDTH) again at the ends of the lip.
 SLOPE_WIDTH = setting('BVWIDE', 13.1)
 WINDOW_CLEARANCE = setting('BVWIN', 3.8)
 EXTENSION_TAPER = setting('BVTAPER', 10.0)
@@ -585,7 +584,7 @@ THUMB_BAND = setting('PBANDT', 3)
 OUTLINE_BAND = setting('PEDGE', 4)
 PALM_RAMP = setting('PRAMP', 3.0)  # at the palm's edges, the pull reaches its full strength over this width
 # In front of the lower thumb keys the slope from their lip needs its whole length (stage 06), so the palm is held fully
-# only from there on. Held closer, it stood up beside T3's outer end as a steep step behind the lip.
+# only from there on. Held closer, it would stand up beside T3's outer end as a steep step.
 SLOPE_BAND = SLOPE_LENGTH - PALM_RAMP
 PALM_CORNER_ROUND = setting('PZR', 6.0)
 # In the band beside the main well, the top climbs from the lip and turns over onto the palm. Beside the well's sides a
@@ -783,9 +782,9 @@ THUMB_LIP_LEVEL = setting('PFALLA', 2 / 3)  # how level the shelf leaves the thu
 
 def fall_to_thumbs():
     """How much the bevel and the shelf come down to the upper thumbs' lip, at each node of them, without the inner
-    column. Carried straight on to that lip they end above it, and the free top had to make up for that within a few
-    millimetres. So the shelf comes down to it over the bevel's whole width, and the bevel with it, by the shelf's share
-    in its height: the inner lip keeps its own. What is added at the lip dies away as
+    column. Carried straight on to that lip they end above it, and the free top would have to make up for that within a
+    few millimetres. So the shelf comes down to it over the bevel's whole width, and the bevel with it, by the shelf's
+    share in its height: the inner lip keeps its own. What is added at the lip dies away as
     (1 - q)^3 (1 + a q + (3 a - 3) q^2),
     q the share of that width: without slope or bend where it ends, and without a bend at the lip.
     """
@@ -1004,7 +1003,7 @@ soften_bevel_ends()
 def lip_radius(xy):
     """The radius of the lip's round near some points: the nearest rim point's. Without the inner column the rim turns
     the corner behind B while its round widens: around the corner's middle the nearest rim points change so fast that
-    the round came out as a fan of ribs. There the thumbs' share is taken at the point itself.
+    the round would come out as a fan of ribs. There the thumbs' share is taken at the point itself.
     """
     nearest = rim_tree.query(xy)[1]
     if INNER_COLUMN:
@@ -1021,9 +1020,8 @@ def lip_radius(xy):
 # BEND_COVER: all_part_samples), as stage 20's check measures them; inside, the floor does (stage 09). That is a lower
 # limit in the solve itself: a node stays above every ball of the cover + PART_COVER around their points, grown by one
 # square of the grid so that the top between the nodes does too, plus the depth that the rounds of the edges take off
-# there. Where the smoothest top would come lower, it
-# rests on that limit and bends as little as it can around it (the active set: nodes come to rest on the limit where
-# they would pass below it, and are let go where the limit holds them down).
+# there. Where the smoothest top would come lower, it rests on that limit and bends as little as it can around it
+# (rest_on_limits).
 CLEARANCE_REACH = PART_COVER + COARSE_STEP
 board_points, board_covers = all_part_samples()
 
@@ -1145,8 +1143,7 @@ def make_top_solver():
 # or down toward the palm or the shelf: the same ripple. There the heights continue the top's slope and bend, measured
 # across the lip's round (half and all of OPENING_ROUND out of the openings, where the main well's quarter round
 # meets the top), for CONTINUE_REACH into the openings, as at the outline. Continuing the bend alone (level at the rim)
-# left a kink at the rim wherever the top leaves it sloping; the coarse grid rounded that kink by where the slanted rim
-# crossed it, a ripple along the crest.
+# would leave a kink at the rim wherever the top leaves it sloping, and so a ripple along the crest.
 SLOPE_BASE = setting('OCD', 2.0)  # the slope is measured over this distance in from the outline
 SLOPE_SMOOTHING = setting('OCSIG', 3.0)
 CONTINUE_REACH = setting('OCEXT', 3.0)  # and continued for this distance past the held edge
@@ -1606,9 +1603,8 @@ def c6_lip_ease(Q):
 # (lip_round_on_slope).
 # So the whole width and length that the case has there goes into one even slope.
 # Left alone the sheet would tip over the lip at once, as steep there as anywhere. The lip is where the thumb rests, so
-# there the sheet leaves it level: it may fall by no more than LIP_FALL. That is level as far as a print can show it:
-# over the depth of the lip's edge (OPENING_ROUND) it falls 0.08 mm, less than half a layer. Round the corner outside N,
-# where the lip itself falls beside N (thumb_corner_lip, stage 06), it may fall as the lip does.
+# there the sheet leaves it level: it may fall by no more than LIP_FALL, too little for a print to show. Round the
+# corner outside N, where the lip itself falls beside N (thumb_corner_lip, stage 06), it may fall as the lip does.
 LIP_FALL = setting('PLIPFALL', 3.0)  # degrees
 SLOPE_STEP = 0.25  # the sheet's grid, along the thumbs and across
 LIP_EVERY = max(int(SLOPE_STEP / rim_step), 1)  # the rim points that the sheet's fall is read at, a grid step apart

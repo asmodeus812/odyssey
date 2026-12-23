@@ -39,18 +39,15 @@ pinky_stagger = 4.0       # mm   how far c0 and c1 move towards you (below 0: aw
 pinky_number_row_back = 0.0  # mm   how far c0r0 and c1r0 move straight back, at most until level with c2r0; the
                           #      case between them and c0r1 / c1r1 becomes a bridge. inputs says which values work
 well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of each column move together (or apart)
-                          #      until the nearest two keycaps of the column are this far apart: from the profile's
-                          #      least gap (0.3 for all) to 1.2, or less where a layout cannot move its rows that
-                          #      far apart (inputs says what to change). The columns stay where they are. Like
-                          #      every [layout] change it needs new key-well boards: inputs, then build pcb (about
-                          #      half an hour, the boards are routed again), then order the new boards from bin/pcb/. Boards
-                          #      made or ordered for another spacing do not fit
+                          #      until the nearest two keycaps of the column are this far apart: 0.3 to 1.2, or
+                          #      less where a layout cannot move its rows that far apart (inputs says what to
+                          #      change). The columns stay where they are. Boards made for another spacing do not fit
 # well_column_gap = 0.6   # mm   default: 0.6 for oem and cherry, 0.9 for dsa, whose caps are wider at the top.
                           #      0 keeps the measured spacing. Else, after the rows, the columns move sideways together
                           #      (or apart) until the nearest two keycaps of neighbouring columns are this far apart,
                           #      or something holds them first (inputs says what): from 0.3 (dsa: 0.9) to
                           #      2.2. c3 stays. A gap needs a key_clearance of about half of it (the openings of c0
-                          #      and c1 must meet), and new key-well boards, as well_row_gap
+                          #      and c1 must meet)
 
 # -- thumb keys
 thumb_distance = 0.0      # mm   how much further the thumb keys sit from the key well. 0 is as close as they fit
@@ -59,10 +56,9 @@ thumb_turn = 3.0          # deg  how far the thumb keys turn, seen from above, a
                           #      the left half), below 0 it moves back. The case's side beside them stays straight
                           #      and moves out as far as they need: the case and palm rest get a little wider
 thumb_curve = 0.0         # deg  how much more each of them slopes down to the inner side than the one before
-thumb_spacing = 0.3       # mm   least gap between the caps of neighbouring thumb keys, all five, pressed or not, as they
-                          #      are curved and tilted: 0.3 to 4. Where the parts below hold two caps farther apart, they
-                          #      stay farther apart. N stays; T2, T3 and the upper keys move to it (the cluster moves
-                          #      away from the key well only where T3 would come too close)
+thumb_spacing = 0.3       # mm   least gap between the caps of neighbouring thumb keys, pressed or not: 0.3 to 4. The
+                          #      parts below can hold two caps farther apart. N stays; T2, T3 and the upper keys move
+                          #      to it (the cluster moves away from the key well only where T3 would come too close)
 upper_thumb_tilt = 4.0    # deg  how much the two upper thumb keys tilt towards you
 upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front of them: 0 to 4. The least that
                           #      builds depends on thumb_spacing and thumb_curve: 2.6 at the defaults, the layout says it
@@ -77,11 +73,10 @@ inner_column = false      # the inner column: the 3 keys beside 5, T and G. fals
                           #      thumbs sits lower and slopes less, and the case is lower at its back inner corner.
                           #      The other keys no longer make room for it: run inputs (see [layout]), then
                           #      `build pcb` makes the key-well board without it too
-board_bend = "tight"      # how tightly the boards may bend between two keys: "tight" to a radius of 9.5 mm, what a
-                          #      printed board has been bent to, and it works; "safe" to 16.7 mm, to be cautious. The
-                          #      default layout needs "tight": its tightest strip, between the Z-row keys of the R
-                          #      and T columns, bends to 16.4 mm. inputs and build pcb name the tightest strip, and stop
-                          #      if one bends tighter than this allows. It moves no keys
+board_bend = "tight"      # how tightly the boards may bend between two keys: "tight" to a radius of 9.5 mm, which a
+                          #      printed board takes; "safe" to 16.7 mm, to be cautious. The default layout needs
+                          #      "tight". inputs and build pcb name the tightest strip, and stop if one bends tighter
+                          #      than this allows. It moves no keys
 
 # -- palm rest
 # The front heights are measured from the key datum: the desk, when the keys are not lifted. The keys rise with a thicker
@@ -100,8 +95,7 @@ palm_inner_slope = 8.0    # deg  how steeply the front half of the palm falls fr
                           #      to the thumbs, it follows the edge of their opening
 split_offset = 8.0        # mm   distance from the thumb openings forward to the seam between case and palm rest: 0 to
                           #      20, and at least what the cover screws beside the seam need, 5.8 with the default
-                          #      layout: less, the build stops and says the least. It only says where the two parts are
-                          #      cut: their shape together stays the same
+                          #      layout: less, the build stops and says the least. Moves only the cut
 split_chamfer = 0.8       # mm   45 deg chamfer on both visible edges of the seam: 0 to 2
 palm_corner_radius = 25.0 # mm   radius of the front-pinky palm corner (the front-inner corner is 1.25 x this): 1 to 40
 
@@ -160,10 +154,8 @@ rim_back = 5.0            # mm   height of the back lip (number row) above the p
 rim_thumb = 4.5           # mm   how high the lip around the thumb keys stands above their plates, all around them: 0 to
                           #      6.0 (more makes a groove behind it, toward the shelf). It stands beside their keycaps,
                           #      key_clearance outside each cap's outline, so a pressed cap never comes down on it. Where
-                          #      the case behind them is higher, that sets it. In front of the thumbs and beside N
-                          #      the top runs from the lip to the palm rest in one smooth slope. For that, the lip ends
-                          #      at the same height at N's front outer corner whatever you set here: a high lip comes
-                          #      down to it, a low one climbs to it. The palm rest stays as it is
+                          #      the case behind them is higher, that sets it. At N's front outer corner the lip has
+                          #      the same height whatever you set here. The palm rest stays as it is
 keycap_height = 16.0      # mm   height of the keycap space kept free above each switch plate: 10 to 18
 
 # -- outline

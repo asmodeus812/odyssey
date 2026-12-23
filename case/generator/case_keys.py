@@ -83,7 +83,7 @@ def cap_outline(key, profile, cap_top, clearance):
     return MultiPoint(key_to_world(key, cap_corners(key, profile, cap_top, clearance, 0.0))[:, :2]).convex_hull
 
 
-# Between the opening of a thumb key and that of a key-well key, the case keeps a fin at least FIN_MIN thick (rule R19).
+# Between the opening of a thumb key and that of a key-well key, the case keeps a fin at least FIN_MIN thick.
 # odyssey.py check_openings refuses a key_clearance that leaves less, and thumbs.py moves the thumb keys out where the
 # fin on their final places would be thinner: both measure it here, on the openings the stages cut.
 FIN_MIN = 0.4

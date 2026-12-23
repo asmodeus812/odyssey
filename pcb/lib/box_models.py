@@ -4,7 +4,7 @@ the nice!nano on its sockets.
 
 It is an approximation (outline and height only) for renders and clearance
 checks, not mechanical CAD. From the controller base design (CC BY 4.0, see
-README, Credits and licences), output paths changed, other models left out.
+pcb/controller/LICENSE), output paths changed, other models left out.
 
 Usage:  python3 pcb/lib/box_models.py [OUT_ROOT]   (plain python, no KiCad needed)
   -> pcb/controller/lib/nice_nano_v2.wrl

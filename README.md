@@ -19,12 +19,12 @@ the back wall and has a window for an optional 0.91" OLED display. The case is r
 - [assembled](bin/case/odyssey_assembled_L.glb)
 - [exploded](bin/case/odyssey_exploded_L.glb)
 
-They keep every triangle of the printed parts and are Draco-compressed: a viewer needs the `KHR_draco_mesh_compression`
-extension, as Blender, three.js and most viewers have.
+They are Draco-compressed: a viewer needs the `KHR_draco_mesh_compression` extension, as Blender, three.js and most
+viewers have.
 
 ## What you need
 
-Quantities are for the whole keyboard, both halves together. "Open" marks a detail that isn't settled yet.
+Quantities are for the whole keyboard, both halves together.
 
 ### Boards to order
 
@@ -117,9 +117,8 @@ systemd) stops it at 12 GB, before it can freeze your computer.
 ```
 
 This makes a [test rig](#try-a-layout-on-a-test-rig) to try the layout with real switches and keycaps: printed arches
-that hold the keys, and a stand. The parts go to `bin/rig/`, in about a minute; `--config FILE` makes it for another
-settings file; if its keys sit elsewhere, placing them first takes 10 to 20 minutes more, or up to twice that if the
-boards bend less with other links between the columns.
+that hold the keys, and a stand. The parts go to `bin/rig/`, in about a minute. `--config FILE` makes it for another
+settings file; if its keys sit elsewhere, placing them first takes 10 to 40 minutes more.
 
 ### Move the keys
 
@@ -146,20 +145,19 @@ columns, `rt` the R, T and inner columns. Their angles are those of each row to 
 | ----------------------- | ------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `curve_ps`              | 50, 25, 16, 32      | 25 to 50, 5 to 30, 0 to 25, 10 to 40 | How far the keys of both pinky columns tilt up toward the home row, row by row: `[number row, Q row, Z row, bottom row]`. Each number turns only its own row; the keys beyond it turn with it and keep their gap to it. The board joins the Q column's Z-row key to the W column's bottom-row key, so those rows of `curve_ps` and `curve_we` must stay alike: `inputs` says which row to change when they don't | Pinkies that curl                                                    |
 | `curve_we`              | 46, 24, 14.1, 27.93 | as `curve_ps`                        | The same for the W and E columns                                                                                                                                                                                                                                                                                                                                                                                 | Ring and middle fingers that curl                                    |
-| `curve_rt`              | 48, 24, 14.1, 28.58 | as `curve_ps`                        | The same for the R, T and inner columns. T has no bottom-row key, the inner column only the number, Q and home rows. `roll_c4` and `roll_c5` then tilt them into the well, which takes up to 1.1 off the T column's tilts                                                                                                                                                                                        | Index fingers that curl                                              |
+| `curve_rt`              | 48, 24, 14.1, 28.58 | as `curve_ps`                        | The same for the R, T and inner columns. T has no bottom-row key, the inner column only the number, Q and home rows. `roll_c4` and `roll_c5` then tilt them into the well                                                                                                                                                                                                                                        | Index fingers that curl                                              |
 | `roll_c4`               | 5                   | 0 to 8                               | How far the R column tilts sideways, inner edge up. The T and inner columns tilt with it                                                                                                                                                                                                                                                                                                                         | Index fingers that meet the inner columns at an angle                |
 | `roll_c5`               | 10                  | 4 to 14                              | How far the T column tilts in total. With a large `curve_rt` the T and inner columns can touch, and the layout stops                                                                                                                                                                                                                                                                                             | Index fingers that reach far in to the T column                      |
 | `c6_counter_roll`       | 0                   | -2 to 15                             | How far the inner column tilts back towards level. At 0 its keys stand to 5, T and G as those stand to 4, R and F: tilted by the same angle again and turned the same way. More makes it flatter                                                                                                                                                                                                                 |
 | `pinky_stagger`         | 4                   | -2 to 6                              | How far the outer pinky and Q columns move towards you, without turning. They rise as they come closer, about 0.3 mm per mm. Below 0 they move away and down                                                                                                                                                                                                                                                     | Short pinkies, or long ones (below 0)                                |
 | `pinky_number_row_back` | 0                   | 0 to 21.88                           | How far the number-row keys of the outer pinky and Q columns move straight back. With the defaults at most 7.2; `inputs` says the limit for other settings                                                                                                                                                                                                                                                       | Pressing the pinky columns' number-row keys with the ring finger     |
-| `well_row_gap`          | 0.6                 | 0, or 0.3 to 1.2                     | Least gap between keycaps in a column; the rows move to it. 0 keeps the measured spacing. If it is too much for the other settings, `inputs` says what to change                                                                                                                                                                                                                                     | Short fingers (rows closer), or fingertips that catch the next row   |
+| `well_row_gap`          | 0.6                 | 0, or 0.3 to 1.2                     | Least gap between keycaps in a column; the rows move to it. 0 keeps the measured spacing. If it is too much for the other settings, `inputs` says what to change                                                                                                                                                                                                                                                 | Short fingers (rows closer), or fingertips that catch the next row   |
 | `well_column_gap`       | 0.6, 0.9 for "dsa"  | 0, or 0.3 ("dsa": 0.9) to 2.2        | Least gap between keycaps of neighbouring columns; the columns move sideways to it. 0 keeps the measured spacing. Needs a `key_clearance` of at least about half of it; the build says the least                                                                                                                                                                                                                 | Narrow hands (columns closer), or fingers that catch the next column |
 
 #### Thumb keys
 
 The lower row is `T3`, `T2` and `N`, from the key well inwards; `U2` and `U3` sit behind `T2` and `N`, as close as the
-case between their keycap openings and the thumb board below them allow, with room for the board to go into the case, at
-every `thumb_key_size`.
+case and the thumb board allow.
 
 | Setting              | Default | Range    | What it does                                                                                                                                                                                                                                                            | Usage                                                                 |
 | -------------------- | ------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -224,11 +222,11 @@ and `board_bend` only how tightly the boards may bend. Lengths are in mm.
 
 #### Columns
 
-| Setting        | Default | Range             | What it does                                                                                                                                                                                                                                                                                                                                                                                         | Usage                                                            |
-| -------------- | ------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `outer_column` | true    | true or false     | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The other keys no longer make room for them, and the key-well board is made without them: run `inputs`, then `build pcb`                                                                                                                                          | Hands that never use the outer column                            |
-| `inner_column` | false   | true or false     | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The other keys make room for them, and the key-well board is made with them: run `inputs`, then `build pcb`                                                                                                                                                                                        | More keys for the index finger                                   |
-| `board_bend`   | "tight" | "safe" or "tight" | How tightly the boards may bend between two keys. "tight": to a radius of 9.5 mm, what a printed board has been bent to, and it works. "safe": to 16.7 mm. The default layout needs "tight": its tightest strip, between the Z-row keys of the R and T columns, bends to 16.4 mm. `inputs` and `build pcb` name the tightest strip, and stop if one bends tighter than this allows. It moves no keys | "safe": to be cautious, with a layout that bends the boards less |
+| Setting        | Default | Range             | What it does                                                                                                                                                                                                                                                                            | Usage                                                            |
+| -------------- | ------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `outer_column` | true    | true or false     | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The other keys no longer make room for them, and the key-well board is made without them: run `inputs`, then `build pcb`                             | Hands that never use the outer column                            |
+| `inner_column` | false   | true or false     | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The other keys make room for them, and the key-well board is made with them: run `inputs`, then `build pcb`                                                                           | More keys for the index finger                                   |
+| `board_bend`   | "tight" | "safe" or "tight" | How tightly the boards may bend between two keys. "tight": to a radius of 9.5 mm, which a printed board takes. "safe": to 16.7 mm. The default layout needs "tight". `inputs` and `build pcb` name the tightest strip, and stop if one bends tighter than this allows. It moves no keys | "safe": to be cautious, with a layout that bends the boards less |
 
 #### Palm rest
 
@@ -410,8 +408,6 @@ half) and press Tab for the left half, or \ for the right half. Both halves must
 These keys are in the outer column: without it (`outer_column = false`), move them before you close the case, see
 [Change the keymap](#change-the-keymap).
 
-To change the keymap, see [Change the keymap](#change-the-keymap).
-
 ### Display options
 
 For these you build the firmware yourself.
@@ -429,8 +425,8 @@ For these you build the firmware yourself.
 and for the right half, and the right half in flipped portrait. Add `CONTROLLER=puchi_ble` to any `make` in `firmware/`
 to build for the Puchi-BLE controller.
 
-The builds apply the fixes in `firmware/config/patches/zmk/` to ZMK until ZMK has them: one keeps the lighting's on /
-off apart from its idle auto-off, which ZMK would save as your own choice, so the LEDs stayed off after idle.
+The builds apply the patch in `firmware/config/patches/zmk/` to ZMK, so that the LEDs come back on after they switched
+off when idle.
 
 ## Assemble
 

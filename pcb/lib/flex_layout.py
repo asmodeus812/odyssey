@@ -34,9 +34,8 @@ MAX_SLIVER_AREA = 4.0  # mm2: smaller holes between joints and islands are fille
 LIP_W, LIP_OUT, LIP_KEEP = 4.0, 1.5, 0.5
 
 # board_bend in [case]: the tightest bend allowed for a strip of board between two keys, rad/mm. "safe": a radius of
-# 16.7 mm, about 14 degrees over 4.2 mm, to be cautious. "tight", the default: 9.5 mm, what a printed board has been
-# bent to, and it works. The keys do not move for it: the key layout has a rule of its own (pcb/well/geom.py
-# spacing_kappa)
+# 16.7 mm, about 14 degrees over 4.2 mm, to be cautious. "tight", the default: 9.5 mm, which a printed board takes. The
+# keys do not move for it: the key layout has a rule of its own (pcb/well/geom.py spacing_kappa)
 BOARD_BENDS = {'safe': 0.06, 'tight': 1 / 9.5}
 BOARD_BEND_DEFAULT = 'tight'
 BOARD_BEND = os.environ.get('BOARD_BEND', BOARD_BEND_DEFAULT)  # the build passes board_bend on

@@ -2,9 +2,9 @@
 # route.sh well|thumbs|controller L|R: draw the copper tracks of a board that build.sh has made, then run KiCad's
 # checks. If the router leaves tracks that touch, repair.py reroutes those.
 # RESUME=1 goes on from the last tracks. ITERS: the router's most passes. PF_DEADLINE: its time, in seconds.
-# PF_GROUP: the nets it routes at the same time (route_pf.py): 8 on the key-well boards, and one at a time
-# on the thumb boards, whose 19 nets don't settle in groups (and take a minute anyway), and on the controller
-# boards (10 s). PF_RES: its grid step, mm. PF_VIA: the price of a via; a higher one gives fewer of them.
+# PF_GROUP: the nets it routes at the same time (route_pf.py): 8 on the key-well boards (16 don't settle), and one at a
+# time on the thumb boards, whose nets don't settle in groups, and on the controller boards. PF_RES: its grid step, mm.
+# PF_VIA: the price of a via; a higher one gives fewer of them.
 # The key-well boards stop by passes, so that a slow machine makes the same board; their times only end a hang.
 # PY: a python with numpy, shapely, scipy and trimesh
 set -eu

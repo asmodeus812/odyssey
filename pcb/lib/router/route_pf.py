@@ -31,9 +31,7 @@ way on the board as the group found it, and then they are laid in turn. They don
 new routes, so two of them may want the same cells; the next pass sorts that out like any other
 overlap, as it puts no two nets that overlap each other in one group (groups()). GROUP is a fixed
 number, not the number of cores, so every computer makes the same board: more cores only make it
-sooner. Larger groups overlap more and stop settling: 8 cuts the key-well boards' time to a third or
-less, 16 doesn't settle there, and the thumb boards' 19 nets settle only one at a time (route.sh
-gives each board its own).
+sooner. Larger groups overlap more and stop settling: route.sh gives each board its own number.
 
 The price of a cell is (1 + history) * (1 + pressure * occupancy):
   occupancy  how many other nets are too close to the cell now
