@@ -85,10 +85,11 @@ board_bend = "tight"      # how tightly the boards may bend between two keys: "t
 palm_length = 85.0        # mm   palm rest length in front of the lowest key: 70 to 100
 palm_front_height = 28.7  # mm   palm height at the front edge, under the apex: 20 to 40
 palm_front_pinky_height = 20.4  # mm   palm height at the front-pinky corner: 12 to 40
-palm_apex_height = 1.4    # mm   palm height at its highest point (in front of the main thumb key), above the edge of the
-                          #      thumb opening there: 0 to 3.9. It stays below the thumb keycaps
-palm_apex_offset = -9.5   # mm   how far the palm's ridge, which starts at that point, is to the inner side of the middle of the
-                          #      main thumb key (below 0: to the pinky side): -25 to 10
+palm_apex_height = 1.4    # mm   how high the palm's ridge starts, above the edge of the thumb opening: 0 to 3.9.
+                          #      It stays below the thumb keycaps. In front of the thumb keys the top comes down to
+                          #      their lip, so the highest spot is beside the main thumb key, to the pinky side
+palm_apex_offset = -9.5   # mm   how far the start of that ridge is to the inner side of the main thumb key's middle
+                          #      (below 0: to the pinky side): -25 to 10
 palm_inner_slope = 8.0    # deg  how steeply the front half of the palm falls from that ridge to the inner side: 3 to 12. Nearer
                           #      to the thumbs, it follows the edge of their opening
 split_offset = 8.0        # mm   distance from the thumb openings forward to the seam between case and palm rest: 0 to
@@ -153,9 +154,10 @@ rim_back = 5.0            # mm   height of the back lip (number row) above the p
 rim_thumb = 4.5           # mm   how high the lip around the thumb keys stands above their plates, all around them: 0 to
                           #      6.0 (more makes a groove behind it, toward the shelf). It stands beside their keycaps,
                           #      key_clearance outside each cap's outline, so a pressed cap never comes down on it. Where
-                          #      the case around them is higher, that sets it. In front of the thumbs and beside N
-                          #      the top falls from the lip to the palm rest in one smooth slope. For that, a high lip
-                          #      comes down toward N's front outer corner. The palm rest stays as it is
+                          #      the case behind them is higher, that sets it. In front of the thumbs and beside N
+                          #      the top runs from the lip to the palm rest in one smooth slope. For that, the lip ends
+                          #      at the same height at N's front outer corner whatever you set here: a high lip comes
+                          #      down to it, a low one climbs to it. The palm rest stays as it is
 keycap_height = 16.0      # mm   height of the keycap space kept free above each switch plate: 10 to 18
 
 # -- outline

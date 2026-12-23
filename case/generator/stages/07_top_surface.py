@@ -53,6 +53,8 @@ import thumb_slope  # the slope between the upper thumb keys and B, shared with 
 from edgeband import roll
 from scipy.interpolate import CubicHermiteSpline, make_lsq_spline
 from scipy.ndimage import maximum_filter, minimum_filter1d
+from scipy.optimize import nnls
+from scipy.sparse.linalg import splu
 from shapely.ops import substring
 
 # ---------------------------------------------------------------- small helpers
@@ -833,8 +835,8 @@ rim_lip_share = find_lip_share()
 # radius): the depth it takes off beside the edge follows the bend about evenly. A round reaches no farther than the
 # free top beside the rim, to the nearest held surface or the outline, so that the palm and the shelf don't move, nor
 # past the top that another stretch of the rim owns (own_top_reach: behind the upper thumbs, halfway to the inner
-# column's lip), where that lip's own round would cut it off as a step. In front of the thumbs and beside N the top is
-# the slope's (below), which has its lip's edge in it.
+# column's lip), where that lip's own round would cut it off as a step. In front of the thumbs the round runs out toward
+# N, with the same radius all the way (stage 06's thumb_round_share); the slope (below) starts lower there instead.
 THUMB_LIP_ROUND = setting('RLT', 100.0)
 
 
@@ -845,19 +847,24 @@ def rim_outward():
     return np.where(shapely.contains_xy(joined_opening, probe[:, 0], probe[:, 1])[:, None], -normal, normal)
 
 
-# The slope in front of the lower thumb keys and beside N (made below, as one sheet): from the lip out to slope_end_y in
-# front (stage 06) and to the case's side, from where the lip is straight in front of T3 to the back edge of N's
-# keycap.
-slope_left_at = (shapely.get_coordinates(thumb_opening.exterior) @ thumb_side_normal).min() + CONVEX_ROUND
-slope_edge_at = float((np.asarray(CAP_OUTLINES['T3'].exterior.coords) @ thumb_side_normal).max()) - CAP_CLEARANCE
+# The slope round the lower thumb keys (made below, as one sheet): between their lip and slope_end_y in front (stage
+# 06), between N's lip and the case's side, back to the back edge of N's keycap, and beside T3, where the palm rest's
+# crest comes down to the thumbs. There it starts where the thumbs' lip begins to have a share in the key well's (stage
+# 06's thumb_share). The crest's height does not depend on rim_thumb, so the lower the lip, the farther the crest has to
+# come down: where that start would leave too little room for it, the slope starts farther out. The crest comes down
+# over a crown and a hollow, each half of the way.
+SLOPE_BEND = 25.0  # beside T3 the crest comes down with bends of this radius or wider, mm
+t3_corner = np.flatnonzero(on_thumb_edge)[np.argmin(rim_points[on_thumb_edge, 0])]
+crest_falls = max(apex_height() - rim_z[t3_corner], 0)
+slope_start_x = min(
+    float(rim_points[thumb_share > 0, 0].min()),
+    float(rim_points[t3_corner, 0]) - 2 * np.sqrt(SLOPE_BEND * crest_falls),
+)
 corner_cap_back = (corner_cap @ thumb_side_dir).max() - CAP_CLEARANCE
 slope_back_y = float((outer_edge * thumb_side_normal + corner_cap_back * thumb_side_dir)[1])
-right_of_t3 = shapely.Polygon([
-    (slope_left_at + a) * thumb_side_normal + b * thumb_side_dir
-    for a, b in ((0, -1e3), (1e3, -1e3), (1e3, 1e3), (0, 1e3))
-])
-front_slope_region = (
-    case_outline.difference(joined_opening) & right_of_t3 & shapely.box(-1e3, slope_end_y, 1e3, slope_back_y)
+front_slope_region = case_outline.difference(joined_opening) & shapely.union(
+    shapely.box(slope_start_x, slope_end_y, 1e3, slope_back_y),
+    shapely.box(slope_start_x, slope_end_y, CAP_OUTLINES['T3'].centroid.x, main_opening.centroid.y),
 )
 
 
@@ -880,7 +887,7 @@ def find_free_reach():
     points = shapely.points(rim_points)
     window = int(CREST_SMOOTHING / rim_step)
     lowest = np.minimum.reduce([
-        shapely.distance(palm_region.difference(front_slope_region), points),
+        shapely.distance(palm_region, points),
         shapely.distance(shelf_region, points),
         shapely.distance(case_outline.exterior, points),
         own_top_reach(),
@@ -1492,8 +1499,8 @@ def c6_lip_ease(Q):
 # ---------------------------------------------------------------- the slope in front of the thumbs
 # In front of the lower thumb keys and beside N the top is one sheet: the smoothest one (least bending) that starts on
 # the thumbs' lip and takes over the height and slope of what stays around it: the palm rest at slope_end_y, the case's
-# side, the top behind N's keycap and, past T3, the top in front of the key well, which passes into it over the width of
-# T3's keycap. The lip's rounded edge is part of it.
+# side, the top behind N's keycap, and in front of the key well the palm rest's crest. The lip's round is taken off it
+# (lip_round_on_slope).
 # So the whole width and length that the case has there goes into one even slope.
 # Left alone the sheet would tip over the lip at once, as steep there as anywhere. The lip is where the thumb rests, so
 # there the sheet leaves it level: it may fall by no more than LIP_FALL. That is level as far as a print can show it:
@@ -1501,8 +1508,9 @@ def c6_lip_ease(Q):
 # where the lip itself falls beside N (thumb_corner_lip, stage 06), it may fall as the lip does.
 LIP_FALL = setting('PLIPFALL', 3.0)  # degrees
 SLOPE_STEP = 0.25  # the sheet's grid, along the thumbs and across
+LIP_EVERY = max(int(SLOPE_STEP / rim_step), 1)  # the rim points that the sheet's fall is read at, a grid step apart
 EDGE_HOLD = 1e6  # how firmly the lip and the outline hold the sheet, against its bending
-SLOPE_ROUNDS = 40  # the most rounds that finding where the sheet leaves the lip at LIP_FALL may take
+SLOPE_OUT = 0.5  # the most that the sheet may stand above or below the heights it is made from, mm
 
 
 def on_front_slope(xy):
@@ -1526,6 +1534,12 @@ def lip_rounded_top(xy):
     """The solved top with the lips' rounds, at plan points."""
     lip = roll(shapely.distance(joined_opening, shapely.points(xy)), lip_radius(xy), OPENING_ROUND)
     return solved_top(xy) - lip * rim_lip_share[rim_tree.query(xy)[1]]
+
+
+def lip_round_on_slope(xy):
+    """How much the lip's round takes off the slope at plan points."""
+    lip = roll(shapely.distance(joined_opening, shapely.points(xy)), lip_radius(xy), OPENING_ROUND)
+    return lip * (rim_lip_share * thumb_round_share)[rim_tree.query(xy)[1]]
 
 
 def bends_between(axis_x, axis_y, used):
@@ -1566,15 +1580,15 @@ def build_front_slope():
     used = inside | past_edge
     free = on_front_slope(xy) | past_edge
     z = np.zeros(len(xy))
-    z[~free & used] = lip_rounded_top(xy[~free & used])
+    z[~free & used] = lip_rounded_top(xy[~free & used]) + lip_round_on_slope(xy[~free & used])
     bending = bends_between(across, back, used)
     # on the lip, and out from it by one step
     on_grid = rim_points @ axes
-    lip = np.flatnonzero(on_thumb_edge & within(on_grid, across, back))
+    lip = np.flatnonzero(within(on_grid, across, back))
     outward = rim_outward()[lip]
     at_lip = read_grid(across, back, *on_grid[lip].T)
     fall = at_lip - read_grid(across, back, *((rim_points[lip] + SLOPE_STEP * outward) @ axes).T)
-    lip_z = (rim_z - OPENING_ROUND * rim_lip_share)[lip]
+    lip_z = (rim_z - OPENING_ROUND * rim_lip_share * (1 - thumb_round_share))[lip]
     level = np.tan(np.radians(LIP_FALL))
     most = level + np.maximum(thumb_corner_fall[lip] - level, 0) * np.maximum(-(outward @ thumb_side_dir), 0)
     may_tip = on_front_slope(rim_points[lip] + SLOPE_STEP * outward)
@@ -1583,20 +1597,25 @@ def build_front_slope():
     at_edges = sparse.vstack([at_lip, read_grid(across, back, *(side @ axes).T)])
     height = np.r_[lip_z, top_spline.ev(side[:, 1], side[:, 0])]
     matrix = (bending.T @ bending + EDGE_HOLD * at_edges.T @ at_edges).tocsr()
-    # where it would tip over the lip faster than that, it is held to it (found by turns: the more points are held, the
-    # fewer are left that tip)
-    tips = np.zeros(len(lip), bool)
-    for _ in range(SLOPE_ROUNDS):
-        held_fall = fall[tips]
-        equations = (matrix + EDGE_HOLD * held_fall.T @ held_fall).tocsr()
-        given = EDGE_HOLD * (at_edges.T @ height + held_fall.T @ (most[tips] * SLOPE_STEP))
-        z[free] = spsolve(equations[free][:, free].tocsc(), given[free] - equations[free][:, ~free] @ z[~free])
-        now = tips | may_tip & (fall @ z > (most + 1e-4) * SLOPE_STEP)
-        if (now == tips).all():
-            break
-        tips = now
-    else:
-        sys.exit('the slope in front of the thumbs did not settle in %d rounds (stage 07)' % SLOPE_ROUNDS)
+    given = EDGE_HOLD * at_edges.T @ height
+    solve = splu(matrix[free][:, free].tocsc()).solve
+    z[free] = solve(given[free] - matrix[free][:, ~free] @ z[~free])
+    # Where it would tip over the lip faster than that, the lip holds it to it. A lip can only hold it up, so these
+    # forces are never negative, and they are the least that do it (nnls).
+    fall, most = fall[may_tip][::LIP_EVERY], most[may_tip][::LIP_EVERY] * SLOPE_STEP
+    moved = solve(fall[:, free].T.toarray())  # by a force of 1 at each of those points
+    pull = np.linalg.cholesky(fall[:, free] @ moved + 1e-9 * np.eye(len(most)))
+    z[free] -= moved @ nnls(pull.T, np.linalg.solve(pull, fall @ z - most))[0]
+    # Between the heights it is made from, a sheet stays near them. Thrown far out by a step in them, it is no top.
+    beside = lambda at: shapely.distance(front_slope_region, shapely.points(at)) <= 2 * SLOPE_STEP
+    made_from = np.r_[height[beside(np.r_[rim_points[lip], side])], z[~free & used & beside(xy)]]
+    sheet = z[inside & free]
+    out = max(sheet.max() - made_from.max(), made_from.min() - sheet.min())
+    if out > SLOPE_OUT:
+        sys.exit(
+            'rim_thumb is %g, but with it the top round the lower thumb keys would stand %.1f mm above or below all'
+            ' that it joins: choose another rim_thumb' % (RIM_THUMBS, out)
+        )
     # the points it doesn't use take the nearest height, so that the spline through the table stays calm there
     nearest = cKDTree(xy[used]).query(xy[~used])[1]
     z[~used] = z[used][nearest]
@@ -1607,14 +1626,8 @@ front_slope_sheet = build_front_slope()
 
 
 def front_slope_z(xy):
-    """The slope's height at plan points on it, with the lip's edge, without the round of the outline's. In front of T3
-    the top beside it passes into the sheet, over the keycap's width."""
-    across = xy @ thumb_side_normal
-    beside = smoothstep(np.clip((slope_edge_at - across) / (slope_edge_at - slope_left_at), 0, 1))
-    z = front_slope_sheet.ev(xy @ thumb_side_dir, across)
-    near = np.flatnonzero(beside > 0)
-    z[near] += beside[near] * (lip_rounded_top(xy[near]) - z[near])
-    return z
+    """The slope's height at plan points on it, with the lip's round, without the round of the outline's."""
+    return front_slope_sheet.ev(xy @ thumb_side_dir, xy @ thumb_side_normal) - lip_round_on_slope(xy)
 
 
 # ---------------------------------------------------------------- rounded edges

@@ -85,11 +85,15 @@
 - The case generator takes the controller board's size and the places of its parts from
   `pcb/controller/controller_layout.py`, which the board is made from.
 - The controller boards' tracks are drawn by the router of the other boards, in about 10 seconds each.
-- The case's top around the lower thumb keys is one even slope: in front of all three, round `N`'s front outer corner
-  and beside `N`, from their lip to the palm rest, the case's side and the shelf. It leaves the lip level. It replaces
-  the fall that was steepest near the lip and left a dent in front of `N` with the inner column. The lip comes down
-  toward `N`'s front outer corner, by up to 0.8 mm at the default `rim_thumb`, and rises from there along `N` in one
-  curve.
+- The case's top around the lower thumb keys is one even slope: beside `T3`, in front of all three, round `N`'s front
+  outer corner and beside `N`, from their lip to the palm rest, the case's side and the shelf. It leaves the lip level.
+  It replaces the fall that was steepest near the lip, stood up as a bump at `T3`'s front corner and left a dent in
+  front of `N` with the inner column. The crest of the palm rest comes down to the thumb keys from beside `T3` on, so
+  the highest spot is there, no longer in front of `T3`.
+- In front of the thumb keys their lip stands `rim_thumb` above their plates. The case behind them no longer lifts it
+  there: it did so in a wave between `T3` and `T2`, the more the smaller `rim_thumb` was. The lip's corner outside `N`
+  has the same height whatever `rim_thumb` is: at the default the lip comes down to it by 1.1 mm, a low lip climbs to
+  it. From there it rises along `N` in one curve.
 - `split_offset` is the distance from the thumb openings to the seam between case and palm rest, 8 mm by default. It was
   the least distance, 7 mm by default, and the seam moved forward where a cover screw beside it needed room. Now the
   seam is always exactly there. Below 5.8 mm with the default layout, 6.0 mm with the inner column, a cover screw has no
