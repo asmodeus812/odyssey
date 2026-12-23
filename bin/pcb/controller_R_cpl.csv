@@ -1,7 +1,7 @@
 Designator,Mid X,Mid Y,Layer,Rotation
-J1,158.8000mm,-62.5000mm,Bottom,270
-J3,158.8000mm,-102.0000mm,Bottom,90
-J5,179.0000mm,-132.2000mm,Bottom,180
-J7,184.0000mm,-115.5000mm,Bottom,0
-J8,191.5000mm,-100.5000mm,Bottom,0
-SW1,177.0000mm,-108.5000mm,Bottom,180
+J1,159.1000mm,-57.0000mm,Bottom,270
+J3,159.1000mm,-82.7600mm,Bottom,90
+J5,162.6000mm,-116.4500mm,Bottom,180
+J7,172.1000mm,-106.9000mm,Bottom,0
+J8,179.9000mm,-106.9000mm,Bottom,0
+SW1,165.5000mm,-55.3000mm,Bottom,90
