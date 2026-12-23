@@ -6,7 +6,7 @@ It places the parts where layout_<side>.json, made by geom.py, has the keys. In 
 faces the keycaps, and all parts are on the back (B). Each key gets the same parts as in
 well/gen_well.py, where geom.key_parts puts them: turned 180 degrees where the switch sits as the key.
 
-Behind U2 and U3 are the flat-cable connector J1 (HDGC 1.0-B-10PB) and a pin header J2 with the same
+Behind U2 and U3 are the flat-cable connector J1 (HDGC 1.0-B-10P) and a pin header J2 with the same
 connections, listed in THUMB_PINS.
 
 The LEDs are in a chain: J1 pin 1 -> U2 -> U3 -> N -> T2 -> T3 -> J1 pin 4. Lips, where clips in the

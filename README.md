@@ -59,9 +59,9 @@ The flat cables (FFC: flexible flat cable, 1.0 mm pitch) connect the key-well an
 | RGB LED                             | 68                          | Opsco SK6812MINI-E                                                   | [LCSC](https://www.lcsc.com/product-detail/C5149201.html)                                                                                                                                      | Reverse mount: it shines through the board                                              |
 | Diode                               | 68                          | 1N4148W, SOD-123                                                     | [LCSC](https://www.lcsc.com/product-detail/C81598.html)                                                                                                                                        |                                                                                         |
 | Capacitor                           | 68                          | 100 nF, 50 V, X7R, 1206, for example Samsung CL31B104KBCNNNC         | [LCSC](https://www.lcsc.com/product-detail/C24497.html)                                                                                                                                        |                                                                                         |
-| Flat-cable connector, 16-pin        | 4                           | HDGC 1.0-B-16PB                                                      | [LCSC](https://www.lcsc.com/product-detail/C2914032.html)                                                                                                                                      | Must be the surface-mount type: 1.0-B-16P and -16PWB don't fit                          |
-| Flat-cable connector, 10-pin        | 4                           | HDGC 1.0-B-10PB                                                      | [LCSC](https://www.lcsc.com/product-detail/C2914027.html)                                                                                                                                      |                                                                                         |
-| Flat-cable connector, 8-pin         | 2 (optional)                | HDGC 1.0-B-8PB                                                       | [LCSC](https://www.lcsc.com/product-detail/C2914025.html)                                                                                                                                      | Add-on port; not needed for the keyboard or the display                                 |
+| Flat-cable connector, 16-pin        | 4                           | HDGC 1.0-B-16P                                                       | [LCSC](https://www.lcsc.com/product-detail/C2915479.html)                                                                                                                                      | Must be the through-hole type: 1.0-B-16PB and -16PWB don't fit                          |
+| Flat-cable connector, 10-pin        | 4                           | HDGC 1.0-B-10P                                                       | [LCSC](https://www.lcsc.com/product-detail/C2915475.html)                                                                                                                                      |                                                                                         |
+| Flat-cable connector, 8-pin         | 2 (optional)                | HDGC 1.0-B-8P                                                        | [LCSC](https://www.lcsc.com/product-detail/C2915473.html)                                                                                                                                      | Add-on port; not needed for the keyboard or the display                                 |
 | Flat cable, 16-pin                  | 2                           | any 1.0 mm pitch FFC, 200 mm                                         | [LCSC](https://www.lcsc.com/product-detail/C12157.html)                                                                                                                                        | Key-well board to controller board                                                      |
 | Flat cable, 10-pin                  | 2                           | any 1.0 mm pitch FFC, 150 mm                                         | [LCSC](https://www.lcsc.com/product-detail/ffc-cable-flexible-flat-cable_shou-han-ffc-1-0-10p-150mm_C6936403.html)                                                                             | Thumb board to controller board                                                         |
 | Pin header, 2x40                    | 1 (2 for hand wiring)       | any 2.54 mm header                                                   | [LCSC](https://www.lcsc.com/product-detail/C2333.html)                                                                                                                                         | Break off a 2x4 piece for each display                                                  |
@@ -440,7 +440,11 @@ Do each step for both halves.
       multimeter shows the marked pad connected to ground: pin 2 of the board's header (see
       [Connector and header pins](#connector-and-header-pins)).
 
-    Solder the flat-cable connector; either way round is right. If JLCPCB soldered the parts, skip this step.
+    Put the flat-cable connector on the back too, in its two rows of round pads; either way round is right. Solder its
+    legs on the other side of the board, the side of the keys, and cut them there to about 1 mm: the case keeps 1.2 mm
+    free for them.
+
+    If JLCPCB soldered the parts, only check the connector's legs: cut any that stick out more than 1 mm.
 
 2. Solder what is still missing on the controller board: the nice!nano socket, the reset button, the two JST sockets J7
    (battery) and J8 (power switch), and the 16-pin J3 and 10-pin J5 flat-cable connectors. Leave the slide switch place
@@ -514,8 +518,8 @@ row. The odd pins carry on along pin 1's row, the even pins along pin 2's row. T
   thumb board: the same, pins 1 to 10
 ```
 
-The flat-cable connector's pins zigzag between two rows 1 mm apart, in the same order: pin 1 at one end, then 2, 3, 4
-along it.
+The flat-cable connector's pins zigzag between two rows, in the same order: pin 1 at one end, then 2, 3, 4 along it,
+every 1 mm.
 
 On the key-well board, pin 1 of the header is at its outer end (the little-finger side), on both halves.
 

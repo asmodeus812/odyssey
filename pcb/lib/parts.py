@@ -33,11 +33,11 @@ Part = namedtuple(
 
 
 def cable_connector(jlc, pin_count):
-    """HDGC 1.0-B-nPB: the odd pins are on one side, the even ones on the other, 1 mm apart."""
-    name = f'HDGC_1.0-B-{pin_count}PB'
-    pads = [(str(n), (pin_count + 1) / 2 - n, -1.75 if n % 2 else 1.75) for n in range(1, pin_count + 1)]
-    # the model's feet reach 0.14 mm below its zero
-    return Part(f'HDGC 1.0-B-{pin_count}PB', jlc, None, name, name + '.step', pads, (0, 0, 0.14))
+    """HDGC 1.0-B-nP: its legs go through the board, the odd pins in one row and the even ones in the other."""
+    name = f'HDGC_1.0-B-{pin_count}P'
+    pads = [(str(n), (pin_count + 1) / 2 - n, -1.0 if n % 2 else 1.0) for n in range(1, pin_count + 1)]
+    # puts the model's legs in the holes, and its body on the board
+    return Part(f'HDGC 1.0-B-{pin_count}P', jlc, None, name, name + '.step', pads, (0, -0.16, -0.96))
 
 
 PARTS = {
@@ -78,9 +78,9 @@ PARTS = {
         KICAD_MODELS + '/Capacitor_SMD.3dshapes/C_1206_3216Metric.step',
         [('1', -1.593, 0), ('2', 1.593, 0)],
     ),
-    'cable_16': cable_connector('C2914032', 16),
-    'cable_10': cable_connector('C2914027', 10),
-    'cable_8': cable_connector('C2914025', 8),
+    'cable_16': cable_connector('C2915479', 16),
+    'cable_10': cable_connector('C2915475', 10),
+    'cable_8': cable_connector('C2915473', 8),
     'jst': Part(
         'JST B2B-PH-K-S',
         'C131337',

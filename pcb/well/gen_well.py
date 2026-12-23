@@ -9,7 +9,7 @@ faces the keycaps, and all parts are on the back (B). Each key gets
   - a diode, 1N4148W, between the socket and the column's line
   - a 100 nF capacitor, for the LED
 
-The strip at the front of the board holds the flat-cable connector J1 (HDGC 1.0-B-16PB) and a pin
+The strip at the front of the board holds the flat-cable connector J1 (HDGC 1.0-B-16P) and a pin
 header J2 with the same connections, listed in WELL_PINS. Pin 1, the LED data, is at the outer end
 on both boards. Lips, where clips in the case hold the board, are kept free of copper.
 """

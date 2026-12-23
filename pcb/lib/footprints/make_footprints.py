@@ -4,7 +4,7 @@ in OUT_ROOT).
 A footprint is a part's pads and outline on a circuit board. lib/parts.py says which part uses which. This draws, from
 the makers' drawings (mm, y down):
   Hotswap_MX_CPG151101S11-16   HanElectricity's switch socket, with the holes of a 5-pin MX switch
-  HDGC_1.0-B-{8,10,16}PB       flat-cable connectors, with contacts on both sides
+  HDGC_1.0-B-{8,10,16}P        flat-cable connectors, with contacts on both sides and legs through the board
   SW_Slide_SS-12F44-G5         Dealon's slide switch
 and makes SK6812MINI-E_RM_W2, an LED, from KiCad's footprint in upstream/, with its pads moved out by 0.075 mm.
 """
@@ -108,21 +108,20 @@ def make_socket():
 
 
 def make_cable_connector(pin_count):
-    """The pads are in two rows. Pin 1 is on the right, seen from the connector's side."""
-    half_x, half_y = (pin_count + 2) / 2, 2.85 / 2  # the body
+    """The legs are in two rows, 2 mm apart. Pin 1 is on the right, seen from the connector's side."""
+    half_x, back, front = (pin_count + 2) / 2, -1.27, 1.58  # the body: the legs aren't in its middle
     text = ''
     for number in range(1, pin_count + 1):
-        y = -1.75 if number % 2 else 1.75
-        text += smd_pad(number, (pin_count + 1) / 2 - number, y, 0.5, 2.0)
-    text += rectangle(half_x, half_y, 'F.Fab')
-    text += rectangle(half_x + 0.25, 3.0, 'F.CrtYd')
-    silk_x, silk_y = half_x + 0.15, half_y + 0.15
-    for sign in (-1, 1):  # at the ends only, as the pads are along the sides
-        ends = [(sign * (silk_x - 1.0), -silk_y), (sign * silk_x, -silk_y)]
-        text += path(ends + [(x, -y) for x, y in reversed(ends)], 'F.SilkS')
+        y = -1.0 if number % 2 else 1.0
+        shape = 'rect' if number == 1 else 'circle'
+        text += plated_hole(number, (pin_count + 1) / 2 - number, y, 1.4, 0.75, shape)
+    text += polygon([(-half_x, back), (half_x, back), (half_x, front), (-half_x, front)], 'F.Fab')
+    text += rectangle(half_x + 0.25, 1.95, 'F.CrtYd')
+    silk_x = half_x + 0.15
+    text += rectangle(silk_x, 1.9, 'F.SilkS')  # outside the pads
     text += polygon([(silk_x, -1.0), (silk_x + 0.25, -1.45), (silk_x + 0.25, -0.55)], 'F.SilkS', True)  # at pin 1
-    description = f'HDGC 1.0-B-{pin_count}PB, a 1.0 mm flat-cable connector (drawing 1.0-B-nPB, A001)'
-    return footprint(f'HDGC_1.0-B-{pin_count}PB', description, 'smd', text, 3.8)
+    description = f'HDGC 1.0-B-{pin_count}P, a 1.0 mm flat-cable connector (drawing 1.0-B-nP, A001)'
+    return footprint(f'HDGC_1.0-B-{pin_count}P', description, 'through_hole', text, 3.0)
 
 
 def make_slide_switch():
@@ -167,7 +166,7 @@ def main():
         'Hotswap_MX_CPG151101S11-16': make_socket(),
         'SK6812MINI-E_RM_W2': make_led(),
         'SW_Slide_SS-12F44-G5': make_slide_switch(),
-        **{f'HDGC_1.0-B-{n}PB': make_cable_connector(n) for n in CABLE_PIN_COUNTS},
+        **{f'HDGC_1.0-B-{n}P': make_cable_connector(n) for n in CABLE_PIN_COUNTS},
     }
     for name, text in footprints.items():
         path_out = os.path.join(folder, name + '.kicad_mod')

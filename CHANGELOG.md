@@ -55,6 +55,9 @@
 
 ### Fixed
 
+- The flat-cable connectors are the through-hole ones again, HDGC 1.0-B-16P, 1.0-B-10P and 1.0-B-8P (LCSC C2915479,
+  C2915475 and C2915473), as before 1.2.0. 1.2.0 had pads for the surface-mount 1.0-B-16PB, 1.0-B-10PB and 1.0-B-8PB
+  (C2914032, C2914027 and C2914025): boards ordered from 1.2.0 need those. Their pins, places and cables are the same.
 - README, ordering with assembly: order the key-well and thumb boards one board each, with JLCPCB's edge rails, instead
   of putting the thumb boards in a panel. "Panel by JLCPCB" only takes rectangular or round boards.
 - `build case --out DIR` (and `pcb`, `renders`) bends the boards into the case with the controller board of DIR, not
