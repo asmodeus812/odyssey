@@ -351,7 +351,7 @@ SOLDER_STUB = setting('THT_STUB', 1.2)
 # the flat cables' widths
 CABLE_16PIN_WIDTH = setting('FFC_W16', 17.0)
 CABLE_10PIN_WIDTH = setting('FFC_W10', 11.0)
-KEEP_J2_ROOM = setting('J2_ON', 1.0) > 0  # keep room for the pin headers J2 with plugs on them
+KEEP_J2_ROOM = setting('J2_ON', 1.0) > 0  # keep room for the pin headers J2
 # On the underside of the boards. Positions are in the key's local coordinates. ffc_w is the width
 # of the flat cable, or 0 for a pin header.
 Connector = namedtuple('Connector', 'name kid x y width depth height ffc_w')
@@ -615,12 +615,29 @@ def extend_front_end(S, low):
         S['valid'][past] = S['dz'][past] >= 0.5 * MIN_STEP_HEIGHT
 
 
-def shape_extended(S, high):
+def cover_bends(S):
+    """Past the low column's front, keep the case over the strips between the bottom keys' boards
+    (case_steps.cover_bends): raise the low plane there, and return how much the face must lean."""
+    past = np.nonzero(S['ext'] & (np.arange(len(S['P'])) > np.argmax(~S['ext'])))[0]
+    lean, lift = case_steps.cover_bends(STEP_RULE, S, past, BEND_POINTS)
+    S['zLw'] = S['zLw'] + lift
+    S['lift'] = lift
+    names = ('zH0', 'gH', 'zLw', 'gL', 'w', 'st')
+    top_z, foot_z = section_geometry(*(S[name] for name in names), np.maximum(S['lam'], lean))[:2]
+    S['dz'] = np.where(lift > 0, top_z - foot_z, S['dz'])
+    S['valid'] = np.where(lift > 0, S['dz'] >= 0.5 * MIN_STEP_HEIGHT, S['valid'])
+    if lift.any() or lean.any():
+        print('step c%d|c%d: past its last cap the floor rises up to %.2f mm and the face leans up to %.0f deg over the'
+              ' strips between the boards' % (S['hi'], S['lo'], lift.max(), np.degrees(np.arctan(lean.max()))))
+    return lean
+
+
+def shape_extended(S, high, least_lean):
     """The face where the ends extended it (ext) as case_steps.shape_face shapes it, along with the rest; where it was
-    placed (case_steps.place_face), it stays as it was measured there.
+    placed (case_steps.place_face), it stays as it was measured there. least_lean: cover_bends'.
     """
     holes = case_steps.Convex(S, case_steps.cavities(high.keys)[0])
-    shaped = case_steps.shape_face(STEP_RULE, S, S['st'], holes)
+    shaped = case_steps.shape_face(STEP_RULE, S, S['st'], holes, least_lean)
     for name, values in shaped.items():
         S[name] = np.where(S['ext'], values, S[name])
 
@@ -641,12 +658,13 @@ def make_step(column):
         S['valid'] = S['ok'] & (S['dz'] >= 0.5 * MIN_STEP_HEIGHT)
         extend_back_end(S, low)
         extend_front_end(S, low)
-        shape_extended(S, high)
+        shape_extended(S, high, cover_bends(S))
     return S
 
 
 # All steps are measured on the same openings, so the order in which they are made doesn't matter.
 hull_openings = dict(column_openings)
+BEND_POINTS = solid_samples([bend['m'] for bend in bend_rooms()], 0.02)
 STEPS = [S for S in map(make_step, range(OUTER_COL, INNER_COL)) if S]
 
 # ---------------------------------------------------------------- step walls behind the number row

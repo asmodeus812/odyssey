@@ -689,11 +689,12 @@ def lip_pockets():
     return m3.Manifold.batch_boolean(pockets, m3.OpType.Add) ^ below_walls
 
 
-# Around the boards as they lie (stage 02) and the sockets: grown by SKIN_BOARD_GAP all round. The holders make room for
-# what bends too (all_holders above). The grid's interior top keeps that gap over the boards, but beside a board's edge
-# its wall falls between the grid's corners, up to a grid square nearer. This room is exact: every edge keeps the gap.
-# It stays SKIN_MIN below the visible surface, as that keeps BOARD_COVER (SKIN_MIN + SKIN_BOARD_GAP) to the boards and
-# their sockets (case_steps.rule, stage 20's check).
+# Around the boards as they lie (stage 02) and the sockets: grown by SKIN_BOARD_GAP all round; and the bends' rooms, as
+# they are. The holders make room for what bends too (all_holders above). The grid's interior top keeps that gap over
+# them, but beside an edge its wall falls between the grid's corners, up to a grid square nearer. This room is exact:
+# every edge keeps the gap. It stays SKIN_MIN below the visible surface, as that keeps BOARD_COVER (SKIN_MIN +
+# SKIN_BOARD_GAP) to the boards and their sockets, and BEND_COVER (SKIN_MIN) to the bends' rooms (case_steps.rule, stage
+# 20's check).
 def socket_room(kid):
     island = Polygon(BOARD_KEYS[kid]['island']).buffer(SKIN_BOARD_GAP - case_steps.SOCKET_INSET, quad_segs=8)
     return board_slab(kid, island, -BOARD_HALF - case_steps.SOCKET_HEIGHT - SKIN_BOARD_GAP, -BOARD_HALF)
@@ -701,12 +702,14 @@ def socket_room(kid):
 
 channel_cut, lip_pocket_cut = ribbon_channels(), lip_pockets()
 board_rooms = m3.Manifold.batch_boolean(
-    [boards_solid(grow=SKIN_BOARD_GAP, corners='round'), *map(socket_room, BOARD_KEYS)], m3.OpType.Add)
+    [boards_solid(grow=SKIN_BOARD_GAP, corners='round'), *map(socket_room, BOARD_KEYS),
+     *(bend['m'] for bend in board_bends)], m3.OpType.Add)
 below_walls = None
 interior_cuts = (
     m3.Manifold.batch_boolean([hollow, lip_pocket_cut, channel_cut, board_rooms], m3.OpType.Add) - all_holders
 )
-print('interior: room around the boards (%.2f beside, below and over them): %.1f mm3 more than the hollow clears'
+print('interior: room around the boards (%.2f beside, below and over them) and their bends: %.1f mm3 more than the'
+      ' hollow clears'
       % (SKIN_BOARD_GAP, (((board_rooms - all_holders) - hollow) ^ body).volume()))
 board_rooms = None
 recess = prism(case_outline.buffer(-COVER_INSET, join_style=1), -1.0, COVER_T)

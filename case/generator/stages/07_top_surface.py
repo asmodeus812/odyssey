@@ -1275,13 +1275,15 @@ def flat_start_offset(y):
 
 
 def flat_rise(y):
-    """How steep the flat is along x."""
+    """How steep the flat is along x: less than the slope (RISE_SHARE of it at most), as toward B it would come under
+    the slope otherwise."""
     v = np.clip(y, flat_fit_y[0], rise_full_y)
     chord = (top_spline.ev(v, slope_edge_x(v) + RISE_CHORD) - flat_z(v)) / (
         RISE_CHORD - flat_start_offset(v)
     )
     along_rim = -THUMB_RIM_DY * FLAT_DZ
-    extra = np.maximum(RISE_SHARE * chord - along_rim, 0)
+    slope = np.maximum(slope_plane(np.c_[np.zeros(len(v)), v])[1], 0)
+    extra = np.maximum(RISE_SHARE * np.minimum(chord, slope) - along_rim, 0)
     return along_rim + extra * smootherstep((y - flat_fit_y[0] - 1.0) / RISE_START)
 
 
@@ -1482,10 +1484,18 @@ def b_slope_deck(Q):
     return soft_min(slope, u2_plate_z(Q), np.maximum(gradient + 0.07, 0.05) * EDGE_ROUND / 2)
 
 
+NOSE_END = 6.0  # behind the edge, what the low side adds to the slope goes back to 0 over so many mm
+FLAT_ALONE = 4.0  # mm: the smaller, the sooner the flat is alone behind where it starts
+
+
 def slope_and_flat(Q, z):
+    """The slope with its nose up to the edge, and behind where the slope reaches the flat, the flat: there the slope
+    rises off, however steep the flat goes on."""
     slope, gradient = slope_plane(Q)
     offset = slope_edge_offset(Q)
-    low = np.where(offset < 0, slope_with_nose(Q, slope), slope)
+    nose = (slope_with_nose(Q, slope) - slope) * (1 - smootherstep(offset / NOSE_END))
+    past = np.maximum(offset - flat_start_offset(Q[:, 1]), 0)
+    low = slope + nose + past**2 / (2 * FLAT_ALONE)
     flat = slope_flat(Q, z)
     return soft_min(low, flat, edge_round(gradient))
 

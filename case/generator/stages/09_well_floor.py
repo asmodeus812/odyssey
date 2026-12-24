@@ -1081,6 +1081,8 @@ def carried_plane_edges():
                 beyond = S['valid'] & np.isfinite(s) & ((points - edge_middle) @ outward > 1e-3)
                 if is_high:  # not where it was lowered to the case's top
                     beyond &= np.abs(S['zH0'] - plane_z(np.full(len(points), i), S['P'])) < 1e-6
+                else:  # nor where it rose over the strips between the boards (cover_bends)
+                    beyond &= S['lift'] <= 0
                 edges += [(i, points[run]) for run in runs_of(beyond) if len(run) > 1]
     return edges
 

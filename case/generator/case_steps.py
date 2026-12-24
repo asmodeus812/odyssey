@@ -99,16 +99,16 @@ def rule(settings):
     )
 
 
-# the [layout] options that move a column's keys and their part of the board (case/source/layout/row5.py): stage
-# 03's and odyssey.py's refusals name them
+# the [hand] and [layout] options that move a column's keys and their part of the board (case/source/layout/row5.py):
+# stage 03's and odyssey.py's refusals name them
 PART_MOVERS = {
-    'c0': 'curve_ps, pinky_stagger, pinky_number_row_back',
-    'c1': 'curve_ps, pinky_stagger, pinky_number_row_back',
-    'c2': 'curve_we',
-    'c3': 'curve_we',
-    'c4': 'curve_rt, roll_c4',
-    'c5': 'curve_rt, roll_c5, roll_c4',
-    'c6': 'curve_rt, roll_c5, c6_counter_roll',
+    'c0': 'tightness, pinky_stagger, pinky_number_row_back',
+    'c1': 'tightness, pinky_stagger, pinky_number_row_back',
+    'c2': 'tightness',
+    'c3': 'tightness',
+    'c4': 'tightness, roll_c4',
+    'c5': 'tightness, roll_c5, roll_c4',
+    'c6': 'tightness, roll_c5, c6_counter_roll',
 }
 
 
@@ -489,10 +489,10 @@ def running_envelope(values, n, kind, sigma=None):
     return gaussian_filter1d(envelope, max(n / 3.0 if sigma is None else sigma, 0.5), mode='nearest')
 
 
-def shape_face(R, S, st, holes):
+def shape_face(R, S, st, holes, least_lean=0.0):
     """The face as it is built from its top (st), stage 09 builds it so:
       lam         its lean: where the step is low (under 1.5 MIN_STEP_HEIGHT) it leans more, until it is a ramp to
-                  the low plate's edge
+                  the low plate's edge; and nowhere less than least_lean
       top_round   radius of the round at its top: at most STEP_ROUND and top_room
       foot_round  radius of the round at its foot: at most STEP_ROUND, and it ends on the low plate, at w or before
       top_room    the largest top round that the high column's switch holes (holes, a Convex) leave room for: the
@@ -502,7 +502,7 @@ def shape_face(R, S, st, holes):
     Both rounds are shrunk alike where they would not fit on the face, and along the step neither is more than the
     least within ROUND_WINDOW stations, smoothed.
     """
-    lam0 = np.full(len(st), S['lam0'])
+    lam0 = np.maximum(np.full(len(st), S['lam0']), least_lean)
     top_z, foot_z = section_geometry(S['zH0'], S['gH'], S['zLw'], S['gL'], S['w'], st, lam0)[:2]
     height = top_z - foot_z
     with np.errstate(invalid='ignore'):  # no height where the section misses the low column
@@ -512,7 +512,9 @@ def shape_face(R, S, st, holes):
     top_z, foot_z, foot_s, top_turn, foot_turn, top_run, foot_run = section_geometry(
         S['zH0'], S['gH'], S['zLw'], S['gL'], S['w'], st, lam)
     top_room = round_room(R, S, st, lam, top_z, np.tan(top_turn / 2), holes)
-    foot_room = np.maximum(S['w'] - foot_s, 0) / np.maximum(foot_run, 1e-6)
+    no_plate = np.asarray(least_lean) > 0  # there the foot's round has no low plate's edge to end at
+    past_foot = np.maximum(S['w'] - foot_s, np.where(no_plate, R.STEP_ROUND, 0.0))
+    foot_room = past_foot / np.maximum(foot_run, 1e-6)
     top_r, foot_r = np.minimum(R.STEP_ROUND, top_room), np.minimum(R.STEP_ROUND, foot_room)
     face_length = (top_z - foot_z) * np.sqrt(1 + lam**2)
     shrink = np.minimum(1.0, face_length / np.maximum(top_r * np.tan(top_turn / 2) + foot_r * np.tan(foot_turn / 2),
@@ -520,6 +522,75 @@ def shape_face(R, S, st, holes):
     in_use = S['ok'] & (top_z - foot_z >= 0.5 * R.MIN_STEP_HEIGHT)
     return dict(lam=lam, top_round=smooth_radius(R, top_r * shrink, in_use),
                 foot_round=smooth_radius(R, foot_r * shrink, in_use), top_room=top_room)
+
+
+def segment_distance(points, start, end):
+    """The distance of points (s, z) to a line from start to end."""
+    along = end - start
+    t = np.clip((points - start) @ along / max(along @ along, 1e-12), 0, 1)
+    return np.linalg.norm(points - (start + t[:, None] * along), axis=1)
+
+
+def bend_shortfall(R, S, i, lift, lean, s, z, cover):
+    """How much nearer than their cover the points (s, z) in a station's section lie to the face, and to the low plane
+    past its foot, with the low plane raised by lift and the face leaning lean."""
+    gL = S['gL'][i]
+    names = ('zH0', 'gH', 'zLw', 'gL', 'w', 'st')
+    section = [np.array([S[name][i] + lift * (name == 'zLw')]) for name in names]
+    top_z, foot_z, foot_s = (float(part[0]) for part in section_geometry(*section, np.array([lean]))[:3])
+    points, top, foot = np.c_[s, z], np.array([S['st'][i], top_z]), np.array([foot_s, foot_z])
+    end = foot + R.STEP_ROUND * np.array([1.0, gL]) / np.hypot(1.0, gL)
+    above_low = z > foot_z + gL * (s - foot_s)
+    outside = above_low & (s > S['st'][i] + lean * (top_z - z))  # in the open: past the face and above the low plane
+    side = np.where(outside, -1.0, 1.0)
+    face = cover - side * segment_distance(points, top, foot)
+    low = cover - side * segment_distance(points, foot, end)
+    near = s < end[0] + R.STEP_ROUND
+    nearest = np.maximum(face, low) if len(points) else np.zeros(0)
+    return float(nearest[near].max(initial=0.0))
+
+
+BEND_LEAN_MOST = 0.3  # mm out per mm down: the most that cover_bends leans the face
+BEND_LIFT_MOST = 4.0  # mm: the most that it raises the low plane
+BEND_LEAN_STEP, BEND_LIFT_STEP = 0.01, 0.02
+BEND_START = 8  # stations: over so many the lift begins
+# mm out per mm down, per mm along the step: the most that the lean grows. The face turns by itself too, and both
+# together stay under MAX_TURN
+BEND_LEAN_RATE = np.radians(0.8 * MAX_TURN) / TURN_LENGTH
+
+
+def cover_bends(R, S, past, points):
+    """Past the low column's front the face and the low plane go on where no cap and no plate is. The strips that join
+    the bottom keys' boards cross the step there, from the high plane down to the low one, and can come up through
+    both. There the face leans, up to BEND_LEAN_MOST, and the low plane rises by what that leaves, the least that keeps
+    BEND_COVER (and PART_COVER) over them. Both begin at the low column's last plate, and grow from nothing there: the
+    lean by BEND_LEAN_RATE at most.
+    points: on the strips' rooms (world); past: the stations. Returns the lean and the lift of every station (0: as it
+    is).
+    """
+    count, cover, lam0 = len(S['P']), R.BEND_COVER + R.PART_COVER, S['lam0']
+    lean, lift = np.full(count, lam0), np.zeros(count)
+    along = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(S['P'], axis=0), axis=1))]
+    widen = BEND_START // 2  # stations: what a station needs, running_envelope gives so many before it too
+    lifts = np.arange(0.0, BEND_LIFT_MOST + BEND_LIFT_STEP, BEND_LIFT_STEP)
+    for i in past:
+        ahead = (points[:, :2] - S['P'][i]) @ S['D'][i]
+        near = np.abs(ahead) < cover
+        s = (points[near, :2] - S['P'][i]) @ S['N'][i]
+        here = (s > -SECTION_REACH[0]) & (s < SECTION_REACH[1])
+        if here.any():  # a ball of the cover around each point, where this section cuts it
+            section = s[here], points[near, 2][here], np.sqrt(cover**2 - ahead[near][here] ** 2)
+            grown = BEND_LEAN_RATE * (along[max(i - widen, past[0])] - along[past[0]])
+            most = min(BEND_LEAN_MOST, lam0 + grown)
+            leans = np.append(np.arange(lam0, most, BEND_LEAN_STEP), most)
+            fits = ((up, out) for up in lifts for out in leans if bend_shortfall(R, S, i, up, out, *section) <= 0)
+            lift[i], lean[i] = next(fits, (BEND_LIFT_MOST, most))
+    begin = smoothstep(np.clip((np.arange(count) - past[0]) / BEND_START, 0, 1)) if len(past) else 0.0
+    if lift.any():
+        lift = running_envelope(lift, widen, 'max') * begin
+    if (lean > lam0).any():
+        lean = lam0 + running_envelope(lean - lam0, widen, 'max')
+    return np.where(lean > lam0, lean, 0.0), lift
 
 
 ROOM_HALVINGS = 24  # round_room finds the radius to STEP_ROUND / 2**24
@@ -666,10 +737,11 @@ TURN_UNIT = 2 * np.sin(np.radians(MAX_TURN) / 2)  # |d| of MAX_TURN
 # is in mm of st too: the sum of st, each coefficient the shares of its stations. Not the mean: its coefficients are so
 # small that the solvers stop short of the farthest line. The dual simplex can still end without an answer at its first
 # step (HiGHS's 'Not Set'). Those programs the primal simplex solves (FALLBACK), which stalls on others ('Unknown'), so
-# it is only the fallback.
+# it is only the fallback. What both stall on, the interior point method solves (LAST).
 MET_TOLERANCE = 1e-7
 SOLVER = dict(method='highs-ds', options={'presolve': False, 'primal_feasibility_tolerance': MET_TOLERANCE})
 FALLBACK = dict(method='highs-ds', options={**SOLVER['options'], 'simplex_strategy': 4})  # HiGHS's primal simplex
+LAST = dict(method='highs-ipm', options=SOLVER['options'])
 STALLED = 4  # linprog's status where HiGHS's simplex ends without an answer
 NEEDS = ('parts', 'rim')  # what the face must stand out past (limits)
 
@@ -727,7 +799,8 @@ def solve_face(R, S, least, top, reach, model):
     bounds = (-SECTION_REACH[0], SECTION_REACH[1])
 
     def solve(objective, A_ub, b_ub, extra=0):
-        """The program over c and `extra` more variables, at least 0; where the dual simplex stalls, by the primal."""
+        """The program over c and `extra` more variables, at least 0; where the dual simplex stalls, by the primal,
+        and where that stalls too, by the interior point method."""
         A_eq = sparse.hstack([A_line[equal], sparse.csr_matrix((int(equal.sum()), extra))]) if equal.any() else None
         program = dict(A_ub=A_ub, b_ub=b_ub, A_eq=A_eq, b_eq=np.zeros(int(equal.sum())) if equal.any() else None,
                        bounds=[bounds] * m + [(0.0, None)] * extra)
@@ -736,6 +809,8 @@ def solve_face(R, S, least, top, reach, model):
             with warnings.catch_warnings():  # scipy hands HiGHS's simplex_strategy on as it is, and says so
                 warnings.filterwarnings('ignore', 'Unrecognized options detected', OptimizeWarning)
                 fit = linprog(objective, **program, **FALLBACK)
+        if fit.status == STALLED:
+            fit = linprog(objective, **program, **LAST)
         return fit
 
     def farthest(top, A_need, b_need):
