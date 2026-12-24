@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+The keys moved: you need new key-well boards and a new case. The settings `curve_ps`, `curve_we` and `curve_rt` are
+gone: delete them from your `odyssey.toml`.
+
+### Added
+
+- `[hand]`: the size of your fingers and a `tightness`. The curve of every column comes from them. The defaults are the
+  maker's hand: measure your own, as the README says.
+- `build fit`: a Blender scene of your hand on the keys, `bin/fit/fit.blend`, in 18 positions with the room that each
+  finger has.
+
+### Changed
+
+- `pinky_stagger` is 5 by default, was 4, and goes up to 10. The height of the two pinky columns now follows from the
+  board, so that it bends less.
+- Two columns move further apart than `well_column_gap` where a row could not get its `well_row_gap` otherwise.
+- For wiring by hand, the key-well board's 2x8 header must be an angled one: a straight one with its plug no longer fits
+  over the bottom cover.
+
+### Removed
+
+- `curve_ps`, `curve_we` and `curve_rt` in `[layout]`.
+
 ## 1.3.2 - 2026-12-24
 
 The boards, the palm rest and the firmware are those of 1.3.1. A case printed from 1.3.1 needs no replacement.

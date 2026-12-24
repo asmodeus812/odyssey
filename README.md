@@ -93,8 +93,9 @@ The flat cables (FFC: flexible flat cable, 1.0 mm pitch) connect the key-well an
 
 ## Make it yours
 
-Choose the layout and the case before you order the boards or print: moved keys need new boards and a new case. Both are
-set in [`odyssey.toml`](odyssey.toml). Every value in it is the default: delete a line to go back to it. To keep several
+**The default key well fits the maker's hand. Start with [your own](#your-hand)**, and choose the layout and the case
+before you order the boards or print: moved keys need new boards and a new case. Both are set in
+[`odyssey.toml`](odyssey.toml). Every value in it is the default: delete a line to go back to it. To keep several
 versions, copy the file and build with `--config FILE`. A value outside its range is refused. An extreme value inside it
 can still stop the build; the message names the setting to change.
 
@@ -122,8 +123,54 @@ settings file; if its keys sit elsewhere, placing them first takes 10 to 40 minu
 
 ### Move the keys
 
-The settings under `[layout]` move the keys. Moved keys need new boards and a new case: see
+The settings under `[hand]` and `[layout]` move the keys. Moved keys need new boards and a new case: see
 [Apply a layout](#apply-a-layout). The controller board stays the same. Angles are in degrees, lengths in mm.
+
+#### Your hand
+
+The section `[hand]` shapes the key well round your fingers. **The defaults are the measurements of one hand, the
+maker's.** Yours is different, so measure it before you order boards or print:
+
+1. Measure the four fingers of your left hand, in mm, with a caliper or a ruler. The right half mirrors them. Bend the
+   finger, so that you see where its joints are.
+    - Three lengths, over the back of the finger: from the knuckle to the middle joint (20 to 70), from there to the end
+      joint (10 to 45), and from there to the fingertip (14 to 35).
+    - Four thicknesses, from the back of the finger to its pad: at the knuckle (8 to 28), the middle joint (8 to 26),
+      the end joint (8 to 24) and the nail (7 to 22).
+2. Write them in `odyssey.toml`, the lengths first:
+
+    ```toml
+    [hand]
+    index = [[42.0, 22.0, 21.0], [17.8, 17.6, 15.7, 14.0]]
+    ```
+
+3. Look at [your hand on the keys](#see-your-hand-on-the-keys), and change `tightness` if you want the far keys nearer
+   or more room.
+4. [Apply the layout](#apply-a-layout), and print a [test rig](#try-a-layout-on-a-test-rig) before you order boards.
+
+Each row tilts as far as the finger that presses it keeps its room to the next keycaps, with the hand at rest over the
+home row.
+
+| Setting                            | Default     | Range     | What it does                                                                                                                        | Usage                                                                                        |
+| ---------------------------------- | ----------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `tightness`                        | 0.75        | 0 to 1    | How closely the keys bow round your fingers, as the room that a pressing finger keeps to the next keycaps: 2.5 mm at 0, 0.7 mm at 1 | Far rows that are easier to reach and face the finger more (higher); more free space (lower) |
+| `index`, `middle`, `ring`, `pinky` | the maker's | see above | The size of each finger: `[[3 lengths], [4 thicknesses]]`                                                                           | Your own hand                                                                                |
+
+`thumb` has the form of a finger and is only for the picture below: it moves no key.
+
+#### See your hand on the keys
+
+```sh
+.venv/bin/python -m odyssey build fit
+```
+
+This makes `bin/fit/fit.blend`, a Blender scene with your hand on the keys of your settings in 18 positions side by
+side: at rest, on each row, the index finger and the pinky reaching to the side, and the thumb on each of its keys. A
+label under each says how much room every finger has to the nearest keycap. The hand stays where it rests, and only the
+fingers move. A key pressed all the way is orange, one pressed only partly yellow, and one out of reach blue. For the
+farthest keys that is normal: you move your hand for those. Around the keys is the last case you built, if these
+settings are [applied](#apply-a-layout). The palm is only drawn: the settings have no size for it. It takes a minute,
+and 10 to 40 more if the keys must first be placed. `--config FILE` makes it for another settings file.
 
 #### Keys and keycaps
 
@@ -138,21 +185,17 @@ To leave out the outer column or add the inner one, see [Columns](#columns) in t
 #### Key well
 
 In the setting names, `c0` is the outer pinky column, `c1` to `c5` are the Q to T columns and `c6` is the short inner
-column. The curve settings name theirs by letter: `ps` both pinky columns (the outer one and Q), `we` the W and E
-columns, `rt` the R, T and inner columns. Their angles are those of each row to the home row of its column.
+column.
 
-| Setting                 | Default             | Range                                | What it does                                                                                                                                                                                                                                                                                                                                                                                                     | Usage                                                                |
-| ----------------------- | ------------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `curve_ps`              | 50, 25, 16, 32      | 25 to 50, 5 to 30, 0 to 25, 10 to 40 | How far the keys of both pinky columns tilt up toward the home row, row by row: `[number row, Q row, Z row, bottom row]`. Each number turns only its own row; the keys beyond it turn with it and keep their gap to it. The board joins the Q column's Z-row key to the W column's bottom-row key, so those rows of `curve_ps` and `curve_we` must stay alike: `inputs` says which row to change when they don't | Pinkies that curl                                                    |
-| `curve_we`              | 46, 24, 14.1, 27.93 | as `curve_ps`                        | The same for the W and E columns                                                                                                                                                                                                                                                                                                                                                                                 | Ring and middle fingers that curl                                    |
-| `curve_rt`              | 48, 24, 14.1, 28.58 | as `curve_ps`                        | The same for the R, T and inner columns. T has no bottom-row key, the inner column only the number, Q and home rows. `roll_c4` and `roll_c5` then tilt them into the well                                                                                                                                                                                                                                        | Index fingers that curl                                              |
-| `roll_c4`               | 5                   | 0 to 8                               | How far the R column tilts sideways, inner edge up. The T and inner columns tilt with it                                                                                                                                                                                                                                                                                                                         | Index fingers that meet the inner columns at an angle                |
-| `roll_c5`               | 10                  | 4 to 14                              | How far the T column tilts in total. With a large `curve_rt` the T and inner columns can touch, and the layout stops                                                                                                                                                                                                                                                                                             | Index fingers that reach far in to the T column                      |
-| `c6_counter_roll`       | 0                   | -2 to 15                             | How far the inner column tilts back towards level. At 0 its keys stand to 5, T and G as those stand to 4, R and F: tilted by the same angle again and turned the same way. More makes it flatter                                                                                                                                                                                                                 |
-| `pinky_stagger`         | 4                   | -2 to 6                              | How far the outer pinky and Q columns move towards you, without turning. They rise as they come closer, about 0.3 mm per mm. Below 0 they move away and down                                                                                                                                                                                                                                                     | Short pinkies, or long ones (below 0)                                |
-| `pinky_number_row_back` | 0                   | 0 to 21.88                           | How far the number-row keys of the outer pinky and Q columns move straight back. With the defaults at most 7.2; `inputs` says the limit for other settings                                                                                                                                                                                                                                                       | Pressing the pinky columns' number-row keys with the ring finger     |
-| `well_row_gap`          | 0.6                 | 0, or 0.3 to 1.2                     | Least gap between keycaps in a column; the rows move to it. 0 keeps the measured spacing. If it is too much for the other settings, `inputs` says what to change                                                                                                                                                                                                                                                 | Short fingers (rows closer), or fingertips that catch the next row   |
-| `well_column_gap`       | 0.6, 0.9 for "dsa"  | 0, or 0.3 ("dsa": 0.9) to 2.2        | Least gap between keycaps of neighbouring columns; the columns move sideways to it. 0 keeps the measured spacing. Needs a `key_clearance` of at least about half of it; the build says the least                                                                                                                                                                                                                 | Narrow hands (columns closer), or fingers that catch the next column |
+| Setting                 | Default            | Range                         | What it does                                                                                                                                                                                                                                                             | Usage                                                                |
+| ----------------------- | ------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `roll_c4`               | 5                  | 0 to 8                        | How far the R column tilts sideways, inner edge up. The T and inner columns tilt with it                                                                                                                                                                                 | Index fingers that meet the inner columns at an angle                |
+| `roll_c5`               | 10                 | 4 to 14                       | How far the T column tilts in total. With a high `tightness` the T and inner columns can touch, and the layout stops                                                                                                                                                     | Index fingers that reach far in to the T column                      |
+| `c6_counter_roll`       | 0                  | -2 to 15                      | How far the inner column tilts back towards level. At 0 its keys stand to 5, T and G as those stand to 4, R and F: tilted by the same angle again and turned the same way. More makes it flatter                                                                         |
+| `pinky_stagger`         | 5                  | -2 to 10                      | How far the outer pinky and Q columns move towards you, without turning. Below 0 they move away. Their height follows from the board, which joins them to the W column                                                                                                   | Short pinkies, or long ones (below 0)                                |
+| `pinky_number_row_back` | 0                  | 0 to 21.88                    | How far the number-row keys of the outer pinky and Q columns move straight back. The defaults allow all of it; `inputs` says the limit for other settings                                                                                                                | Pressing the pinky columns' number-row keys with the ring finger     |
+| `well_row_gap`          | 0.6                | 0, or 0.3 to 1.2              | Least gap between keycaps in a column; the rows move to it. 0 keeps the measured spacing. If it is too much for the other settings, `inputs` says what to change                                                                                                         | Short fingers (rows closer), or fingertips that catch the next row   |
+| `well_column_gap`       | 0.6, 0.9 for "dsa" | 0, or 0.3 ("dsa": 0.9) to 2.2 | Least gap between keycaps of neighbouring columns; the columns move sideways to it, and further apart where a row needs the room to get its `well_row_gap`. 0 keeps the measured spacing. Needs a `key_clearance` of at least about half of it; the build says the least | Narrow hands (columns closer), or fingers that catch the next column |
 
 #### Thumb keys
 
@@ -267,7 +310,7 @@ and `board_bend` only how tightly the boards may bend. Lengths are in mm.
 | `battery_slot`          | 6.0     | 5 to 8        | Height of the battery slot under the controller board                                                                           | Thicker batteries                                   |
 | `rail_clearance`        | 0.35    | 0.1 to 1      | Gap between the controller board and the rails over it                                                                          | A controller board that doesn't slide in            |
 | `usb_cable_bend_radius` | 10.0    | 5 to 15       | Bend radius of the USB cable from the back wall to the controller. Larger moves the controller board forward                    | Stiff USB-C extender cables                         |
-| `reserve_header_space`  | true    | true or false | Keeps room for pin headers on the boards' 2x8 and 2x5 positions                                                                 | Hand wiring with pin headers instead of flat cables |
+| `reserve_header_space`  | true    | true or false | Keeps room for pin headers on the boards: an angled one on the key-well board, a straight one on the thumb board                | Hand wiring with pin headers instead of flat cables |
 
 #### Display window
 
@@ -501,8 +544,9 @@ Before you connect the battery or USB, use a multimeter to check that pins 1, 2 
 and 3 of the other. If they don't, the cable is reversed: turn one end over and check again.
 [`firmware/CROSSCHECK.md`](firmware/CROSSCHECK.md) lists every pin.
 
-To wire by hand instead of using flat cables, use the 2.54 mm headers next to the connectors. On the controller board
-they are in line with them. Connect pin 1 to pin 1, pin 2 to pin 2, and so on.
+To wire by hand instead of using flat cables, use the 2.54 mm headers next to the connectors. On the key-well board, fit
+an angled header with its pins toward the front: a straight one with its plug would hit the bottom cover. On the
+controller board the headers are in line with the connectors. Connect pin 1 to pin 1, pin 2 to pin 2, and so on.
 
 ### Connector and header pins
 
@@ -660,14 +704,15 @@ building: connect the left half over USB, open ZMK Studio and, when it asks, hol
 
 `.venv/bin/python -m odyssey build all` makes everything in `bin/`, in this order:
 
-| Step       | What it does                                                                             | Code                                  |
-| ---------- | ---------------------------------------------------------------------------------------- | ------------------------------------- |
-| `pcb`      | makes the circuit boards in KiCad, with their copper tracks                              | `pcb/well/`, `thumbs/`, `controller/` |
-| `case`     | computes the case's shape around the boards in `pcb/`, checks it, writes files to print  | `case/generator/`, `case/checks/`     |
-| `assembly` | writes the parts lists for JLCPCB; `pcb` does it too                                     | `pcb/assembly.py`, `pcb/lib/parts.py` |
-| `firmware` | compiles the ZMK firmware in a container, for each controller                            | `firmware/`                           |
-| `renders`  | makes the pictures at the top of this page, in Blender                                   | `tools/render/`                       |
-| `rig`      | the [test rig](#try-a-layout-on-a-test-rig); only when you ask for it, not part of `all` | `tools/rig.py`                        |
+| Step       | What it does                                                                                  | Code                                  |
+| ---------- | --------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `pcb`      | makes the circuit boards in KiCad, with their copper tracks                                   | `pcb/well/`, `thumbs/`, `controller/` |
+| `case`     | computes the case's shape around the boards in `pcb/`, checks it, writes files to print       | `case/generator/`, `case/checks/`     |
+| `assembly` | writes the parts lists for JLCPCB; `pcb` does it too                                          | `pcb/assembly.py`, `pcb/lib/parts.py` |
+| `firmware` | compiles the ZMK firmware in a container, for each controller                                 | `firmware/`                           |
+| `renders`  | makes the pictures at the top of this page, in Blender                                        | `tools/render/`                       |
+| `rig`      | the [test rig](#try-a-layout-on-a-test-rig); only when you ask for it, not part of `all`      | `tools/rig.py`                        |
+| `fit`      | the scene of [your hand](#your-hand) on the keys; only when you ask for it, not part of `all` | `tools/fit.py`, `tools/render/fit.py` |
 
 You can also run one step, for example `.venv/bin/python -m odyssey build pcb`. The command is in `odyssey.py`. Logs and
 half-finished files go to `out/`. `pcb`, `case` and `renders` also remake the 3D models in `bin/case/`.
@@ -685,6 +730,8 @@ make, and Docker or Podman. If something is missing, the build says so before it
   only to move keys.
 - `components/` holds 3D models of switches, keycaps and other bought parts, for the pictures.
 - `tools/rig.py` makes the test rig for `build rig`, from the case's switch holders (`case/source/holders/`).
+- `tools/fit.py` places the hand on the keys for `build fit`, with the finger model that shapes the key well
+  (`case/source/layout/hand.py`); `tools/render/fit.py` draws it.
 
 The code calls keys by column and row. `c0r0` is in the outer column and the number row; `c6` is the inner column. The
 thumb keys are `U2` and `U3` (upper row) and `T3`, `T2` and `N` (lower row), from the key well inwards.
