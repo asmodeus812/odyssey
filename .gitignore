@@ -1,6 +1,8 @@
 # local build outputs and scratch
 tmp/
 out/
+# your own hand (build fit)
+bin/fit/
 *.egg-info/
 **/scratch/
 **/logs/

@@ -134,20 +134,24 @@ def to_trimesh(solid):
     return trimesh.Trimesh(mesh.vert_properties[:, :3], mesh.tri_verts, process=True)
 
 
-def main():
-    out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else COMPONENTS
+def write_models(out, profile):
+    """Write the switch and the caps of a keycap profile to the folder out."""
     os.makedirs(out, exist_ok=True)
     m3.set_circular_segments(48)
     shells = [to_trimesh(shell) for shell in make_switch()]
     trimesh.util.concatenate(shells).export(os.path.join(out, 'switch.stl'))
-    with open(os.path.join(GENERATOR, 'data', 'layout.json')) as f:
-        profile = json.load(f)['WELL_KEYCAP_PROFILE']
     caps = {'r%d' % row: make_keycap(profile, row) for row in range(5)}
     for size in WIDE_SIZES:
         caps |= {'r%d_%s' % (row, size): make_keycap(profile, row, width=float(size[:-1])) for row in range(5)}
     caps |= {'thumb_' + u: make_keycap(profile, THUMB_ROW, float(u[:-1])) for u in THUMB_SIZES}
     for name, cap in caps.items():
         to_trimesh(cap).export(os.path.join(out, 'keycap_%s.stl' % name))
+
+
+def main():
+    out = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else COMPONENTS
+    with open(os.path.join(GENERATOR, 'data', 'layout.json')) as f:
+        write_models(out, json.load(f)['WELL_KEYCAP_PROFILE'])
     print('wrote', out)
 
 

@@ -393,9 +393,9 @@ def take_mesh(obj):
     return mesh
 
 
-def load_switch_mesh(collection):
+def load_switch_mesh(collection, folder=COMPONENTS):
     """Load the switch and colour it by height."""
-    path = os.path.join(COMPONENTS, 'switch.stl')
+    path = os.path.join(folder, 'switch.stl')
     mesh = take_mesh(load_stl('switch', path, collection, None))
     for material in (HOUSING, STEM, PIN):
         mesh.materials.append(material)
@@ -407,9 +407,18 @@ def load_switch_mesh(collection):
     return mesh
 
 
-def load_cap_mesh(collection, name):
+def cap_name(key):
+    """The model of a key's cap (components/source/keys.py), for a key of the layout's file."""
+    if key['id'] in UPPER_THUMB_KEYS:
+        return 'r0'
+    if key['row'] is None:
+        return 'thumb_' + key['size']
+    return 'r%d' % key['row'] + ('_' + key['width'] if 'width' in key else '')
+
+
+def load_cap_mesh(collection, name, folder=COMPONENTS):
     """Load a keycap (components/source/keys.py)."""
-    path = os.path.join(COMPONENTS, 'keycap_%s.stl' % name)
+    path = os.path.join(folder, 'keycap_%s.stl' % name)
     mesh = take_mesh(load_stl('keycap_' + name, path, collection, 15))
     mesh.materials.append(CAP)
     return mesh
@@ -453,12 +462,7 @@ def add_keys(collection, with_switches, left_out):
             switch = add_object('switch_' + key['id'], switch_mesh, collection)
             switch.matrix_world = lift @ to_metres(switch_at[key['id']])
             switches.append(switch)
-        if key['id'] in UPPER_THUMB_KEYS:
-            name = 'r0'
-        elif key['row'] is None:
-            name = 'thumb_' + key['size']
-        else:
-            name = 'r%d' % key['row'] + ('_' + key['width'] if 'width' in key else '')
+        name = cap_name(key)
         if name not in cap_meshes:
             cap_meshes[name] = load_cap_mesh(collection, name)
         cap = add_object('cap_' + key['id'], cap_meshes[name], collection)
@@ -874,4 +878,5 @@ def main():
     SHOTS[args.shot](args, bpy.data.collections.new('half_L'))
 
 
-main()
+if __name__ == '__main__':
+    main()
