@@ -268,15 +268,16 @@ def check_clearance(path, boards):
 
 # ---------------------------------------------------------------- are they the models of these boards?
 def check_model(glb, layout_path):
-    """Stop if a flat model is not of the board that the layout describes: each corner of the layout's outline is one of
-    the model's board too."""
+    """Stop if a flat model is not of the board that the layout describes: each corner of the layout's outline is on an
+    edge of the model's board."""
     with open(layout_path) as f:
         outline = np.array([point for ring in json.load(f)['outline'] for point in ring])
-    points = np.concatenate([triangles.reshape(-1, 3) for triangles in read_model(glb).values()])
-    in_board = np.abs(points[:, 2] - BOARD_MID_Z) < BOARD_MID_Z + 0.01
+    triangles = np.concatenate(list(read_model(glb).values()))
+    in_board = (np.abs(triangles[..., 2] - BOARD_MID_Z) < BOARD_MID_Z + 0.01).all(axis=1)
+    sides = triangles[in_board & (np.ptp(triangles[..., 2], axis=1) > BOARD_MID_Z)][..., :2]
     offset_x, offset_y = page_offset(layout_path)
-    corners = np.c_[points[in_board, 0] - offset_x, offset_y + points[in_board, 1]]
-    off = cKDTree(corners).query(outline)[0].max()
+    edges = shapely.MultiLineString([side[:2] for side in sides] + [side[1:] for side in sides])
+    off = shapely.distance(shapely.points(outline + [offset_x, -offset_y]), edges).max()
     if off > OUTLINE_OFF:
         sys.exit(
             'the flat board model %s was made for another key layout than %s: its outline is up to %.1f mm off.'
