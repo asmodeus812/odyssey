@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 - 2026-12-24
 
-The keys moved: you need new key-well boards and a new case. The settings `curve_ps`, `curve_we` and `curve_rt` are
-gone: delete them from your `odyssey.toml`.
+The keys moved: you need new key-well boards, a new case and a new palm rest. The thumb and controller boards and the
+firmware are those of 1.3.2. The settings `curve_ps`, `curve_we` and `curve_rt` are gone: delete them from your
+`odyssey.toml`.
 
 ### Added
 
