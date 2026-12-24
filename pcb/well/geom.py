@@ -681,41 +681,6 @@ def tightest_bend(tree):
     return max((joint.info['kappa'], joint.a, joint.b) for joint in tree.joints if 'kappa' in joint.info)
 
 
-CURVE_SETTINGS = {  # the [layout] setting that curves each column: the tilts of its rows 0, 1, 3 and 4 to row 2
-    0: 'curve_ps',
-    1: 'curve_ps',
-    2: 'curve_we',
-    3: 'curve_we',
-    4: 'curve_rt',
-    5: 'curve_rt',
-    6: 'curve_rt',
-}
-CURVE_ROW_NAMES = {0: 'number row', 1: 'Q row', 3: 'Z row', 4: 'bottom row'}  # a curve setting's rows, in its order
-
-
-def curve_rows_to(settings, column, row):
-    """The rows of a column's curve setting that place a key: from the home row out to it. As 'the Z and bottom rows of
-    curve_we (now 14.1 and 27.93)'."""
-    setting = CURVE_SETTINGS[column]
-    tilts = dict(zip(CURVE_ROW_NAMES, settings[setting]))
-    rows = [r for r in ((1, 0) if row < 2 else (3, 4)) if (r >= row if row < 2 else r <= row)]
-    names = [CURVE_ROW_NAMES[r].removesuffix(' row') for r in rows]
-    now = ' and '.join(f'{tilts[r]:g}' for r in rows)
-    return f'the {" and ".join(names)} row{"s" * (len(rows) > 1)} of {setting} (now {now})'
-
-
-def curve_hint(settings, column, rows):
-    """What to change in a column's curve setting where the board between two of its rows bends too tightly."""
-    setting = CURVE_SETTINGS[column]
-    tilts = dict(zip(CURVE_ROW_NAMES, settings[setting]))
-    outer, inner = (min(rows), max(rows)) if min(rows) < 2 else (max(rows), min(rows))  # outer: further from home
-    hint = f'lower the {CURVE_ROW_NAMES[outer]} of {setting} (now {tilts[outer]:g})'
-    if inner != 2:
-        hint = (f'bring the {CURVE_ROW_NAMES[outer]} of {setting} (now {tilts[outer]:g}) nearer to its'
-                f' {CURVE_ROW_NAMES[inner]} ({tilts[inner]:g})')
-    return hint
-
-
 def well_joints(keys, pairs):
     """The necks and bridges between these well keys: (a, b), as the board joins them."""
     joints = []
@@ -728,14 +693,15 @@ def well_joints(keys, pairs):
 def layout_bend_problems(keyframes, columns, settings, bend):
     """For tools/assets.py inputs, in a few seconds, from keyframes.json: the necks and bridges of the key-well boards
     that bend more than board_bend `bend` allows, and a line about the tightest of all, or None
-    (flex_layout.bend_note). columns: those the boards have (outer_column, inner_column); settings: [layout]'s.
+    (flex_layout.bend_note). columns: those the boards have (outer_column, inner_column); settings: pinky_number_row_back,
+    pinky_stagger and tightness.
     """
     with open(keyframes) as f:
         layout = json.load(f)
     plates = {key['id']: np.array(key['matrix'], float) for key in layout['keys']}
     keys = [key for key in plates if key[0] == 'c' and int(key[1]) in columns]
     pairs = layout_pairs(layout)
-    back, stagger = settings['pinky_number_row_back'], settings['pinky_stagger']
+    back = settings['pinky_number_row_back']
     kappa_max = BOARD_BENDS[bend]
     problems, tightest = [], (0.0, None, None)
     for a, b in well_joints(keys, pairs):
@@ -749,19 +715,16 @@ def layout_bend_problems(keyframes, columns, settings, bend):
                 limit = number_row_limit(plates, back)
                 ranges = number_row_ranges(frames, back, limit, kappa_max)
                 allowed = ' or '.join(f'{x:.1f} to {math.floor(y * 10 + 1e-6) / 10:.1f}' for x, y in ranges)
-                number = settings['curve_ps'][0]
                 at += (
-                    f'. With pinky_stagger {stagger:g} and the number row of curve_ps at {number:g},'
+                    f'. With pinky_stagger {settings["pinky_stagger"]:g} and tightness {settings["tightness"]:g},'
                     f' pinky_number_row_back (now {back:g}) may be {allowed or "nothing"} (at {limit:.2f} the number'
-                    ' row is level with c2r0); a higher pinky_stagger or a lower number row in curve_ps allows more'
+                    ' row is level with c2r0); a higher pinky_stagger or a lower tightness allows more'
                 )
             elif a[1] == b[1]:
-                at += f': {curve_hint(settings, int(a[1]), (int(a[3]), int(b[3])))}, or set a larger well_row_gap'
+                at += f': lower the tightness (now {settings["tightness"]:g}), or set a larger well_row_gap'
             else:
-                rows = [curve_rows_to(settings, int(k[1]), int(k[3])) for k in (a, b) if int(k[3]) != 2]
-                rows = list(dict.fromkeys(rows))  # one setting may curve both columns
                 at += '. No other two keys of these columns let it bend clearly less: set a larger well_column_gap'
-                at += f', or change {" or ".join(rows)}' if rows else ''
+                at += f', or change the tightness (now {settings["tightness"]:g})'
             problems.append(at)
     kappa, a, b = tightest
     return problems, bend_note('key-well board', kappa, strip_name(a, b))

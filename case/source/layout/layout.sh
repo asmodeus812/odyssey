@@ -3,13 +3,13 @@
 # (= case/generator/data/keyframes.json)
 #   base_keyframes.json  measured base layout: 4x6 well + 5th row + inner column c6 + thumbs
 #   shape.py   column shape: pinky slide, c2r4 / c3r4 one arc step below their column's r3 key (row5.py),
-#              the tilts of the rows (curve_ps, curve_we, curve_rt), roll of c4 / c5 into the well, the rows of
+#              the tilts of the rows (hand.py, from odyssey.toml [hand]), roll of c4 / c5 into the well, the rows of
 #              each column moved to well_row_gap, then the columns to well_column_gap; then c6, its keys to c5's as
 #              those are to c4's, and moved to the same gaps; the pinky number row moved back
 #   row5.py    stops if well keys are too close (their keycaps: keycaps.py, well_keycap_profile)
 #   thumbs.py  thumb cluster: T3 / T2 / N side by side, U2 / U3 behind T2 / N
 # PY: python with numpy, scipy, manifold3d (default python3).
-# odyssey.toml [layout] sets the environment variables for shape.py and thumbs.py.
+# odyssey.toml [hand] and [layout] set the environment variables for shape.py and thumbs.py.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)

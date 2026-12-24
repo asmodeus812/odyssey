@@ -29,9 +29,7 @@ from envelopes import (  # noqa: E402
 )
 
 BASE_NUDGE = [0, 0, 0.5, 2.2, 0]  # mm in x, by column: the 5-row model moved its bottom keys by this much, which is undone
-CURVES = {0: 'curve_ps', 1: 'curve_ps', 2: 'curve_we', 3: 'curve_we', 4: 'curve_rt', 5: 'curve_rt', 6: 'curve_rt'}
-ROW_NAMES = ('number row', 'Q row', 'home row', 'Z row', 'bottom row')
-OPTIONS = {  # by column: the other options of odyssey.toml [layout] that move its keys
+OPTIONS = {  # by column: the options of odyssey.toml [hand] and [layout] that move its keys, beside tightness
     0: ('pinky_stagger', 'pinky_number_row_back'),
     1: ('pinky_stagger', 'pinky_number_row_back'),
     2: (),
@@ -43,10 +41,8 @@ OPTIONS = {  # by column: the other options of odyssey.toml [layout] that move i
 
 
 def options(key):
-    """The options of odyssey.toml [layout] that move a key: the row of its column's curve setting first."""
-    column, row = int(key[1]), int(key[3])
-    curve = () if row == 2 else ('the %s of %s' % (ROW_NAMES[row], CURVES[column]),)
-    return curve + OPTIONS[column]
+    """The options of odyssey.toml that move a key."""
+    return (() if key[3] == '2' else ('tightness',)) + OPTIONS[int(key[1])]
 
 
 def arc_step(column, stock_frames, base_frames):

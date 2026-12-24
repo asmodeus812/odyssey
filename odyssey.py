@@ -11,6 +11,8 @@ Stages:
   all       all of these
   rig       a test rig to try the layout before you build it: the keys on printed arches and a stand (a minute;
             10 to 40 more if the keys must first be placed for these settings; not part of all)
+  fit       a Blender scene of your hand on the keys, reaching for each row and to the sides (a minute; 10 to 40 more
+            if the keys must first be placed for these settings; not part of all)
 
 pcb, case and renders also remake the 3D models of the left half, in bin/case/.
 
@@ -36,7 +38,7 @@ import zipfile
 REPO = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(REPO, 'out')  # logs and intermediate files
 STAGES = ['pcb', 'case', 'assembly', 'firmware', 'renders']  # the case is made for the boards that pcb leaves in pcb/
-TEST_STAGES = ['rig']  # only when asked for: not part of all
+TEST_STAGES = ['rig', 'fit']  # only when asked for: not part of all
 FORMATS = ('3mf', 'stl', 'obj', 'ply')
 HALVES = ('L', 'R')  # the right half is the left one mirrored in x
 # the controllers the firmware is built for, and how firmware/bin/build.sh starts the names of their files
@@ -163,21 +165,14 @@ THUMB_KEY_SIZES = (1, 1.25, 1.5)
 OUTER_KEY_SIZES = (1, 1.25)
 LAYOUT = {
     # name: variable of the layout scripts, default, range
-    # the tilts of the number, Q, Z and bottom row to the home row (CURVE_ROWS), toward it: by row, its range
-    # (CURVE_RANGES).
-    # More tips the R column's number-row key back over the E column's: where the step down to it then has too little
-    # room, the layout moves the R column away until it has (as roll_c4); check_steps refuses what it can't
-    'curve_ps': ('CURVE_PS', (50.0, 25.0, 16.0, 32.0), None),
-    'curve_we': ('CURVE_WE', (46.0, 24.0, 14.1, 27.93), None),
-    'curve_rt': ('CURVE_RT', (48.0, 24.0, 14.1, 28.58), None),
     # with too little roll, c3's keycaps can hold the step to c3 back, closer than skin_min over c4's board: check_steps
     # refuses those
     'roll_c4': ('ROLL_C4', 5.0, (0, 8)),
-    'roll_c5': ('ROLL_C5', 10.0, (4, 14)),  # with a large curve_rt, rows of c5 or c6 touch: the layout refuses those
+    'roll_c5': ('ROLL_C5', 10.0, (4, 14)),  # with a high tightness, rows of c5 or c6 touch: the layout refuses those
     # c5 and c6 meet without a step in the case; less: they would differ by one, and it has no room
     'c6_counter_roll': ('C6_COUNTER', 0.0, (-2, 15)),
-    'pinky_stagger': ('PINKY_STAGGER', 4.0, (-2, 6)),
-    # at most level with c2r0, which depends on the curves and the stagger: shape.py refuses more
+    'pinky_stagger': ('PINKY_STAGGER', 5.0, (-2, 10)),
+    # at most level with c2r0, which depends on [hand] and the stagger: shape.py refuses more
     'pinky_number_row_back': ('PINKY_NUMBER_ROW_BACK', 0.0, (0, 21.88)),
     # 0: as measured; else the least gap between two keycaps of a column, at least the profile's least_gap (layout_env).
     # A layout that cannot move its rows that far apart is refused by shape.py, which names the most it allows
@@ -198,18 +193,37 @@ LAYOUT = {
     # above 15 the turned T3 brings the case against the key-well board under the R column's bottom key
     'thumb_turn': ('THUMB_TURN', 3.0, (-8, 15)),
 }
-CURVE_ROWS = ('number row', 'Q row', 'Z row', 'bottom row')  # the rows of a curve_ setting, in its order
-# by row, the tilts a curve_ setting may give. Within them, rows of neighbouring columns can still disagree: the board
-# joins the Q column's Z-row key to the W column's bottom-row key, and the layout and inputs refuse what bends it
-# too tightly, or what brings the thumb keys too close, naming the rows. The defaults turn the number and Q rows in
-# even steps (Q row x 2 = number row). Beyond 50 the R column's number-row key leans so far back over the E column's
-# that the case's step between them can't be placed
-CURVE_RANGES = ((25, 50), (5, 30), (0, 25), (10, 40))
+# [hand]: its name -> the environment variable of case/source/layout/shape.py and hand.py, its default and range.
+HAND = {
+    'tightness': ('TIGHTNESS', 0.75, (0, 1)),
+}
+# a finger: its three bones, from the knuckle out, and how thick it is at the knuckle, the two joints and the nail
+FINGERS = {
+    'index': ('HAND_INDEX', ((42.0, 22.0, 21.0), (17.8, 17.6, 15.7, 14.0))),
+    'middle': ('HAND_MIDDLE', ((49.0, 28.0, 22.0), (17.8, 17.8, 15.7, 15.0))),
+    'ring': ('HAND_RING', ((44.0, 26.0, 23.0), (18.7, 17.5, 15.8, 14.0))),
+    'pinky': ('HAND_PINKY', ((29.0, 15.0, 21.0), (17.0, 15.3, 14.9, 11.0))),
+}
+# the thumb, of the same form. It moves no key: only `build fit` reads it
+THUMB = ('HAND_THUMB', ((48.0, 29.0, 31.0), (24.0, 20.0, 17.5, 14.0)))
+THUMB_PARTS = (
+    ('lengths', ('wrist to knuckle', 'knuckle to joint', 'joint to tip'), ((30, 70), (18, 50), (18, 45))),
+    ('thicknesses', ('wrist', 'knuckle', 'joint', 'nail'), ((8, 35), (8, 30), (8, 26), (7, 24))),
+)
+FINGER_PARTS = (  # what a finger's two lists hold, and the range of each number
+    (
+        'lengths',
+        ('knuckle to middle joint', 'middle to end joint', 'end joint to fingertip'),
+        ((20, 70), (10, 45), (14, 35)),
+    ),
+    ('thicknesses', ('knuckle', 'middle joint', 'end joint', 'nail'), ((8, 28), (8, 26), (8, 24), (7, 22))),
+)
 # [layout] well_keycap_profile: the keycaps of the key well, a profile of case/source/layout/keycaps.py
 WELL_KEYCAP_PROFILE = 'WELL_KEYCAP_PROFILE'  # its environment variable
 KNOWN_SETTINGS = {
     'output': {'format', 'halves', 'controllers'},
     'case': set(CASE) | {'advanced', 'board_bend'},
+    'hand': set(HAND) | set(FINGERS) | {'thumb'},
     'layout': set(LAYOUT) | {'well_keycap_profile'},
 }
 
@@ -224,7 +238,7 @@ MODELS = ('odyssey_assembled_L.glb', 'odyssey_exploded_L.glb')
 CASE_MOCKS = {'left_ctrl.stl': 'controller_L.stl', 'left_display.stl': 'display_L.stl'}  # in mocks/
 
 BUILD_SETTINGS = {'STEPDUMP', 'FLEXDUMP', 'PORTSDUMP'}  # the generator's settings that the build itself sets
-LAYOUT_USED = os.path.join(REPO, 'case', 'generator', 'data', 'layout.json')  # the [layout] of the files beside it
+LAYOUT_USED = os.path.join(REPO, 'case', 'generator', 'data', 'layout.json')  # the settings of the files beside it
 
 PY_MODULES = [
     'numpy',
@@ -265,19 +279,16 @@ def number_in_range(name, value, limits):
     return float(value)
 
 
-def curve_in_range(name, value):
-    """A curve_ setting: 4 numbers, each in its row's range (CURVE_RANGES); as the layout scripts read it."""
-    if not isinstance(value, (list, tuple)) or len(value) != len(CURVE_ROWS) or not all(map(is_number, value)):
-        raise BuildError('%s must be a list of 4 numbers: [%s]' % (name, ', '.join(CURVE_ROWS)))
-    for row, number, (least, most) in zip(CURVE_ROWS, value, CURVE_RANGES):
-        if not is_number(number, least, most):
-            raise BuildError('%s: the %s is %g, but must be from %g to %g' % (name, row, number, least, most))
-    return ','.join(repr(float(number)) for number in value)
-
-
-def curve_values(env, name):
-    """A curve_ setting as layout_env gives it: {row name: degrees}."""
-    return dict(zip(CURVE_ROWS, map(float, env[LAYOUT[name][0]].split(','))))
+def finger_in_range(name, value, parts=FINGER_PARTS):
+    """A finger of [hand]: its two lists (parts), as the layout scripts read it."""
+    numbers = []
+    if not isinstance(value, (list, tuple)) or len(value) != len(parts):
+        raise BuildError('%s must be two lists: [[3 lengths], [4 thicknesses]]' % name)
+    for part, (what, places, ranges) in zip(value, parts):
+        if not isinstance(part, (list, tuple)) or len(part) != len(places):
+            raise BuildError('%s: its %s must be %d numbers: [%s]' % (name, what, len(places), ', '.join(places)))
+        numbers += [number_in_range('%s: %s' % (name, place), v, r) for place, v, r in zip(places, part, ranges)]
+    return ','.join(map(repr, numbers))
 
 
 def load_config(path):
@@ -468,8 +479,7 @@ def check_board_bends(keyframes, cfg, env):
 
     case = cfg.get('case', {})
     columns = range(0 if case.get('outer_column', True) else 1, 7 if case.get('inner_column', False) else 6)
-    settings = {name: float(env[LAYOUT[name][0]]) for name in ('pinky_number_row_back', 'pinky_stagger')}
-    settings |= {name: list(curve_values(env, name).values()) for name in ('curve_ps', 'curve_we', 'curve_rt')}
+    settings = {name: float(env[variable]) for name, (variable, *_) in (LAYOUT | HAND).items()}
     bend = board_bend(cfg)
     problems, note = geom.layout_bend_problems(keyframes, columns, settings, bend)
     hints = []
@@ -763,7 +773,7 @@ def keycaps():
 
 
 def layout_env(cfg):
-    """From the [layout] section: the environment variables for the layout scripts."""
+    """From the [hand] and [layout] sections: the environment variables for the layout scripts."""
     section = cfg.get('layout', {})
     env = {}
     profiles = keycaps().PROFILES
@@ -777,10 +787,12 @@ def layout_env(cfg):
     defaults = {name: default for name, (_, default, _) in LAYOUT.items()} | {'well_column_gap': column_gap}
     for name, (variable, _, limits) in LAYOUT.items():
         value = section.get(name, defaults[name])
-        if name.startswith('curve_'):
-            env[variable] = curve_in_range('layout.' + name, value)
-        else:
-            env[variable] = repr(number_in_range('layout.' + name, value, limits))
+        env[variable] = repr(number_in_range('layout.' + name, value, limits))
+    hand = cfg.get('hand', {})
+    for name, (variable, default, limits) in HAND.items():
+        env[variable] = repr(number_in_range('hand.' + name, hand.get(name, default), limits))
+    for name, (variable, default) in FINGERS.items():
+        env[variable] = finger_in_range('hand.' + name, hand.get(name, default))
     for name, least in (('well_row_gap', profiles[profile]['least_gap']), ('well_column_gap', least_column_gap)):
         variable, _, (_, most) = LAYOUT[name]
         gap = float(env[variable])
@@ -807,6 +819,12 @@ def layout_env(cfg):
     return env
 
 
+def thumb_env(cfg):
+    """From the [hand] section: the environment variable of the thumb, for tools/fit.py."""
+    variable, default = THUMB
+    return {variable: finger_in_range('hand.thumb', cfg.get('hand', {}).get('thumb', default), THUMB_PARTS)}
+
+
 def layout_used():
     """The settings that the files the build reads were made with: layout_env when they were made."""
     with open(LAYOUT_USED) as f:
@@ -814,7 +832,7 @@ def layout_used():
 
 
 def layout_applied(cfg):
-    """Were the files that the build reads made with this [layout]?"""
+    """Were the files that the build reads made with this [hand] and [layout]?"""
     used, env = layout_used(), layout_env(cfg)
     for name in ('COVER_T', 'CLR', 'CAPZ'):  # checked on their own: check_cover_applied, check_openings
         used.pop(name, None)
@@ -1127,7 +1145,7 @@ def missing_requirements(stages, py, low_memory):
     if 'renders' in stages:
         hint = 'Python package pillow for %s (%s)' % (py, INSTALL)
         need(not missing_modules(['PIL']), hint)
-    if 'models' in stages:
+    if {'models', 'fit'} & set(stages):
         need(has_flatpak('org.blender.Blender'), BLENDER)
     if {'pcb', 'assembly'} & set(stages):
         need(has_flatpak('org.kicad.KiCad'), 'KiCad 10 flatpak (flatpak install flathub org.kicad.KiCad)')
@@ -1172,14 +1190,18 @@ class Builder:
 
     def blender(self, shot, work, case_dir, log):
         """Run tools/render/render.py: one picture, or the 3D models ('glb'), into the folder `work`."""
-        blender = ['flatpak', 'run', 'org.blender.Blender', '-b', '--factory-startup']
-        # without the exit code, Blender ignores an error in the script
-        script = ['--python-exit-code', '1', '--python', os.path.join(REPO, 'tools', 'render', 'render.py')]
-        options = ['--', shot, '--out', work, '--case', case_dir]
+        options = [shot, '--out', work, '--case', case_dir]
         for column, by_default in (('outer', True), ('inner', False)):
             if not self.cfg.get('case', {}).get(column + '_column', by_default):
                 options.append('--no-%s-column' % column)
-        run(self.heavy(blender + script + options), log, 1800, self.env)
+        self.blender_script('render.py', options, log)
+
+    def blender_script(self, name, options, log):
+        """Run a script of tools/render/ in Blender."""
+        blender = ['flatpak', 'run', 'org.blender.Blender', '-b', '--factory-startup']
+        # without the exit code, Blender ignores an error in the script
+        script = ['--python-exit-code', '1', '--python', os.path.join(REPO, 'tools', 'render', name)]
+        run(self.heavy(blender + script + ['--', *options]), log, 1800, self.env)
 
     # ------------------------------------------------ case
     def stage_case(self):
@@ -1401,6 +1423,28 @@ class Builder:
         run(self.heavy(rig + ['--halves', *output_halves(self.cfg)]), log, 1200, self.env)
         say_written(target)
 
+    # ------------------------------------------------ hand on the keys
+    def stage_fit(self):
+        """A Blender scene of the hand of these settings on the keys where they put them, in many poses (tools/fit.py).
+        The last case built is around them if the layout in case/generator/data/ was made with these settings."""
+        work = make_folder(WORK, 'fit')
+        log = make_empty(os.path.join(work, 'fit.log'))
+        env = layout_env(self.cfg)
+        case = os.path.join(self.out, 'case')
+        if layout_used() == env:
+            keyframes = KEYFRAMES
+        else:
+            say('  key layout for these settings, in %s (log %s)' % (os.path.relpath(work), os.path.relpath(log)))
+            keyframes, case = layout_keys(self, os.path.join(work, 'layout'), log, env), None
+        say('  the hand in each pose (log %s)' % os.path.relpath(log))
+        fit = [self.py, 'tools/fit.py', '--keys', keyframes, '--config', self.args.config, '--out', work]
+        run(self.heavy(fit), log, 600, self.env, echo='fit: ')
+        path = os.path.join(make_folder(self.out, 'fit'), 'fit.blend')
+        with_case = case and os.path.exists(os.path.join(case, 'case_L.3mf'))
+        say('  scene, %s' % ('with the case' if with_case else 'without a case: none is built for these keys'))
+        self.blender_script('fit.py', ['--data', work, '--out', path, *(['--case', case] if with_case else [])], log)
+        say_written(path)
+
     # ------------------------------------------------ firmware
     def stage_firmware(self):
         """Build the firmware for the chosen controllers, and delete that of a controller that isn't chosen."""
@@ -1481,6 +1525,7 @@ def build_stages(args):
     # only to find mistakes in the settings before anything runs
     case_settings(cfg)
     layout_env(cfg)
+    thumb_env(cfg)
     board_bend(cfg)
     stages = [stage for stage in STAGES if stage in args.stages or 'all' in args.stages]
     stages += [stage for stage in TEST_STAGES if stage in args.stages]
@@ -1496,7 +1541,8 @@ def build_stages(args):
     if 'case' in stages:
         check_cover_applied(cfg)
     if {'case', 'pcb'} & set(stages) and not layout_applied(cfg):
-        say('WARNING: this [layout] is not applied yet, so the keys stay where they are. See [layout] in odyssey.toml.')
+        say('WARNING: this [hand] and [layout] are not applied yet, so the keys stay where they are. See [layout] in'
+            ' odyssey.toml.')
     start = time.time()
     for n, stage in enumerate(stages, 1):
         stage_start = time.time()

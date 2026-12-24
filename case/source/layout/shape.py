@@ -1,22 +1,21 @@
 """shape.py OUT.json: shape the columns of the measured base layout (base_keyframes.json).
 
 In order: the pinky columns c0 and c1 slide along their arc to their place beside c2 (slide_pinky); c2r4 and c3r4 move
-in line with their column (row5.py); each row of each column turns to the tilt that its curve setting gives it; c4 and
-c5 roll into the well; keys with caps wider than 1u move out by half of the difference (widen); the pinky columns move
-toward the user, rising but not turning (stagger_pinky); a column nearer than the profile's least gap to the next one in
-moves apart to it, as the column gap moves it; with a well row gap, the rows of each column move together, and with a
-well column gap, then the columns sideways. All that as if the inner column c6 were not there: it is placed last, its
-keys to c5's as those are to c4's (follow_c5). Then its rows and column move the same way, only c6's keys moving. Then
-the pinky number-row keys c0r0 and c1r0 may move straight back. Stops if they would go past c2r0.
+in line with their column (row5.py); each row of each column turns to the tilt that its finger gives it (hand.py); c4
+and c5 roll into the well; keys with caps wider than 1u move out by half of the difference (widen); the pinky columns
+move toward the user, without turning (stagger_pinky), and up or down until the board's bridge to c2 lies level
+(level_pinky); a column nearer than the profile's least gap to the next one in moves apart to it, as the column gap
+moves it; with a well row gap, the rows of each column move together, and with a well column gap, then the columns
+sideways. All that as if the inner column c6 were not there: it is placed last, its keys to c5's as those are to c4's
+(follow_c5). Then its rows and column move the same way, only c6's keys moving. Then the pinky number-row keys c0r0 and
+c1r0 may move straight back. Stops if they would go past c2r0.
 
-Environment, in degrees (odyssey.toml [layout] sets them):
-  CURVE_PS, CURVE_WE, CURVE_RT  the tilt of the rows 0, 1, 3 and 4 to r2, toward it, of c0 and c1, of c2 and c3, of
-                                 c4 and c5 (curve_rows; c6 follows c5): 4 numbers, separated by commas
+Environment: odyssey.toml [hand] sets HAND_INDEX, HAND_MIDDLE, HAND_RING, HAND_PINKY and TIGHTNESS (hand.py);
+[layout] sets, in degrees:
   ROLL_C4, ROLL_C5               roll
   C6_COUNTER                     how far c6 rolls back from where it stands to c5 as c5 to c4 (0)
 and in mm:
-  PINKY_STAGGER                  how far the pinky columns then move toward the user, rising along the plate of c1r3,
-                                 without turning (stagger_pinky)
+  PINKY_STAGGER                  how far the pinky columns then move toward the user, without turning (stagger_pinky)
   PINKY_NUMBER_ROW_BACK          how far c0r0 and c1r0 move straight back (level, along their column), at most
                                  until one is level with c2r0
   WELL_ROW_GAP                   0: the keys stay as measured; else the least gap between two keycaps of the same
@@ -37,6 +36,7 @@ import re
 import sys
 
 import numpy as np
+from scipy.optimize import minimize_scalar
 from scipy.spatial.transform import Rotation
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -46,6 +46,7 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', 'generator'))
 import case_steps  # noqa: E402  the case's steps between columns, as stage 03 makes them
 import envelopes  # noqa: E402
 import geom  # noqa: E402  the key-well board: its islands, how tightly a neck may bend, the slots between islands
+import hand  # noqa: E402  the curves of the columns
 import keycaps  # noqa: E402
 import row5  # noqa: E402
 
@@ -54,27 +55,14 @@ def setting(name, default):
     return float(os.environ.get(name) or default)
 
 
-CURVE_ROWS = (0, 1, 3, 4)  # the rows of a curve setting, in its order: number, Q, Z and bottom row
-CURVE_DEFAULTS = {
-    'CURVE_PS': '50,25,16,32',
-    'CURVE_WE': '46,24,14.1,27.93',
-    'CURVE_RT': '48,24,14.1,28.58',
-}
-CURVE_OF = {0: 'CURVE_PS', 1: 'CURVE_PS', 2: 'CURVE_WE', 3: 'CURVE_WE', 4: 'CURVE_RT', 5: 'CURVE_RT'}
-
-
-def curve(variable):
-    """A curve setting: {row: degrees}."""
-    text = os.environ.get(variable) or CURVE_DEFAULTS[variable]
-    return dict(zip(CURVE_ROWS, (float(value) for value in text.split(','))))
-
-
-CURVE = {column: curve(variable) for column, variable in CURVE_OF.items()}  # by column
+CURVE = {}  # by column: {row: degrees}, how far it tilts to the home row, from the hand (hand_curves)
+FINGER_HOME = {0: 1, 1: 1, 2: 2, 3: 3, 4: 4, 5: 4}  # by column: the column of its finger's home key
+CURVE_PASSES = 6
 ROLL = {4: setting('ROLL_C4', 5.0), 5: setting('ROLL_C5', 10.0)}
 C6_COUNTER = setting('C6_COUNTER', 0.0)
 # The pinky slides until the top rim of c1r1 is this far above the bottom rim of c2r1, mm
 PINKY_RIM_OFFSET = 1.5
-PINKY_STAGGER = setting('PINKY_STAGGER', 4.0)  # mm c0 and c1 then move toward the user, without turning
+PINKY_STAGGER = setting('PINKY_STAGGER', 5.0)  # mm c0 and c1 then move toward the user, without turning
 NUMBER_ROW_BACK = setting('PINKY_NUMBER_ROW_BACK', 0.0)  # mm c0r0 and c1r0 move straight back
 WELL_ROW_GAP = setting('WELL_ROW_GAP', 0.0)
 WELL_COLUMN_GAP = setting('WELL_COLUMN_GAP', 0.0)
@@ -82,8 +70,10 @@ GAPS = {'well_row_gap': WELL_ROW_GAP, 'well_column_gap': WELL_COLUMN_GAP}
 # mm that a gap may move a row or a column: apart, together
 CLOSE_RANGE = (-4.0, 6.0)
 CLOSE_PASSES, CLOSE_DONE = 4, 0.01  # the rows and columns move again until none moves more than CLOSE_DONE mm
+WIDEN, WIDEN_MOST = 0.1, 1.0  # mm: two columns that hold a row short of its gap move apart by this, at most in all
 # the columns that move as one piece, and the column they move toward, along its x (its r2's), in order (close_columns)
 COLUMN_PIECES = (((2, 1, 0), 3), ((1, 0), 2), ((0,), 1), ((4, 5, 6), 3), ((5, 6), 4), ((6,), 5))
+LEVEL_REACH, LEVEL_DONE = 3.0, 0.1  # mm: level_pinky looks for the height this far up and down; and stops below this
 NEAR = 40.0  # mm between the middles of two keys, beyond which they are not compared
 HALVINGS = 18  # close_up finds where the keys are held as halving the way this many times would (way_point)
 # Between neighbouring columns at different heights (c3 | c4 most) the case has a step (case/generator/case_steps.py, as
@@ -164,13 +154,12 @@ def slide_pinky(frames, shift):
 
 
 def stagger_pinky(frames, distance):
-    """Move c0 and c1 this far toward the user, without turning them. They rise as they go, along the plate of c1r3: so
-    it stays level with c2r4, to which the board joins it.
+    """Move c0 and c1 this far toward the user, without turning them. Their height follows from the board
+    (level_pinky).
     """
-    along = frames['c1r3'][:3, 1]
     for column in (0, 1):
         for row in ROWS:
-            frames[name(column, row)][1:3, 3] -= distance * along[1:] / along[1]
+            frames[name(column, row)][1, 3] -= distance
 
 
 def tilt(frames, column, row):
@@ -180,7 +169,7 @@ def tilt(frames, column, row):
 
 
 def curve_rows(frames):
-    """Turn the rows of each column from r2 out to the tilts of its curve setting (CURVE): r1, then r0; r3, then r4.
+    """Turn the rows of each column from r2 out to the tilts of its curve (CURVE): r1, then r0; r3, then r4.
     Each turns with the rows beyond it about the line along r2's x midway between its cap and the one before
     (row_hinge), so those caps keep their gap; the well row gap moves the rows apart or together after.
     """
@@ -324,12 +313,14 @@ def board_room(frames):
     return geom.board_room({key: frame for key, frame in frames.items() if built(key)}, PAIRS)
 
 
-def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False):
+def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False,
+             short_by=0.0):
     """Move some keys along a direction, keeping their tilts: to where the nearest caps that the move aims at (aims(a,
     b)) are their gap apart (gap: the setting's, well_row_gap or well_column_gap; aim: how much further apart they
     are), but on the way no further than every other limit allows; within reach (how far apart, how far together they
     may move). A limit without room where the keys start (c6's necks, as its curve bends them) holds them only where it
-    has less room than there (from_start): a move that gives it more is not held by it. Returns how far they moved,
+    has less room than there (from_start): a move that gives it more is not held by it. short_by: they stop this much
+    before that, if the limits allow it. Returns how far they moved,
     what holds them, whether their caps are at least the gap apart, how far apart those caps are, and the keys whose
     places to each other decide where they stop (depends): those of every limit without room just past the target, and
     just past where they stop (as what holds them is found), None if they stop at their reach.
@@ -448,6 +439,9 @@ def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, a
     holding = [[found_limit for found_limit in limits if found_limit[0] < 0] for limits in (past_target, found)]
     keys = set().union(*(depends(*found_limit[1:]) for found_limit in holding[0] + holding[1]))
     keys = keys if all(holding) else None  # a move that ends at its reach is not held there
+    if short_by and margin(distance - short_by, False) >= 0:
+        distance, reached, caps = distance - short_by, True, caps + short_by
+        held = 'further apart than asked, to give a row its gap'
     frames.update(moved(distance))
     pair = '%s, %s' % (a, b) if limit == 'board' else '%s-%s' % (a, b)
     return distance, '%s (%s)' % (held, pair), reached or target > 0, gap + caps, keys
@@ -485,6 +479,12 @@ class Moves(dict):
         keys, since = self.depends.get((gap, what), (None, 0))
         return bool(keys) and not any(distance != 0 and moving & keys and not keys <= moving
                                             for moving, distance in self.done[since:])
+
+    def free(self, gap):
+        """Let the moves to a gap be made again (still)."""
+        for move in [move for move in self.depends if move[0] == gap]:
+            del self.depends[move]
+
 
 
 def add_move(moves, gap, what, moving, move):
@@ -532,15 +532,16 @@ def close_rows(frames, moves, gap, columns=COLUMNS):
     return most
 
 
-def close_columns(frames, moves, gap, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False, columns=COLUMNS):
+def close_columns(frames, moves, gap, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False, columns=COLUMNS,
+                  wider=None):
     """Some columns (those built) move sideways, each as one piece carrying the ones further out that are placed, toward
     or away from the next column in: c2 with c1 and c0 to c3, c1 with c0 to c2, c0 to c1; c4 with c5 and c6 to c3, c5
     with c6 to c4, c6 to c5; each along the x of the column it moves toward (its r2's: COLUMN_PIECES), to
     well_column_gap (gap), within reach and to aim (close_up, with aim_steps). c3 stays. A column that cannot move again
-    (Moves.still) is not moved. Adds how far each moved, and what holds it, to moves (add_move); returns the most that
-    any moved.
+    (Moves.still) is not moved. wider: {column: how much further apart it stays} (close_well). Adds how far each moved,
+    and what holds it, to moves (add_move); returns the most that any moved.
     """
-    most = 0.0
+    most, wider = 0.0, wider or {}
     for piece, toward in (piece for piece in COLUMN_PIECES if piece[0][0] in set(columns) - LEFT_OUT):
         across = frames[name(toward, 2)][:3, 0]
         moving = [key for key in frames if key[0] == 'c' and int(key[1]) in piece]
@@ -550,7 +551,7 @@ def close_columns(frames, moves, gap, reach=CLOSE_RANGE, aim=caps_room, aim_step
         what = '%s, to c%d,' % ('+'.join('c%d' % c for c in piece), toward)
         if not moves.still('well_column_gap', what):
             move = close_up(frames, moving, against, side * across, gap, lambda a, b: {a[1], b[1]} == pair, reach, aim,
-                            aim_steps)
+                            aim_steps, wider.get(piece[0], 0.0))
             add_move(moves, 'well_column_gap', what, moving, move)
             most = max(most, abs(move[0]))
     return most
@@ -567,14 +568,26 @@ def settle(close, frames, moves, gap):
     return first
 
 
+def columns_in_the_way(moves):
+    """The columns that hold a row of the column beside them short of its gap (shortfalls): of the two columns, the one
+    that moves (COLUMN_PIECES)."""
+    found = set()
+    for gap, _, held, _ in shortfalls(moves):
+        beside = sorted({int(column) for column in re.findall(r'\bc(\d)r\d', held)})
+        if gap == 'well_row_gap' and len(beside) == 2:
+            found.add(beside[0] if beside[1] <= 3 else beside[1])
+    return found
+
+
 def close_well(frames, gaps, columns=COLUMNS):
     """The rows of some columns move first (well_row_gap), then those columns (well_column_gap), each once a round, as
     the rows decide which keys of two columns are nearest; and again, until the columns no longer move (none more than
     CLOSE_DONE mm). Rows that fell short, held by the next column's, move again before the columns do, as those may have
-    moved since. Stops if they still move after CLOSE_PASSES rounds. gaps: the two settings. Returns the moves
-    (add_move).
+    moved since. If rows still fall short once the columns stand, held by the next column's, those two columns move
+    WIDEN further apart, until the rows fit, at most WIDEN_MOST. Stops if they still move after CLOSE_PASSES rounds.
+    gaps: the two settings. Returns the moves (add_move).
     """
-    moves, rounds, moved = Moves(), 0, True
+    moves, rounds, moved, wider = Moves(), 0, True, {}
     while moved:
         if rounds == CLOSE_PASSES:
             sys.exit(
@@ -589,7 +602,15 @@ def close_well(frames, gaps, columns=COLUMNS):
                 if not any(gap == 'well_row_gap' for gap, *_ in shortfalls(moves)):
                     most = 0.0
         moved = gaps['well_column_gap'] > NEGLIGIBLE
-        moved = moved and close_columns(frames, moves, gaps['well_column_gap'], columns=columns) > CLOSE_DONE
+        moved = (
+            moved and close_columns(frames, moves, gaps['well_column_gap'], columns=columns, wider=wider) > CLOSE_DONE
+        )
+        if not moved and gaps['well_column_gap'] > NEGLIGIBLE:
+            for column in columns_in_the_way(moves) & set(columns):
+                if wider.get(column, 0.0) < WIDEN_MOST - NEGLIGIBLE:
+                    wider[column] = wider.get(column, 0.0) + WIDEN
+                    moves.free('well_column_gap')
+                    moved, rounds = True, 0
     return moves
 
 
@@ -609,6 +630,34 @@ def clear_columns(frames, columns=COLUMNS):
     settle(apart, frames, Moves(), envelopes.WELL_LEAST_GAP)
 
 
+def level_pinky(frames, gap):
+    """Move c0 and c1 up or down to where the board's bridge from c1 to c2 bends least, with the rows of c1 and c2 at
+    their gap. Those rows move the bridge's ends, and the bridge holds the rows: so in turns, until the height stays.
+    """
+    passes, rise = 0, np.inf
+    while abs(rise) > LEVEL_DONE and passes < CLOSE_PASSES:
+        passes, rise = passes + 1, bridge_rise(frames)
+        for key in column_keys(frames, 0) + column_keys(frames, 1):
+            frames[key][2, 3] += rise
+        if gap > NEGLIGIBLE and abs(rise) > LEVEL_DONE:
+            close_rows(frames, Moves(), gap, (1, 2))
+
+
+def bridge_rise(frames):
+    """How far up c1 has to go for the bridge from it to c2 to bend least."""
+    pinky, ring = sorted(next(pair for pair in PAIRS if {key[1] for key in pair} == {'1', '2'}))
+    plate, other = frames[pinky].copy(), frames[ring]
+    # an evenly bent strip between two plates meets both at the same angle
+    normals = plate[:3, 2] + other[:3, 2]
+    level = (other[:3, 3] - plate[:3, 3]) @ normals / normals[2]
+
+    def bend(rise):
+        moved = plate.copy()
+        moved[2, 3] += rise
+        return geom.spacing_kappa(pinky, ring, moved, other, PAIRS)
+    return minimize_scalar(bend, bounds=(level - LEVEL_REACH, level + LEVEL_REACH), options={'xatol': 0.02}).x
+
+
 def place_c6(frames, gaps):
     """Place c6 beside c5 (follow_c5), once the other keys are placed. Then, if it is built, it clears c5
     (clear_columns), and its rows and column move to the gaps (close_well, gaps), no other key moving. Returns the moves
@@ -623,13 +672,15 @@ def place_c6(frames, gaps):
 
 
 def place_well(frames, gaps):
-    """The keys of the well clear their next columns (clear_columns) and move to the gaps (close_well, gaps), as if c6
-    were not there; then c6 is placed (place_c6). Returns the moves of the rows and columns (add_move).
+    """The pinky columns find their height (level_pinky); then the keys of the well clear their next columns
+    (clear_columns) and move to the gaps (close_well, gaps), all as if c6 were not there; then c6 is placed (place_c6).
+    Returns the moves of the rows and columns (add_move).
     """
     for key in column_keys(frames, 6):
         del frames[key]
     placed_last = {6} - LEFT_OUT  # c6, if it is built
     LEFT_OUT.update(placed_last)
+    level_pinky(frames, gaps['well_row_gap'])
     clear_columns(frames)
     moves = close_well(frames, gaps) if any(gap > NEGLIGIBLE for gap in gaps.values()) else Moves()
     LEFT_OUT.difference_update(placed_last)
@@ -726,6 +777,30 @@ def solve_pinky_shift(base):
     return (low + high) / 2
 
 
+def hand_curves(base):
+    """Set each column's curve (CURVE) from its finger, and return the shift of the pinky columns that goes with it
+    (solve_pinky_shift). The shift tilts their home key, and with it their curve: again until it stays."""
+    shift, leans = 0.0, None
+    for _ in range(CURVE_PASSES):
+        frames = {key: frame.copy() for key, frame in base.items()}
+        slide_pinky(frames, shift)
+        # both pinky columns as c1, both index columns as c4: a finger's home key
+        leans, before = {c: round(home_lean(frames, home), 1) for c, home in FINGER_HOME.items()}, leans
+        if leans == before:
+            break
+        CURVE.update({column: hand.column_curve(column, lean) for column, lean in leans.items()})
+        shift = solve_pinky_shift(base)
+    for column, home in ((1, 'pinky'), (2, 'ring'), (3, 'middle'), (4, 'index')):
+        print('curve of the %s finger: number row %g, Q row %g, Z row %g, bottom row %g' % (
+            home, *(CURVE[column][row] for row in hand.ROWS)))
+    return shift
+
+
+def home_lean(frames, column):
+    """How far a column's home key leans toward the user, in degrees."""
+    return math.degrees(math.asin(frames[name(column, 2)][2, 1]))
+
+
 def number_row_step_room(frames, distance):
     """The least room that the steps beside the number row leave its boards (step_rooms: board cut), with it moved
     back by this much: (mm, high key, low key)."""
@@ -757,14 +832,13 @@ def move_number_row_back(frames, distance):
             high_key, low_key, high_key)
     if distance > limit:
         sys.exit(
-            'layout: pinky_number_row_back is %g, but must be at most %.2f with pinky_stagger %g, curve_ps [%s],'
-            ' curve_we [%s], well_row_gap %g and well_column_gap %g: %s'
+            'layout: pinky_number_row_back is %g, but must be at most %.2f with pinky_stagger %g, tightness %s,'
+            ' well_row_gap %g and well_column_gap %g: %s'
             % (
                 distance,
                 math.floor(limit * 100) / 100,
                 PINKY_STAGGER,
-                ', '.join('%g' % CURVE[0][row] for row in CURVE_ROWS),
-                ', '.join('%g' % CURVE[2][row] for row in CURVE_ROWS),
+                os.environ['TIGHTNESS'],
                 WELL_ROW_GAP,
                 WELL_COLUMN_GAP,
                 why,
@@ -779,7 +853,7 @@ def main():
     with open(os.path.join(HERE, 'base_keyframes.json')) as f:
         layout = json.load(f)
     base = {key['id']: np.array(key['matrix']) for key in layout['keys']}
-    frames = shaped(base, solve_pinky_shift(base))
+    frames = shaped(base, hand_curves(base))
     stagger_pinky(frames, PINKY_STAGGER)
     measure(frames)
     frames, moves = bridged_well()

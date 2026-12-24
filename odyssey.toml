@@ -3,6 +3,22 @@
 # An impossible value is refused at once. An extreme one can make the build fail: the error usually names the rule it
 # broke.
 
+[hand]
+# Your left hand. THE NUMBERS HERE ARE THE MAKER'S HAND: measure your own (README.md, "Your hand"). They decide how far
+# each row of the key well tilts toward you. Moved keys need new boards: apply a change as one in [layout].
+tightness = 0.75          # 0 to 1: how closely the keys bow round your fingers. It sets the room between a finger that
+                          #      presses a key and the keycaps in front of and behind it: 2.5 mm at 0, 0.7 mm at 1.
+                          #      Higher: the far keys tilt more, face the finger better and are nearer to it
+# Each finger, in mm: [[knuckle to middle joint, middle to end joint, end joint to fingertip],
+#                      [thickness, from the back of the finger to its pad, at the knuckle, middle joint, end joint, nail]]
+index = [[42.0, 22.0, 21.0], [17.8, 17.6, 15.7, 14.0]]
+middle = [[49.0, 28.0, 22.0], [17.8, 17.8, 15.7, 15.0]]
+ring = [[44.0, 26.0, 23.0], [18.7, 17.5, 15.8, 14.0]]
+pinky = [[29.0, 15.0, 21.0], [17.0, 15.3, 14.9, 11.0]]
+# The thumb, only for the picture of your hand (build fit); it moves no key:
+#   [[wrist to knuckle, knuckle to joint, joint to tip], [thickness at the wrist, knuckle, joint, nail]]
+thumb = [[48.0, 29.0, 31.0], [24.0, 20.0, 17.5, 14.0]]
+
 [layout]
 # Where the keys are. Columns are c0 (little finger) to c6 (inner). Moved keys need new boards.
 # To apply a change (until then, the build warns you and keeps the old layout):
@@ -25,17 +41,11 @@ outer_key_size = 1.25     # u    width of the outer column's keycaps: 1 or 1.25.
                           #      and the palm rest 4.75 mm wider on that side. Nothing with outer_column = false
 
 # -- key well
-curve_ps = [50.0, 25.0, 16.0, 32.0]  # deg  how far the keys of both pinky columns (c0 and c1) tilt up toward the
-                          #      home row, row by row: [number row, Q row, Z row, bottom row]. Each number moves only
-                          #      its row; the keys beyond it keep their gap to it
-curve_we = [46.0, 24.0, 14.1, 27.93]  # deg  the same for the W and E columns (c2 and c3)
-curve_rt = [48.0, 24.0, 14.1, 28.58]  # deg  the same for the R, T and inner columns (c4, c5 and c6; T and the inner
-                          #      column have no bottom-row key, the inner column no Z-row key)
 roll_c4 = 5.0             # deg  sideways tilt of column c4 into the well
 roll_c5 = 10.0            # deg  the same for c5
 c6_counter_roll = 0.0     # deg  how far c6 tilts back from there: at 0 it stands to c5 as c5 to c4
-pinky_stagger = 4.0       # mm   how far c0 and c1 move towards you (below 0: away from you), without turning. They
-                          #      rise about 0.3 per mm
+pinky_stagger = 5.0       # mm   how far c0 and c1 move towards you (below 0: away from you), without turning. Their
+                          #      height follows from the board, which joins them to c2
 pinky_number_row_back = 0.0  # mm   how far c0r0 and c1r0 move straight back, at most until level with c2r0; the
                           #      case between them and c0r1 / c1r1 becomes a bridge. inputs says which values work
 well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of each column move together (or apart)
@@ -46,7 +56,8 @@ well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of 
                           #      0 keeps the measured spacing. Else, after the rows, the columns move sideways together
                           #      (or apart) until the nearest two keycaps of neighbouring columns are this far apart,
                           #      or something holds them first (inputs says what): from 0.3 (dsa: 0.9) to
-                          #      2.2. c3 stays. A gap needs a key_clearance of about half of it (the openings of c0
+                          #      2.2. Two columns move further apart where a row needs the room to get its
+                          #      well_row_gap. c3 stays. A gap needs a key_clearance of about half of it (the openings of c0
                           #      and c1 must meet)
 
 # -- thumb keys
@@ -128,7 +139,7 @@ battery_slot = 6.0        # mm   height of the battery slot under the controller
 rail_clearance = 0.35     # mm   gap between the controller board and the rails over it: 0.1 to 1
 usb_cable_bend_radius = 10.0  # mm   how tightly the USB cable can bend between the back wall and the controller board;
                           #      a larger radius moves the board further forward. 5 to 15
-reserve_header_space = true  # keep room for the 2x8 and 2x5 pin headers on the boards, for hand wiring
+reserve_header_space = true  # keep room for the 2x8 (angled) and 2x5 pin headers on the boards, for hand wiring
 
 # -- display window
 display_window = true     # a window for the 0.91" 128x32 OLED display
