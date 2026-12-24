@@ -1410,7 +1410,7 @@ def build(side):
 # ---------------------------------------------------------------- strip connectors
 J1_LENGTH = 24.35  # of the Molex connector that the place was made for
 J2_LENGTH = 20.4  # of the 2x8 header
-J2_BOX = (J2_LENGTH, 5.1, 12.0)  # the 2x8 header with a plug: length, depth, height (the case leaves room)
+J2_BOX = (J2_LENGTH, 5.1, 7.0)  # the angled 2x8 header: length, depth, height (the case leaves room)
 CONNECTOR_END_GAP = 0.3  # from a connector to the strip's end
 CONNECTOR_Y = 3.9  # from the strip's back edge to the middle of the connectors
 CONNECTOR_PADS = {'J1': (16.4, 3.4), 'J2': (19.48, 4.24)}  # the extent of their pads, along and across the strip
