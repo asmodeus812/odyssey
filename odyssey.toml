@@ -33,7 +33,7 @@ thumb = [[48.0, 29.0, 31.0], [24.0, 20.0, 17.5, 14.0]]
 # With a well_row_gap or well_column_gap above 0 the profile also sets where the keys go, so changing it then needs new
 # key-well boards too.
 well_keycap_profile = "oem"  #   "oem" (rows: number row R4, QWERTY R3, ASDF R2, ZXCV and bottom row R1), "cherry" or
-                          #      "dsa" (one cap for every row). It also sets the default and the least well_column_gap
+                          #      "dsa" (one cap for every row). It also sets the least well_column_gap
 thumb_key_size = 1        # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size.
                           #      At 1 their switches sit as on the key well, LED to the back
 outer_key_size = 1.25     # u    width of the outer column's keycaps: 1 or 1.25. Buy 10 of that size, one for each of its
@@ -48,17 +48,12 @@ pinky_stagger = 5.0       # mm   how far c0 and c1 move towards you (below 0: aw
                           #      height follows from the board, which joins them to c2
 pinky_number_row_back = 0.0  # mm   how far c0r0 and c1r0 move straight back, at most until level with c2r0; the
                           #      case between them and c0r1 / c1r1 becomes a bridge. inputs says which values work
-well_row_gap = 0.6        # mm   0 keeps the measured spacing. Else the rows of each column move together (or apart)
-                          #      until the nearest two keycaps of the column are this far apart: 0.3 to 1.2, or
-                          #      less where a layout cannot move its rows that far apart (inputs says what to
-                          #      change). The columns stay where they are. Boards made for another spacing do not fit
-# well_column_gap = 0.6   # mm   default: 0.6 for oem and cherry, 0.9 for dsa, whose caps are wider at the top.
-                          #      0 keeps the measured spacing. Else, after the rows, the columns move sideways together
-                          #      (or apart) until the nearest two keycaps of neighbouring columns are this far apart,
-                          #      or something holds them first (inputs says what): from 0.3 (dsa: 0.9) to
-                          #      2.2. Two columns move further apart where a row needs the room to get its
-                          #      well_row_gap. c3 stays. A gap needs a key_clearance of about half of it (the openings of c0
-                          #      and c1 must meet)
+well_row_gap = 0.6        # mm   the gap between two keycaps of a column: its rows move together (or apart) to it,
+                          #      or as close as they get (inputs says what holds them). 0 keeps the measured spacing;
+                          #      else 0.3 to 1.2. Boards made for another spacing do not fit
+well_column_gap = 0.6     # mm   the same between two keycaps of neighbouring columns: the columns move sideways, after
+                          #      the rows. 0 keeps the measured spacing; else 0.3 (dsa, whose caps are wider at the
+                          #      top: 0.9) to 2.2. Needs a key_clearance of about half of it
 
 # -- thumb keys
 thumb_distance = 0.0      # mm   how much further the thumb keys sit from the key well. 0 is as close as they fit
