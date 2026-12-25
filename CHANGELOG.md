@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.1 - 2026-12-25
+
+Don't print the case of 1.4.0 and don't order its key-well boards: you need the new ones. The palm rest, the thumb and
+controller boards and the firmware are those of 1.4.0.
+
+### Fixed
+
+- The key-well board bends gently between the bottom keys and its connectors, as in 1.3.2. In 1.4.0 it bent too tightly
+  in front of the R column.
+- The two clips that hold the connectors are shorter and stronger.
+
 ## 1.4.0 - 2026-12-24
 
 The keys moved: you need new key-well boards, a new case and a new palm rest. The thumb and controller boards and the
