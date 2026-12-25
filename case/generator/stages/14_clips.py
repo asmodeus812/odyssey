@@ -4,8 +4,9 @@ A clip is a small hook beside a lip on the board's edge, with a ledge under the 
 underside slopes at 47 degrees, so it prints without support.
 
 How the boards go in: the well board goes in back end first, about 1.5 mm too far forward. Its front
-ends then snap over their clips. The thumb board's lower row slides forward onto its two clips, and
-its other lips lie in pockets.
+ends then snap over their clips, which bend back. The inner column's clip is too short for that: the
+board bends past it. The thumb board's lower row slides forward onto its two clips, and its other lips
+lie in pockets.
 
 Two stiff hooks hold the thumb board at its two back corners. They hang from the top of
 the case and don't bend. Instead, the board does: only a narrow arm joins its two rows of keys. With
@@ -18,6 +19,8 @@ Provides: body                      with the clips and hooks, and with the inser
           all_clips                 the clips and hooks as one solid
           clip_reports              (lip name, dict with vol, embed, c, t, or None if there is no
                                     room)
+          clip_bends                (lip name, the clip bent back) of the clips that the board snaps over
+          clip_bend_room            the room that they take when they bend back
           clip_keep_out, TAB_BOARD_GAP  what the clips must keep clear of at the boards; their distance
           cover, cover_path         the cover; its path, without '.stl'
           insert_hole, screw_holes  the holes of an ear / of the cover, as solids
@@ -29,8 +32,11 @@ TAB_REACH = setting('TAB_REACH', 1.3)  # the ledge reaches this far under the li
 TAB_GAP = setting('TAB_GAP', 0.3)  # between the lip's edge and the post
 TAB_POST_END_T = setting('TAB_TMIN', 1.5)  # least thickness of the ledge at the post
 TAB_TIP_T = setting('TAB_TTIP', 1.6)  # and at its tip
-TAB_POST_T = setting('TAB_POST', 2.0)  # thickness of the post
 TAB_POST_HEIGHT = setting('TAB_H', 10.0)  # height of the post, before the part inside the case's wall is cut off
+TAB_POST_T = setting('TAB_POST', 2.0)  # its thickness; a longer one gets as much thicker above its foot, to be as stiff
+TAB_POST_FLARE = setting('TAB_FLARE', 2.5)  # it gets thicker by 1 mm over this height
+TAB_BEND_ROOM = setting('TAB_ROOM', 1.5)  # a clip that the board snaps over can move back this far, more than TAB_REACH
+TAB_FOOT_HEIGHT = 2.5  # its foot, which moves the most, ends this far above the board's middle
 TAB_UNDERSIDE_NZ = setting('TAB_NZ', 0.68)  # cosine of 47 degrees, the slope of the underside
 TAB_BOARD_GAP = setting('TAB_BOARD', 0.25)  # clearance to the board
 
@@ -58,21 +64,39 @@ def underside_slope(lip):
     return -o / n
 
 
+def free_post(lip):
+    """How far a clip's post hangs free, from the underside of the case's top down to the lip."""
+    height = np.arange(0.0, TO_THE_TOP, 0.1)
+    along = np.full(len(height), lip.edge + TAB_GAP + TAB_POST_T / 2)
+    points = np.c_[along, lip.clip_top + height, np.zeros(len(height)), np.ones(len(height))] @ lip.frame.T
+    row = np.clip(np.rint((points[:, 1] - fine_y[0]) / FINE_STEP).astype(int), 0, len(fine_y) - 1)
+    column = np.clip(np.rint((points[:, 0] - fine_x[0]) / FINE_STEP).astype(int), 0, len(fine_x) - 1)
+    in_top = points[:, 2] > interior_top[row, column]
+    return height[np.argmax(in_top)] if in_top.any() else 0.0
+
+
+def post_thickness(lip):
+    return TAB_POST_T * max(1.0, free_post(lip) / TAB_POST_HEIGHT)
+
+
 def uncut_clip(lip, more_height):
     """A lip's clip, before it is fitted to the case: the solid, a point in its tip, its thickness
     there. Its post is taller than usual by more_height.
     """
     slope = underside_slope(lip)
     tip, post = lip.edge - TAB_REACH, lip.edge + TAB_GAP
-    post_back = post + TAB_POST_T
+    foot_back, post_back = post + TAB_POST_T, post + post_thickness(lip)
     ledge, top = lip.clip_top, lip.clip_top + TAB_POST_HEIGHT + more_height
     tip_thickness = max(TAB_TIP_T, TAB_POST_END_T + slope * (post - tip))
     tip_bottom = ledge - tip_thickness
-    back_bottom = tip_bottom + slope * (post_back - tip)
+    back_bottom = tip_bottom + slope * (foot_back - tip)
+    flare_end = ledge + TAB_POST_FLARE * (post_back - foot_back)
     profile = Polygon(
         [
             (tip, tip_bottom),
-            (post_back, back_bottom),
+            (foot_back, back_bottom),
+            (foot_back, ledge),
+            (post_back, flare_end + 1e-3),
             (post_back, top),
             (post, top),
             (post, ledge),
@@ -111,7 +135,7 @@ def contains_point(solid, point):
 
 key_spaces = m3.Manifold.batch_boolean([key_space(key) for key in KEYS], m3.OpType.Add)
 clip_keep_out = m3.Manifold.batch_boolean(
-    [board_without_lips(kid) for kid in BOARD_KEYS]
+    [board_without_lips(kid) for kid in BOARD_PIECES]
     + [loose_solid(part, TAB_BOARD_GAP) for part in BOARDS.joints()]
     + [island_with_parts(kid) for kid in BOARD_KEYS]
     + [room for *_, room in connector_rooms]
@@ -224,7 +248,13 @@ for name, holder in zip(HOLDER_IDS, clipped_holders):
         print('  holder %-6s: cut back out of the upper thumb row\'s way in, %.3f mm3' % (name, in_way.volume()))
 
 
-clips, clip_reports = [], []
+def bent_back(clip, lip):
+    """The foot of a clip, moved back as far as the board bends it."""
+    top = lip.centre @ lip.normal + TAB_FOOT_HEIGHT
+    return clip.trim_by_plane(-lip.normal, -top).translate(lip.out * TAB_BEND_ROOM)
+
+
+clips, clip_reports, clip_bends = [], [], []
 for lip in left_lips:
     if lip.name in clip_lip_names:
         _, inside_tip, tip_thickness = uncut_clip(lip, 0.0)
@@ -238,7 +268,12 @@ for lip in left_lips:
             print('  clip %-9s: cut back out of the upper thumb row\'s way in' % lip.name)
         if clip is not None:
             clips.append(clip)
+            if lip.end == 'bottom' and lip.clip_top + free_post(lip) > TAB_FOOT_HEIGHT:
+                clip_bends.append((lip.name, bent_back(clip, lip)))
+            elif lip.end == 'bottom':  # close under the case's top: there the board bends past it
+                print('  clip %-12s: too short to bend back, stiff' % lip.name)
             report = dict(vol=clip.volume(), embed=embedded_volume(clip), c=lip.centre, t=tip_thickness)
+            print('  clip %-12s: post %.1f mm thick' % (lip.name, post_thickness(lip)))
         else:
             report = None
             print('  clip %-9s: NO TAB (ledge blocked)' % lip.name)
@@ -291,6 +326,7 @@ def largest_piece(solid):
 thumb_hooks()
 all_clips = m3.Manifold.batch_boolean(clips, m3.OpType.Add) if clips else m3.Manifold()
 body = body + all_clips
+clip_bend_room = m3.Manifold.batch_boolean([bent for _, bent in clip_bends], m3.OpType.Add)
 print('clips: %d, +%.1f mm3; body %.0f mm3' % (len(clips), all_clips.volume(), body.volume()))
 
 

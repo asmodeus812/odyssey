@@ -319,8 +319,9 @@ def part_samples(keys):
     for key in keys:
         i = key['id']
         boards.append(board_solid(i))
-        island = Polygon(BOARD_KEYS[i]['island']).buffer(-case_steps.SOCKET_INSET)
-        sockets.append(board_slab(i, island, -BOARD_HALF - case_steps.SOCKET_HEIGHT, -BOARD_HALF))
+        if i in BOARD_KEYS:  # none on the strip with the connectors
+            island = Polygon(BOARD_KEYS[i]['island']).buffer(-case_steps.SOCKET_INSET)
+            sockets.append(board_slab(i, island, -BOARD_HALF - case_steps.SOCKET_HEIGHT, -BOARD_HALF))
     return solid_samples(boards + sockets, 0.02)
 
 
@@ -363,7 +364,7 @@ def list_connectors():
     connectors = [
         Connector(
             'well J1 HDGC 16P',
-            'c3r4',
+            STRIP,
             *parts['J1'],
             FFC_SOCKET_16PIN_WIDTH,
             FFC_SOCKET_DEPTH,
@@ -372,7 +373,7 @@ def list_connectors():
         )
     ]
     if KEEP_J2_ROOM:
-        connectors.append(Connector('well J2 2x8 header', 'c3r4', *parts['J2'], *geom.J2_BOX, 0))
+        connectors.append(Connector('well J2 2x8 header', STRIP, *parts['J2'], *geom.J2_BOX, 0))
     x, y = zone['molex'][:2]
     connectors.append(
         Connector(
@@ -413,7 +414,7 @@ def all_part_samples():
     bends = [bend['m'] for bend in bend_rooms()]
     # rooms of their own: measuring the shared ones here would change how later stages join them
     rooms = [connector_room(c) for c in connectors]
-    board_points = np.vstack([part_samples([dict(id=kid) for kid in BOARD_KEYS]), solid_samples(rooms, 0.02)])
+    board_points = np.vstack([part_samples([dict(id=kid) for kid in BOARD_PIECES]), solid_samples(rooms, 0.02)])
     bend_points = solid_samples(bends, 0.02)
     covers = np.r_[np.full(len(board_points), BOARD_COVER), np.full(len(bend_points), BEND_COVER)]
     return np.r_[board_points, bend_points], covers
@@ -430,7 +431,7 @@ def part_movers(kids):
     for kid in kids:
         movers += [
             'layout.' + name
-            for name in PART_MOVERS.get(kid[:2], THUMB_MOVERS).split(', ')
+            for name in PART_MOVERS.get('c3' if kid == STRIP else kid[:2], THUMB_MOVERS).split(', ')
             if 'layout.' + name not in movers
         ]
     return ', '.join(movers)
@@ -995,8 +996,9 @@ def grown_island(kid):
     )
 
 
-piece_solids = {kid: board_solid(kid) for kid in BOARD_KEYS}
-piece_rooms = {kid: board_solid(kid, FLEX_CLEARANCE) + grown_island(kid) for kid in BOARD_KEYS}
+piece_solids = {kid: board_solid(kid) for kid in BOARD_PIECES}
+piece_rooms = {kid: board_solid(kid, FLEX_CLEARANCE) for kid in BOARD_PIECES}
+piece_rooms |= {kid: piece_rooms[kid] + grown_island(kid) for kid in BOARD_KEYS}
 
 
 # ---------------------------------------------------------------- bends
@@ -1021,12 +1023,11 @@ class BoardLip:
         self.name = '%s %s' % (self.kid, self.end)
         self.clip_top = -BOARD_HALF - clip_gap  # top of the clip's ledge, under the lip
         self.clip_side = clip_side  # how much wider the clip is than the lip, on each side
-        layout = well_layout if self.kid in well_layout['keys'] else thumb_layout
-        layout_matrix = np.asarray(layout['keys'][self.kid]['M'], float)
-        corners = flat_to_local(BOARD_KEYS[self.kid]['pose'], lip['flat'])
+        corners = flat_to_local(BOARD_PIECES[self.kid]['pose'], lip['flat'])
         self.poly = Polygon(corners)
 
-        out = np.linalg.inv(layout_matrix)[:3, :3] @ np.asarray(lip['out'], float)
+        to_world = BOARD_PIECES[self.kid]['T']
+        out = to_world[:3, :3].T @ np.asarray(lip['out'], float)
         out = np.array([out[0], out[1], 0.0])
         out /= np.linalg.norm(out)
         centre = np.array([*np.asarray(self.poly.centroid.coords[0]), 0.0])
@@ -1034,7 +1035,6 @@ class BoardLip:
         self.edge = float(max(offsets @ out))  # the lip's outer edge, along o
         self.length = float(np.ptp(offsets @ np.cross([0, 0, 1.0], out)))
 
-        to_world = BOARD_KEYS[self.kid]['T']
         self.out, self.normal = to_world[:3, :3] @ out, to_world[:3, 2]
         self.centre = to_world[:3, :3] @ centre + to_world[:3, 3]
         self.frame = np.eye(4)
@@ -1062,7 +1062,8 @@ def moved_right_lips(layout):
     """The lips of a mirrored right board, moved to where their keys are on the left board."""
 
     def moved(lip):
-        left, right = BOARD_KEYS[lip['key']]['pose'], layout['keys'][lip['key']]['pose']
+        kid = layout['strip']['parent'] if lip['key'] == STRIP else lip['key']
+        left, right = BOARD_KEYS[kid]['pose'], layout['keys'][kid]['pose']
         return dict(lip, flat=local_to_flat(left, flat_to_local(right, lip['flat'])).tolist())
 
     return [moved(lip) for lip in layout['lips']]
@@ -1076,7 +1077,7 @@ def lies_on_left_lip(right_lip):
 
 
 def lip_clearance(lip):
-    along = 0.4 if BOARD_KEYS[lip.kid]['board'] == 'thumb' else 0.0
+    along = 0.4 if BOARD_PIECES[lip.kid]['board'] == 'thumb' else 0.0
     return lip.box(BOARD_LIP_CLEARANCE, along, 0.0 if lip.name in clip_lip_names else POCKET_DROP)
 
 
@@ -1090,7 +1091,7 @@ if BOARD_UNION:
     extra_right_lips = [lip for lip in right_lips if not lies_on_left_lip(lip)]
 # all lips of the well board get a clip, and these of the thumb board
 clip_lip_names = set(SETTINGS.get('TAB_THUMB', 'T3 front,N front').split(','))
-clip_lip_names |= {lip.name for lip in left_lips if BOARD_KEYS[lip.kid]['board'] == 'well'}
+clip_lip_names |= {lip.name for lip in left_lips if BOARD_PIECES[lip.kid]['board'] == 'well'}
 lip_rooms = [lip_clearance(lip) for lip in left_lips + extra_right_lips]
 print(
     'board union: %d mirrored right lips off their left twin: %s'

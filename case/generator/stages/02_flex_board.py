@@ -20,6 +20,8 @@ Provides: well_layout, thumb_layout     the left layouts
                                         BOARD_UNION)
           BOARD_KEYS                    by key id: T (local to world), pose, island (local), board
                                         ('well' / 'thumb')
+          BOARD_PIECES                  these and the strip with the well board's connectors (board_layouts.STRIP), which
+                                        lies flat in a plane of its own: T, pose and board
           left_board, right_board, BOARDS
                                         the boards of the left half, of the right one, and of both, as they lie: their
                                         parts (BoardParts)
@@ -41,7 +43,7 @@ Stops:    if a board comes closer than SKIN_MIN to a plate of the other board's 
 from dataclasses import dataclass
 
 import matplotlib.tri as mtri
-from board_layouts import BentBoard, flat_to_local, local_to_flat, mirror_layout
+from board_layouts import STRIP, BentBoard, flat_to_local, local_to_flat, mirror_layout, strip_piece
 from thumb_way_in import (
     HOOK_REACH,
     MAX_ROWS_OVERLAP,
@@ -155,13 +157,18 @@ BOARD_KEYS = {
     **board_keys(well_layout, right_well_layout, 'well'),
     **board_keys(thumb_layout, right_thumb_layout, 'thumb'),
 }
+KEY_FRAMES = {kid: key['T'] for kid, key in BOARD_KEYS.items()}
+BOARD_PIECES = BOARD_KEYS | {
+    name: dict(piece, board='well') for name, piece in strip_piece(well_layout, KEY_FRAMES).items()
+}
 
 
 # ---------------------------------------------------------------- the boards as they lie
-# What the case holds of a board is flat in a key's plane: the keys' islands, the clips' lips and the area with the
-# connectors. Each neck, bridge and arm is a strip that bends along its curve, and each of its two keys has half of it.
+# What the case holds of a board is flat: the keys' islands and the clips' lips in the keys' planes, and the strip with
+# the well board's connectors in its own. Each neck, bridge and arm is a strip that bends along its curve, and each of its
+# two keys has half of it.
 # The rest is loose: small corners beside the strips, and one joint, the plate that joins the W, E and R columns' bottom
-# keys to the connectors (board_layouts.BentBoard).
+# keys to that strip (board_layouts.BentBoard).
 STRIP_STEP = 0.5  # mm along a strip between its solid's cross sections
 LOOSE_STEP = 0.5  # mm between the points of a loose part's solid
 JOIN = 0.05  # mm that a loose part's solid reaches into the board around it, so that no film is left between them
@@ -205,7 +212,7 @@ class BoardParts:
 def board_parts_of(layouts):
     held, strips, loose = {}, [], []
     for layout in layouts:
-        board = BentBoard(layout, {kid: BOARD_KEYS[kid]['T'] for kid in layout['keys']})
+        board = BentBoard(layout, KEY_FRAMES)
         bent = shapely.union_all(board.strip_areas.geometries)
         for kid, key in board.keys.items():
             flat = shapely.union_all([area for owner, area in board.held if owner == kid])
@@ -286,7 +293,7 @@ def loose_solid(part, grow=0.0):
 # ---------------------------------------------------------------- solids in local coordinates
 def board_slab(kid, region, z0, z1):
     """A region on a key's piece of board as a solid in the world, between two local heights."""
-    return slab(BOARD_KEYS[kid]['T'], region, z0, z1)
+    return slab(BOARD_PIECES[kid]['T'], region, z0, z1)
 
 
 def board_box(kid, cx, cy, width, depth, z0, z1):
@@ -306,7 +313,7 @@ def board_solid(kid, grow=0.0, parts=BOARDS, corners='mitre', without=None):
     )
 
 
-def boards_solid(kids=BOARD_KEYS, grow=0.0, parts=BOARDS, corners='mitre'):
+def boards_solid(kids=BOARD_PIECES, grow=0.0, parts=BOARDS, corners='mitre'):
     """All that the boards have at some keys, as board_solid, with the joints between those and others."""
     solids = [board_solid(kid, grow, parts, corners) for kid in kids]
     solids += [loose_solid(part, grow) for part in parts.joints() if set(part.keys) & set(kids)]
@@ -331,10 +338,10 @@ def nearest_to_plate(key, points):
 def check_boards_beside_plates():
     """Stop if a board comes closer than SKIN_MIN to a plate of a key on the other board."""
     worst = (np.inf, None, None, None)
-    for kid in BOARD_KEYS:
+    for kid in BOARD_PIECES:
         points = mesh_from_solid(boards_solid([kid]).refine_to_length(0.4)).vertices
         for plate_kid, plate_key in KEY.items():
-            if plate_kid in BOARD_KEYS and BOARD_KEYS[plate_kid]['board'] != BOARD_KEYS[kid]['board']:
+            if plate_kid in BOARD_KEYS and BOARD_KEYS[plate_kid]['board'] != BOARD_PIECES[kid]['board']:
                 gap, where = nearest_to_plate(plate_key, points)
                 if gap < worst[0]:
                     worst = (gap, kid, plate_kid, where)

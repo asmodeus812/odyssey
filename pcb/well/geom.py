@@ -15,8 +15,10 @@ The outer column (c0) and the inner column (c6) can be left out, as in the case:
 are odyssey.toml's outer_column = false and inner_column = true. The board then has no keys and no joint there; the rest
 of it, and what is on the connectors' pins, stays the same.
 
-In front of c2 and c3 is a strip for the connectors J1 and J2. It belongs to the island of c3r4, and
-a piece called the spine connects them.
+In front of c2 and c3 is a strip for the connectors J1 and J2. On the flat board it is straight in front of the island
+of c3r4, and a piece called the spine connects them. In the case it is a flat piece of its own, which lies where the
+board between it and the bottom row bends the least (case/generator/strip_place.py). A notch on each side of the
+spine keeps the loops out of the key well's floor, and a slot toward c4 lets that loop bend over its whole length.
 
 To find the flat shape, the islands are unfolded one after the other, starting from c5r3. A neck gets
 the length that bends it the least (flex_layout.least_bend): the switches hold both its ends flat, and
@@ -59,6 +61,7 @@ from flex_layout import (  # noqa: E402
     LIP_KEEP,
     LIP_OUT,
     LIP_W,
+    MIRROR_X,
     OVERLAP,
     PCB_T,
     SLOT,
@@ -89,7 +92,8 @@ LEFT_OUT = {
     if not float(os.environ.get(variable, default))
 }
 ROOT_KEY = 'c5r3'
-STRIP_KEY = 'c3r4'  # the key whose island the strip belongs to
+STRIP_KEY = 'c3r4'  # the key that the strip hangs on: it is straight in front of its island on the flat board
+STRIP = 'strip'  # its own name, where a lip names its key
 
 # an island, in the key's own axes
 ISLAND_WEST = -8.7
@@ -119,7 +123,9 @@ BRIDGE_GAIN = 0.02  # rad/mm: how much less a bridge must bend between other key
 ARM_WIDTH = 3.8  # for 8 tracks, as the thumb board's arm: narrow bends and twists easily
 # The arm leaves c5r3 as near its front as the ear allows: a slot between them
 ARM_Y = EAR_NORTH + SLOT_BUFFER + ARM_WIDTH / 2
-LOOP_DEPTH = 5.5  # from the bottom row's islands to the middle of the loop
+# from the bottom row's islands to the middle of a loop's front: of c3r4's with c2r4, and with c4r4
+LOOP_DEPTH = {'c2r4': 8.0, 'c4r4': 8.5}
+LOOP_BACK = 5.5  # and to the middle of its back, so that the loop starts close to the islands
 # a loop's leg is this far from the middle of its key
 LOOP_LEG_X = {
     'c2r4': 5.5,  # at the far side: a longer c2-c3 bar
@@ -150,6 +156,15 @@ STRIP_NORTH = -23.9  # the same on both halves: clear of the loop bars
 SPINE_NORTH = -14.0
 SPINE_HALF_WIDTH = 6.5  # at the island of c3r4
 SPINE_STRIP_HALF_WIDTH = 14.0  # at the strip, fanned out for the routing
+# The case's walls between c3 and the columns beside it stand beside c3r4: on both sides of the spine, from SPINE_X out to
+# NOTCH_X in the axes of c3r4, the board is cut away behind y NOTCH_END (toward c2, toward c4), so that the loops cross
+# the walls in front of the key well's floor, below the case's lip, and not through the floor. Toward c4, which stands
+# higher, a slot beside the spine goes on to SPINE_SLOT_END, so that the loop bends over its whole length. Toward c2 there
+# is none: the tracks of the columns behind it pass there to the connectors.
+SPINE_X = 6.0
+SPINE_SLOT_END = -21.0
+NOTCH_X = 13.0
+NOTCH_END = {'c2r4': -16.5, 'c4r4': -18.5}
 
 LIP_CLEARANCE = 0.5  # gap from a lip to anything else
 
@@ -676,6 +691,23 @@ def check_bends(tree):
             )
 
 
+def check_front_bend(layout):
+    """The board between the bottom row and the connectors, which has no curve of its own, bends no tighter than a neck
+    may.
+    """
+    import strip_place  # noqa: E402  the case's (strip_turn)
+
+    kappa = strip_place.front_bend(layout)
+    side, where = layout['side'], 'between the bottom row and the connectors'
+    print(f'front {side}: kappa {kappa:.4f} (radius {1 / kappa:.1f} mm) {where}')
+    if kappa > BOARD_BENDS['tight']:
+        yield (
+            f'the key-well board bends to a radius of {1 / kappa:.1f} mm between the bottom row and its connectors, but'
+            f' {1 / BOARD_BENDS["tight"]:.1f} mm is the least: the bottom keys of the W, E and R columns lie at too'
+            ' different heights: change the tightness or the well settings'
+        )
+
+
 def tightest_bend(tree):
     """The neck or bridge that bends the most: (kappa, a, b)."""
     return max((joint.info['kappa'], joint.a, joint.b) for joint in tree.joints if 'kappa' in joint.info)
@@ -819,13 +851,18 @@ def shape_loop(tree, joint):
     """A U: out from the front of island a, across, and back into island b."""
     x_a = loop_leg_x(tree, joint.a, joint.b)
     x_b = tree.x_sign(joint.a, joint.b) * LOOP_LEG_X[joint.b]
-    root, bar = ISLAND_SOUTH + OVERLAP, ISLAND_SOUTH - LOOP_DEPTH
-    path = np.r_[
-        tree.poses[joint.a]([(x_a, root), (x_a, bar)]),
-        tree.poses[joint.b]([(x_b, bar), (x_b, root)]),
-    ]
+    root = ISLAND_SOUTH + OVERLAP
+
+    def path_at(depth):
+        bar = ISLAND_SOUTH - depth
+        return np.r_[
+            tree.poses[joint.a]([(x_a, root), (x_a, bar)]),
+            tree.poses[joint.b]([(x_b, bar), (x_b, root)]),
+        ]
+
+    path = path_at(LOOP_DEPTH[joint.a if joint.b == STRIP_KEY else joint.b])
     joint.info.update(path=path.tolist(), flat_len=float(LineString(path).length))
-    joint.shape = strip_along(path, BRIDGE_WIDTH)
+    joint.shape = strip_along(path, BRIDGE_WIDTH).union(strip_along(path_at(LOOP_BACK), BRIDGE_WIDTH))
 
 
 def shape_arm(tree, joint):
@@ -870,6 +907,7 @@ class Strip:
     spine_outline: list
     shape: object  # on the flat board
     spine: object
+    turn: np.ndarray  # its frame in the case, in the axes of c3r4
 
     @property
     def south(self):
@@ -880,7 +918,37 @@ class Strip:
         return self.shape.difference(self.spine.buffer(STRIP_GAP))
 
 
-def make_strip(tree, keep_clear):
+def spine_slots(tree):
+    """What is cut away between the spine and the loops: the notches, and the slot toward c4."""
+    cuts = []
+    for key, notch_end in NOTCH_END.items():
+        cut = shapely.box(SPINE_X, notch_end, NOTCH_X, ISLAND_SOUTH)
+        if key == 'c4r4':
+            cut = cut.union(shapely.box(SPINE_X, SPINE_SLOT_END, SPINE_X + SLOT, ISLAND_SOUTH))
+        cut = shapely.affinity.scale(cut, tree.x_sign(STRIP_KEY, key), 1, origin=(0, 0))
+        cuts.append(tree.poses[STRIP_KEY].place(cut).difference(tree.island(key)))
+    return cuts
+
+
+@functools.lru_cache(maxsize=None)
+def strip_turn(side):
+    """Where the strip lies in the case, in the axes of c3r4: worked out on the left board; the right half is its
+    mirror image.
+    """
+    if side == 'R':
+        turn = MIRROR_X @ strip_turn('L') @ MIRROR_X
+    else:
+        sys.path.insert(0, os.path.join(HERE, '..', '..', 'case', 'generator'))
+        import strip_place  # noqa: E402  the case's: how a board bends
+
+        tree = KeyTree('L', made_plates(), made_pairs(), cut_rectangles(island_cuts()[0], 'L'))
+        strip, lips, _, _, outline_rings = shape_board(tree)
+        layout = layout_document('L', tree, strip, lips, outline_rings, [])
+        turn = strip_place.best_turn(layout, ISLAND_SOUTH, strip.south)
+    return turn
+
+
+def make_strip(tree, keep_clear, turn):
     """The strip, as long as STRIP_LENGTH, unless keep_clear (strip_keep_clear) reaches in across the pads of J2 at its
     c2 end: then it ends where keep_clear stops, so that J2, which is placed from that end, keeps its pads as far from
     the board's edge as they are when nothing reaches in.
@@ -905,7 +973,7 @@ def make_strip(tree, keep_clear):
     ]
     pose = tree.poses[STRIP_KEY]
     shape, spine = Polygon(pose(outline)), Polygon(pose(spine_outline))
-    return Strip(c4_sign, c2_end, c4_end, outline, spine_outline, shape, spine)
+    return Strip(c4_sign, c2_end, c4_end, outline, spine_outline, shape, spine, turn)
 
 
 def strip_end_cut(tree, keep_clear, c4_sign):
@@ -925,19 +993,19 @@ def strip_end_cut(tree, keep_clear, c4_sign):
 
 # ---------------------------------------------------------------- lips
 def bottom_lip_position(tree, strip, column):
-    """Where a column's front lip is: the key, and the middle of the edge in the key's axes."""
+    """Where a column's front lip is: the key, or the strip, and the middle of the edge in its axes."""
     key = key_id(column, tree.rows[column][-1])
     x, y = 0.0, ISLAND_SOUTH
     if column in (2, 3):
         # on the strip's front edge
         centre = tree.poses[key]([(0.0, 0.0)])
-        key = STRIP_KEY
+        key = STRIP
         x = float(tree.poses[STRIP_KEY].inv(centre)[0][0])
         y = strip.south
     elif column == 4:
         # on the loop
         x = loop_leg_x(tree, key, 'c3r4')
-        y = ISLAND_SOUTH - LOOP_DEPTH - BRIDGE_WIDTH / 2
+        y = ISLAND_SOUTH - LOOP_DEPTH[key] - BRIDGE_WIDTH / 2
     elif column == 6:
         # beside the arm
         x = c6_lip_x(tree, key)[1]
@@ -952,7 +1020,7 @@ def c6_lip_x(tree, key):
     return outer, island_edge(outer) - outer * (LIP_W / 2 + LIP_KEEP)
 
 
-def make_lip(tree, column, end, key, x, y):
+def make_lip(tree, column, end, key, x, y, strip):
     """A lip's entry in the layout file. Its points are in the case's coordinates."""
     sign = 1.0 if end == 'top' else -1.0
     west, east = x - LIP_W / 2, x + LIP_W / 2
@@ -962,7 +1030,10 @@ def make_lip(tree, column, end, key, x, y):
     inner, outer = y - sign * LIP_KEEP, y + sign * (LIP_OUT + LIP_KEEP)
     keepout = Polygon([(west, inner), (east, inner), (east, outer), (west, outer)])
 
-    pose, frame = tree.poses[key], tree.frames[key]
+    if key == STRIP:
+        pose, frame = tree.poses[STRIP_KEY], tree.frames[STRIP_KEY] @ strip.turn
+    else:
+        pose, frame = tree.poses[key], tree.frames[key]
     centre = frame @ np.array([x, y + sign * LIP_OUT / 2, 0, 1])
     edge = frame @ np.array([x, y + sign * LIP_OUT, 0, 1])
     return {
@@ -984,9 +1055,9 @@ def make_lips(tree, strip):
     lips = []
     for column in (c for c in COLUMNS if tree.rows[c]):
         top_key = key_id(column, tree.rows[column][0])
-        lips.append(make_lip(tree, column, 'top', top_key, 0.0, ISLAND_NORTH))
+        lips.append(make_lip(tree, column, 'top', top_key, 0.0, ISLAND_NORTH, strip))
         key, x, y = bottom_lip_position(tree, strip, column)
-        lips.append(make_lip(tree, column, 'bottom', key, x, y))
+        lips.append(make_lip(tree, column, 'bottom', key, x, y, strip))
     return lips
 
 
@@ -1227,7 +1298,7 @@ def check_lips(tree, islands, strip, lips):
             distance = keepout.distance(joint.shape)
             if key not in (joint.a, joint.b) and distance < LIP_CLEARANCE:
                 yield f'{name} within {distance:.2f} mm of {joint.name}'
-        if key != STRIP_KEY and keepout.distance(strip.shape) < LIP_CLEARANCE:
+        if key != STRIP and keepout.distance(strip.shape) < LIP_CLEARANCE:
             yield f'{name} near the strip'
 
 
@@ -1283,6 +1354,7 @@ def strip_document(strip):
         'x0': strip.c2_end,
         'x1': strip.c4_end,
         's4': strip.c4_sign,
+        'turn': strip.turn.tolist(),
         'yn': STRIP_NORTH,
         'd': STRIP_DEPTH,
         'spine': [list(point) for point in strip.spine_outline],
@@ -1363,14 +1435,14 @@ def print_report(side, tree, strip, outline, problems):
         print('  PROBLEM', problem)
 
 
-def shape_board(tree):
+def shape_board(tree, turn=np.eye(4)):
     """Shape the joints, the strip and the lips of a board, and its outline: strip, lips, islands, outline and its
-    rings.
+    rings. turn: where the strip lies in the case (strip_turn), which the flat board does not depend on.
     """
-    slots = shape_joints(tree)
+    slots = shape_joints(tree) + spine_slots(tree)
     islands = {key: tree.island(key) for key in tree.frames}
     keep_clear = strip_keep_clear(islands)
-    strip = make_strip(tree, keep_clear)
+    strip = make_strip(tree, keep_clear, turn)
     lips = make_lips(tree, strip)
     lip_shapes = [Polygon(lip['flat']) for lip in lips]
 
@@ -1385,7 +1457,7 @@ def shape_board(tree):
 def build(side):
     cuts, cut_problems = island_cuts()
     tree = KeyTree(side, made_plates(), made_pairs(), cut_rectangles(cuts, side))
-    strip, lips, islands, outline, outline_rings = shape_board(tree)
+    strip, lips, islands, outline, outline_rings = shape_board(tree, strip_turn(side))
 
     problems = [
         *cut_problems,
@@ -1401,6 +1473,7 @@ def build(side):
         if joint.kind == 'neck':
             joint.info['fit'] = neck_bend(tree.frames[joint.a], tree.frames[joint.b])[0].fit_range(BEND_MAX)
     document = layout_document(side, tree, strip, lips, outline_rings, problems)
+    problems += check_front_bend(document)
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)
     print_report(side, tree, strip, outline, problems)

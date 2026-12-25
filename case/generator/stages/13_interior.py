@@ -230,8 +230,10 @@ def named_board_parts():
     socket_bottom = -BOARD_HALF - 1.85
     parts = []
     for kid, solid in piece_solids.items():
-        island = Polygon(BOARD_KEYS[kid]['island']).buffer(-0.3)
-        parts.append((kid, [kid], solid + board_slab(kid, island, socket_bottom, -BOARD_HALF)))
+        if kid in BOARD_KEYS:
+            island = Polygon(BOARD_KEYS[kid]['island']).buffer(-0.3)
+            solid = solid + board_slab(kid, island, socket_bottom, -BOARD_HALF)
+        parts.append((kid, [kid], solid))
     parts += [(name, [kid], room) for name, kid, room in connector_rooms]
     parts += [(bend['name'], bend['kids'], bend['m']) for bend in board_bends]
     return parts

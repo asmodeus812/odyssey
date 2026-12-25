@@ -1,7 +1,7 @@
 """Stage 17: cut the body into case and palm rest, and add the bolts between them (see stage 15).
 
-Takes:    body; the seam (15); the interior (11, 13) and what must stay clear: the switch cavities
-          and holders (09), the board clearance (03), the rails and cable channels (12).
+Takes:    body; the clips' room to bend (14); the seam (15); the interior (11, 13) and what must stay clear: the
+          switch cavities and holders (09), the board clearance (03), the rails and cable channels (12).
 Provides: case, palm                          the two parts
           uncut_body                          the body before the cut
           case_corner_ears, palm_corner_ears  corner_ears by part, (name, position) each
@@ -29,6 +29,8 @@ beside_openings = case_outline.buffer(-OUTER_WALL_T + 0.5, join_style=1).differe
 rails_room = prism(rails_plan.buffer(RAIL_GAP), COVER_T - 1.0, 300)
 # only above the cover
 seam_band = interior_fill(beside_openings) ^ prism(seam_strip(-SEAM_PALM_T, SEAM_CASE_T), COVER_T, 300)
+# The clips beside it need room to bend back. The case's wall stays as thick there as elsewhere.
+seam_band = seam_band - (clip_bend_room ^ prism(seam_strip(OUTER_WALL_T, 300), COVER_T, 300))
 body = body + (seam_band - rails_room if (seam_band ^ rails_room).volume() > 1e-6 else seam_band)
 
 # ---------------------------------------------------------------- bolts

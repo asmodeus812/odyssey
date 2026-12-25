@@ -108,8 +108,8 @@ def report_boards_in_case():
         ' / clips %.3f mm3' % overlap
     )
     if overlap[1] > MAX_BOARD_OVERLAP:
-        volumes = ((body ^ boards_solid([kid], parts=left_board)).volume() for kid in BOARD_KEYS)
-        by_key = sorted(zip(volumes, BOARD_KEYS))[::-1]
+        volumes = ((body ^ boards_solid([kid], parts=left_board)).volume() for kid in BOARD_PIECES)
+        by_key = sorted(zip(volumes, BOARD_PIECES))[::-1]
         sys.exit(
             'the circuit boards do not fit: %.1f mm3 of them is inside the case, most under %s. The case comes nearest'
             ' the boards where it is low or narrow: higher rims (rim_side, rim_front, rim_back, rim_thumb) or wider'
@@ -123,7 +123,7 @@ def report_boards_in_case():
             ' %.3f mm3, board + sockets less holders / clips %.3f mm3'
             % overlap_with_case(right_board, (right_well_layout, right_thumb_layout))
         )
-    overlaps = [(kid, (body ^ boards_solid([kid])).volume()) for kid in BOARD_KEYS]
+    overlaps = [(kid, (body ^ boards_solid([kid])).volume()) for kid in BOARD_PIECES]
     print(
         'flex check: exact board inside case material per key: '
         + ', '.join('%s %.2f mm3' % overlap for overlap in overlaps if overlap[1] > 0.005)
@@ -161,6 +161,11 @@ def report_clips():
                 ' (overlap with the case) %.1f mm3'
                 % (name, *clip['c'], clip['vol'], clip['t'], clip['embed'])
             )
+    in_case = [(name, abs(((body - all_clips) ^ bent).volume())) for name, bent in clip_bends]
+    print(
+        'flex check: clips bent back %.1f mm for the board, in the case: %s'
+        % (TAB_BEND_ROOM, ', '.join('%s %.2f mm3' % each for each in in_case))
+    )
 
 
 report_boards_in_case()
@@ -201,8 +206,8 @@ def sample_part(part):
 
 
 key_parts = {
-    kid: piece_solids[kid] + socket_under(kid, BOARD_KEYS[kid]['island'])
-    for kid in BOARD_KEYS
+    kid: solid + socket_under(kid, BOARD_KEYS[kid]['island']) if kid in BOARD_KEYS else solid
+    for kid, solid in piece_solids.items()
 }
 connector_parts = [(name, room) for name, _, room in connector_rooms]
 bend_parts = [(bend['name'], bend['m']) for bend in board_bends]
@@ -411,12 +416,12 @@ def report_reach():
     open_count = len(open_pieces)
     open_pieces = None
     targets = []
-    for kid in BOARD_KEYS:
+    for kid in BOARD_PIECES:
         middle = BOARDS.held[kid].representative_point().coords[0]
-        targets.append((kid, (BOARD_KEYS[kid]['T'] @ [*np.asarray(middle), 0, 1])[:3]))
+        targets.append((kid, (BOARD_PIECES[kid]['T'] @ [*np.asarray(middle), 0, 1])[:3]))
     for c in connectors:
         centre = [c.x, c.y, -BOARD_HALF - c.height / 2, 1]
-        targets.append((c.name, (BOARD_KEYS[c.kid]['T'] @ centre)[:3]))
+        targets.append((c.name, (BOARD_PIECES[c.kid]['T'] @ centre)[:3]))
     for name, hull in bend_parts:
         targets.append((name, np.asarray(hull.bounding_box()).reshape(2, 3).mean(0)))
     reached = open_void.contains(np.array([point for _, point in targets]))
@@ -496,7 +501,7 @@ def draw_sections(path):
     lips = {lip.name: lip for lip in left_lips}
     thumb_lip, well_lip = lips['N front'], lips['%s top' % OUTER_TOP]
     c2, c3, c4 = KEY['c2r2']['M'], KEY['c3r4']['M'], KEY['c4r2']['M']
-    strip = (BOARD_KEYS['c3r4']['T'] @ [0, geom.strip_parts(well_layout)['J1'][1], 0, 1])[:3]  # through the connectors
+    strip = (BOARD_PIECES[STRIP]['T'] @ [0, geom.strip_parts(well_layout)['J1'][1], 0, 1])[:3]  # through the connectors
     lip_z = well_lip.centre[2]
     sections = (
         (
@@ -515,7 +520,7 @@ def draw_sections(path):
         (
             strip,
             c3[:3, 0],
-            'across the c3r4 connector strip (J2 header box left, J1 HDGC right), world z up',
+            'across the connector strip (J2 header box left, J1 HDGC right), world z up',
             ((-50, 40), (-2, 45)),
         ),
         (

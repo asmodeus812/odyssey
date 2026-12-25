@@ -116,7 +116,7 @@ controller_rails = rails_solid()
 def ribbon_channel(connector):
     """A connector's channel as (name, outline, length), or None."""
     local = np.array([connector.x, connector.y, -BOARD_HALF - connector.height, 1.0])
-    start = (BOARD_KEYS[connector.kid]['T'] @ local)[:2]
+    start = (BOARD_PIECES[connector.kid]['T'] @ local)[:2]
     if connector.ffc_w <= 0 or rails_plan.contains(Point(start)):
         channel = None
     else:

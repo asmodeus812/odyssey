@@ -15,7 +15,6 @@ on both boards. Lips, where clips in the case hold the board, are kept free of c
 """
 
 import json
-import math
 import os
 import sys
 
@@ -157,20 +156,12 @@ def add_j2(board, flat_map, j1_pads):
 
 # ---------------------------------------------------------------- notes
 def add_notes(board, flat_map, side):
-    """Print a note on the board."""
-    joints = flat_map.layout['joints']
-    loops = [joint for joint in joints if joint['kind'] == 'loop']
-    c4_loop = next(loop for loop in loops if 'c4r4' in (loop['A'], loop['B']))
-    _, (ax, ay), (bx, by), _ = c4_loop['path']
-    angle = math.degrees(math.atan2(by - ay, bx - ax))
-    if abs(angle) > 90:  # not upside down
-        angle += 180
-    up_x, up_y = -math.sin(math.radians(angle)), math.cos(math.radians(angle))
-    middle_x, middle_y = (ax + bx) / 2, (ay + by) / 2
+    """Print a note on the board, between the notch toward c2 and the slit in front of c2."""
+    toward_c2 = -1 if side == 'L' else 1
+    angle = flat_map.key_angle(geom.STRIP_KEY)
     lines = [f'WELL {side}', 'pin 1 (outer end) to J3 pin 1 (back)', NOTE]
     for i, line in enumerate(lines):
-        up = (1 - i) * 1.7
-        position = flat_map.point(middle_x + up_x * up, middle_y + up_y * up)
+        position = flat_map.key_point(geom.STRIP_KEY, 11.0 * toward_c2, geom.NOTCH_END['c2r4'] - 1.2 - 1.5 * i)
         fb.add_silk_text(board, line, position, 1.0, angle)
 
 

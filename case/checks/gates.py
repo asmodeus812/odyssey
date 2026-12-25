@@ -39,6 +39,7 @@ TURN_PIECES = 16  # face_turns weighs a face by its area within TURN_REACH: it c
 SOLID_EDGE_DOT = -0.5
 
 MAX_BOARD_IN_CASE = 0.005  # mm3 of a key's board, and of all the boards' parts, that may be in the case: rounding
+MAX_CLIP_BEND_OVERLAP = 0.05  # mm3 of a front clip, bent back, that may be in the case: rounding
 MAX_SKIN_MIN_CONFLICTS = 0  # every part keeps its cover (case_steps.rule's BOARD_COVER, BEND_COVER)
 
 
@@ -97,6 +98,14 @@ def check_boards(gates, log):
         parts is not None and parts <= MAX_BOARD_IN_CASE,
         '%s mm3' % parts,
     )
+
+
+def check_clips(gates, log):
+    """The clips in front bend back when the key-well board snaps over them: nothing is in their way."""
+    match = re.search(r'clips bent back .* in the case: (.*)', log)
+    volumes = re.findall(r'(\S+ \S+) ([\d.]+) mm3', match.group(1)) if match else []
+    ok = bool(volumes) and all(float(volume) <= MAX_CLIP_BEND_OVERLAP for _, volume in volumes)
+    gates.check('front clips can bend back', ok, ', '.join('%s %s mm3' % each for each in volumes) or 'missing')
 
 
 def check_thumb_hooks(gates, log):
@@ -159,6 +168,7 @@ def check_log(gates, log):
     check_parts(gates, log)
     check_keycap_space(gates, log)
     check_boards(gates, log)
+    check_clips(gates, log)
     check_thumb_hooks(gates, log)
     check_skin(gates, log)
     check_reach(gates, log)
