@@ -18,10 +18,11 @@ and in mm:
   PINKY_STAGGER                  how far the pinky columns then move toward the user, without turning (stagger_pinky)
   PINKY_NUMBER_ROW_BACK          how far c0r0 and c1r0 move straight back (level, along their column), at most
                                  until one is level with c2r0
-  WELL_ROW_GAP                   0: the keys stay as measured; else the least gap between two keycaps of the same
-                                 column (WELL_KEYCAP_PROFILE, see keycaps.py), that its rows move to
-  WELL_COLUMN_GAP                0: the columns stay as measured; else the least gap between two keycaps of
-                                 neighbouring columns, that the columns move to (c3 stays)
+  WELL_ROW_GAP                   0: the keys stay as measured; else the gap between two keycaps of the same column
+                                 (WELL_KEYCAP_PROFILE, see keycaps.py) that its rows move to, or as close to it as
+                                 they get (report_well)
+  WELL_COLUMN_GAP                the same between two keycaps of neighbouring columns, that the columns move to (c3
+                                 stays)
   OUTER_SIZE                     how wide the outer column's keycaps are, in units (envelopes.key_width): the keys get
                                  it as their width, and stand further out by half of what it adds (widen)
   OUTER, INNER                   0: the outer column c0 / 1: the inner column c6 is built (geom.LEFT_OUT). A column
@@ -70,7 +71,6 @@ GAPS = {'well_row_gap': WELL_ROW_GAP, 'well_column_gap': WELL_COLUMN_GAP}
 # mm that a gap may move a row or a column: apart, together
 CLOSE_RANGE = (-4.0, 6.0)
 CLOSE_PASSES, CLOSE_DONE = 4, 0.01  # the rows and columns move again until none moves more than CLOSE_DONE mm
-WIDEN, WIDEN_MOST = 0.1, 1.0  # mm: two columns that hold a row short of its gap move apart by this, at most in all
 # the columns that move as one piece, and the column they move toward, along its x (its r2's), in order (close_columns)
 COLUMN_PIECES = (((2, 1, 0), 3), ((1, 0), 2), ((0,), 1), ((4, 5, 6), 3), ((5, 6), 4), ((6,), 5))
 LEVEL_REACH, LEVEL_DONE = 3.0, 0.1  # mm: level_pinky looks for the height this far up and down; and stops below this
@@ -313,14 +313,12 @@ def board_room(frames):
     return geom.board_room({key: frame for key, frame in frames.items() if built(key)}, PAIRS)
 
 
-def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False,
-             short_by=0.0):
+def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False):
     """Move some keys along a direction, keeping their tilts: to where the nearest caps that the move aims at (aims(a,
     b)) are their gap apart (gap: the setting's, well_row_gap or well_column_gap; aim: how much further apart they
     are), but on the way no further than every other limit allows; within reach (how far apart, how far together they
     may move). A limit without room where the keys start (c6's necks, as its curve bends them) holds them only where it
-    has less room than there (from_start): a move that gives it more is not held by it. short_by: they stop this much
-    before that, if the limits allow it. Returns how far they moved,
+    has less room than there (from_start): a move that gives it more is not held by it. Returns how far they moved,
     what holds them, whether their caps are at least the gap apart, how far apart those caps are, and the keys whose
     places to each other decide where they stop (depends): those of every limit without room just past the target, and
     just past where they stop (as what holds them is found), None if they stop at their reach.
@@ -439,9 +437,6 @@ def close_up(frames, moving, against, direction, gap, aims, reach=CLOSE_RANGE, a
     holding = [[found_limit for found_limit in limits if found_limit[0] < 0] for limits in (past_target, found)]
     keys = set().union(*(depends(*found_limit[1:]) for found_limit in holding[0] + holding[1]))
     keys = keys if all(holding) else None  # a move that ends at its reach is not held there
-    if short_by and margin(distance - short_by, False) >= 0:
-        distance, reached, caps = distance - short_by, True, caps + short_by
-        held = 'further apart than asked, to give a row its gap'
     frames.update(moved(distance))
     pair = '%s, %s' % (a, b) if limit == 'board' else '%s-%s' % (a, b)
     return distance, '%s (%s)' % (held, pair), reached or target > 0, gap + caps, keys
@@ -479,12 +474,6 @@ class Moves(dict):
         keys, since = self.depends.get((gap, what), (None, 0))
         return bool(keys) and not any(distance != 0 and moving & keys and not keys <= moving
                                             for moving, distance in self.done[since:])
-
-    def free(self, gap):
-        """Let the moves to a gap be made again (still)."""
-        for move in [move for move in self.depends if move[0] == gap]:
-            del self.depends[move]
-
 
 
 def add_move(moves, gap, what, moving, move):
@@ -532,16 +521,15 @@ def close_rows(frames, moves, gap, columns=COLUMNS):
     return most
 
 
-def close_columns(frames, moves, gap, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False, columns=COLUMNS,
-                  wider=None):
+def close_columns(frames, moves, gap, reach=CLOSE_RANGE, aim=caps_room, aim_steps=False, columns=COLUMNS):
     """Some columns (those built) move sideways, each as one piece carrying the ones further out that are placed, toward
     or away from the next column in: c2 with c1 and c0 to c3, c1 with c0 to c2, c0 to c1; c4 with c5 and c6 to c3, c5
     with c6 to c4, c6 to c5; each along the x of the column it moves toward (its r2's: COLUMN_PIECES), to
     well_column_gap (gap), within reach and to aim (close_up, with aim_steps). c3 stays. A column that cannot move again
-    (Moves.still) is not moved. wider: {column: how much further apart it stays} (close_well). Adds how far each moved,
+    (Moves.still) is not moved. Adds how far each moved,
     and what holds it, to moves (add_move); returns the most that any moved.
     """
-    most, wider = 0.0, wider or {}
+    most = 0.0
     for piece, toward in (piece for piece in COLUMN_PIECES if piece[0][0] in set(columns) - LEFT_OUT):
         across = frames[name(toward, 2)][:3, 0]
         moving = [key for key in frames if key[0] == 'c' and int(key[1]) in piece]
@@ -551,7 +539,7 @@ def close_columns(frames, moves, gap, reach=CLOSE_RANGE, aim=caps_room, aim_step
         what = '%s, to c%d,' % ('+'.join('c%d' % c for c in piece), toward)
         if not moves.still('well_column_gap', what):
             move = close_up(frames, moving, against, side * across, gap, lambda a, b: {a[1], b[1]} == pair, reach, aim,
-                            aim_steps, wider.get(piece[0], 0.0))
+                            aim_steps)
             add_move(moves, 'well_column_gap', what, moving, move)
             most = max(most, abs(move[0]))
     return most
@@ -568,26 +556,15 @@ def settle(close, frames, moves, gap):
     return first
 
 
-def columns_in_the_way(moves):
-    """The columns that hold a row of the column beside them short of its gap (shortfalls): of the two columns, the one
-    that moves (COLUMN_PIECES)."""
-    found = set()
-    for gap, _, held, _ in shortfalls(moves):
-        beside = sorted({int(column) for column in re.findall(r'\bc(\d)r\d', held)})
-        if gap == 'well_row_gap' and len(beside) == 2:
-            found.add(beside[0] if beside[1] <= 3 else beside[1])
-    return found
-
-
 def close_well(frames, gaps, columns=COLUMNS):
     """The rows of some columns move first (well_row_gap), then those columns (well_column_gap), each once a round, as
     the rows decide which keys of two columns are nearest; and again, until the columns no longer move (none more than
     CLOSE_DONE mm). Rows that fell short, held by the next column's, move again before the columns do, as those may have
-    moved since. If rows still fall short once the columns stand, held by the next column's, those two columns move
-    WIDEN further apart, until the rows fit, at most WIDEN_MOST. Stops if they still move after CLOSE_PASSES rounds.
+    moved since; where they still fall short, they stay as close to their gap as they get (report_well). Stops if
+    they still move after CLOSE_PASSES rounds.
     gaps: the two settings. Returns the moves (add_move).
     """
-    moves, rounds, moved, wider = Moves(), 0, True, {}
+    moves, rounds, moved = Moves(), 0, True
     while moved:
         if rounds == CLOSE_PASSES:
             sys.exit(
@@ -602,15 +579,7 @@ def close_well(frames, gaps, columns=COLUMNS):
                 if not any(gap == 'well_row_gap' for gap, *_ in shortfalls(moves)):
                     most = 0.0
         moved = gaps['well_column_gap'] > NEGLIGIBLE
-        moved = (
-            moved and close_columns(frames, moves, gaps['well_column_gap'], columns=columns, wider=wider) > CLOSE_DONE
-        )
-        if not moved and gaps['well_column_gap'] > NEGLIGIBLE:
-            for column in columns_in_the_way(moves) & set(columns):
-                if wider.get(column, 0.0) < WIDEN_MOST - NEGLIGIBLE:
-                    wider[column] = wider.get(column, 0.0) + WIDEN
-                    moves.free('well_column_gap')
-                    moved, rounds = True, 0
+        moved = moved and close_columns(frames, moves, gaps['well_column_gap'], columns=columns) > CLOSE_DONE
     return moves
 
 
@@ -722,37 +691,20 @@ def shortfalls(moves):
 
 
 
-def fits(gap, value):
-    """Whether the keys as measured reach a value of a well gap setting (gap), the rows and columns moved again from
-    there.
-    """
-    frames = {key: frame.copy() for key, frame in MEASURED.items()}
-    return not shortfalls(place_well(frames, {**GAPS, gap: value}))
-
-
 def report_well(moves):
-    """Say how far each row and column moved, and what holds it; stop if one cannot move as far apart as asked, naming
-    the settings that give it room, and the gap that its caps did reach, if all fit at that. Only that one is tried, as
-    each try takes minutes.
+    """Say how far each row and column moved, and what holds it. A row or column that cannot get as far apart as asked
+    stays as close to it as it gets; stop only if its caps end up closer than the profile allows.
     """
     for (gap, what), (distance, held, _, _) in moves.items():
         print('%s: %s move %+.2f mm toward it: %s' % (gap, what, distance, held))
-    short = shortfalls(moves)
-    if short:
-        gap, what, held, _ = short[0]
-        least = envelopes.WELL_LEAST_GAP
-        reached = math.floor(min(caps for name, _, _, caps in short if name == gap) * 100 + 1e-6) / 100
-        if reached >= least and fits(gap, reached):
-            change = 'set it to %.2f, which fits' % reached
-        else:
-            change = 'set it lower' if GAPS[gap] > least else 'set it to 0 (the measured spacing)'
-        columns = re.findall(r'\bc(\d)r\d', held)
-        if gap == 'well_row_gap' and len(set(columns)) > 1:  # a key of the next column holds the rows
-            change += ', or set a larger well_column_gap: the next column holds these rows'
-        sys.exit(
-            'layout: %s %g (with well_keycap_profile %s): %s cannot move far enough apart, %s. With the rest of'
-            ' [layout] as it is, %s' % (gap, GAPS[gap], envelopes.WELL_PROFILE, what, held, change)
-        )
+    for gap, what, held, caps in shortfalls(moves):
+        least = envelopes.WELL_LEAST_GAPS[gap]
+        if caps < least:
+            sys.exit(
+                'layout: %s %g (with well_keycap_profile %s): %s stay %.2f mm apart, %s; the caps need %g'
+                % (gap, GAPS[gap], envelopes.WELL_PROFILE, what, caps, held, least)
+            )
+        print('%s: %s get only %.2f mm apart, not %g: %s' % (gap, what, caps, GAPS[gap], held))
 
 
 def shaped(base, pinky_shift):

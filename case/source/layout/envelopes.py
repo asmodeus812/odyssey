@@ -4,9 +4,8 @@ In a key's own axes, x runs across the key, y along it, and z = 0 is the top of 
 
 The caps of the key well are the real caps of a keycap profile (keycaps.py cap_points), WELL_KEYCAP_PROFILE in the
 environment (odyssey.toml [layout] well_keycap_profile), and their gaps are the real ones, at any key travel. Two of
-them stay the profile's least gap apart, two of the same column WELL_ROW_GAP (well_row_gap) and two of neighbouring
-columns WELL_COLUMN_GAP (well_column_gap) if that is more. The thumb keys have the same real caps, of the bottom row and
-as long as the key (thumb_key); thumbs.py keeps them THUMB_SPACING (thumb_spacing) apart.
+them stay at least the profile's least gap apart; the rows and columns move to the gap settings (shape.py). The thumb
+keys have the same real caps, of the bottom row and as long as the key (thumb_key); thumbs.py keeps them THUMB_SPACING (thumb_spacing) apart.
 
 The caps of the outer column are OUTER_SIZE (odyssey.toml [layout] outer_key_size) wide: key_width. This is the only
 place that says so: shape.py writes it into the layout's file with the key, where all that is built reads it.
@@ -34,10 +33,9 @@ CAP_TOP_INSET = 2.0
 MIN_CAP_GAP, MIN_SOCKET_GAP = 0.5, 0.3  # least gaps between two keys: the blocks of their caps; the parts below
 WELL_PROFILE = os.environ.get('WELL_KEYCAP_PROFILE') or keycaps.DEFAULT
 WELL_LEAST_GAP = keycaps.PROFILES[WELL_PROFILE]['least_gap']
-WELL_ROW_GAP_SET = float(os.environ.get('WELL_ROW_GAP') or 0.0)  # the settings: 0 keeps the measured spacing,
-WELL_COLUMN_GAP_SET = float(os.environ.get('WELL_COLUMN_GAP') or 0.0)  # where caps stay the least gap apart
-WELL_ROW_GAP = WELL_ROW_GAP_SET or WELL_LEAST_GAP
-WELL_COLUMN_GAP = WELL_COLUMN_GAP_SET or WELL_LEAST_GAP
+WELL_LEAST_GAPS = keycaps.PROFILES[WELL_PROFILE]['least_gaps']  # the least that the two gap settings can be
+WELL_ROW_GAP = float(os.environ.get('WELL_ROW_GAP') or 0.0)  # the settings: 0 keeps the measured spacing
+WELL_COLUMN_GAP = float(os.environ.get('WELL_COLUMN_GAP') or 0.0)
 OUTER_WIDTH = float(os.environ.get('OUTER_SIZE') or 1.25)  # units: how wide the outer column's caps are
 CAP_REACH = 1.0  # mm: two caps further apart than the least gap asked and this count as this far (measuring is slow)
 
@@ -171,22 +169,8 @@ def well_caps_gap(a, b, frame_a, frame_b, least):
     return gap(cap_a, cap_b, least + CAP_REACH)
 
 
-def well_cap_gap(a, b):
-    """The least gap between the caps of two keys of the well, by their names: WELL_ROW_GAP in the same column,
-    WELL_COLUMN_GAP in neighbouring columns.
-    """
-    columns = sorted((int(a[1]), int(b[1])))
-    if columns[0] == columns[1]:
-        least = WELL_ROW_GAP
-    elif columns[1] - columns[0] == 1:
-        least = WELL_COLUMN_GAP
-    else:
-        least = WELL_LEAST_GAP
-    return least
-
-
 def touch_room(a, b, cap_gap=MIN_CAP_GAP):
-    """How much further apart two keys are than touching: their caps cap_gap (well_cap_gap for two keys of the well),
+    """How much further apart two keys are than touching: their caps cap_gap (WELL_LEAST_GAP for two keys of the well),
     the parts below their plates MIN_SOCKET_GAP. Below 0, they touch.
     """
     cap, socket = clearances(a, b, cap_gap + CAP_REACH)
@@ -194,5 +178,5 @@ def touch_room(a, b, cap_gap=MIN_CAP_GAP):
 
 
 def far_enough(a, b, cap_gap=MIN_CAP_GAP):
-    """Can two keys be this close? cap_gap: well_cap_gap for two keys of the well."""
+    """Can two keys be this close? cap_gap: WELL_LEAST_GAP for two keys of the well."""
     return touch_room(a, b, cap_gap) >= 0

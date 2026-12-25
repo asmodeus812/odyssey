@@ -18,13 +18,10 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pcb', 'well'))
 from geom import LEFT_OUT  # noqa: E402  the columns left out: outer_column, inner_column
 from envelopes import (  # noqa: E402
     WELL_COLUMN_GAP,
-    WELL_COLUMN_GAP_SET,
     WELL_LEAST_GAP,
     WELL_PROFILE,
     WELL_ROW_GAP,
-    WELL_ROW_GAP_SET,
     far_enough,
-    well_cap_gap,
     well_key,
 )
 
@@ -65,23 +62,20 @@ def check_conflicts(frames):
     pairs = []
     for a, b in itertools.combinations(sorted(solids), 2):
         near = np.linalg.norm(frames[a][:3, 3] - frames[b][:3, 3]) <= 40
-        if near and not far_enough(solids[a], solids[b], well_cap_gap(a, b)):
+        if near and not far_enough(solids[a], solids[b], WELL_LEAST_GAP):
             pairs.append((a, b))
     if pairs:
         moved_by = [option for pair in pairs for key in pair for option in options(key)]
         # at the measured spacing (a gap of 0) the profile's caps may not fit it: the gap moves them apart
         apart = {abs(int(a[1]) - int(b[1])) for a, b in pairs}  # columns between the keys of a pair
-        settings = (('well_row_gap', 0, WELL_ROW_GAP_SET), ('well_column_gap', 1, WELL_COLUMN_GAP_SET))
+        settings = (('well_row_gap', 0, WELL_ROW_GAP), ('well_column_gap', 1, WELL_COLUMN_GAP))
         gaps = [name for name, columns, value in settings if columns in apart and not value]
         sys.exit(
-            'layout: %s would touch (%s keycaps, at least %g mm apart, %g in a column, %g between columns): bring %s'
-            ' closer to the default%s'
+            'layout: %s would touch (%s keycaps, at least %g mm apart): bring %s closer to the default%s'
             % (
                 ', '.join('%s and %s' % pair for pair in pairs),
                 WELL_PROFILE,
                 WELL_LEAST_GAP,
-                WELL_ROW_GAP,
-                WELL_COLUMN_GAP,
                 ' or '.join(dict.fromkeys(moved_by)),
                 ''.join(', or set %s above 0: the keys then move apart to it' % name for name in gaps),
             )

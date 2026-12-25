@@ -25,7 +25,8 @@ is as tilted as the top. OEM's and Cherry's are measured on the same models as t
 through the corners of its top.
 
 least_gap: the least gap between two keycaps that the profile allows, for the tolerances of the caps.
-column_gap: (least, default) gap between the keycaps of neighbouring columns (well_column_gap).
+least_gaps: the least that well_row_gap and well_column_gap can be (between the caps of a column, of neighbouring
+columns), above 0.
 
 The rings and the top are the space that the case leaves for a cap: they hold all of it. Two keys' caps are kept apart
 by the real caps: the hull of the maker's model of each row's cap, in keycaps_<profile>.npz (SHAPES), which
@@ -50,7 +51,7 @@ PROFILES = {
         'stem_inset': 1.2,
         'dish': (0.89, 22.0, 15.0),
         'least_gap': 0.3,
-        'column_gap': (0.3, 0.6),
+        'least_gaps': {'well_row_gap': 0.3, 'well_column_gap': 0.3},
         'rows': {
             'R4': {'rings': ((0, 9.11, 9.11, 9.1), (0.92, 9.0, 8.99, 8.87)), 'top': (6.21, 7.64, 11.78, 6.24, 11.06)},
             'R3': {'rings': ((0, 9.1, 9.11, 9.11), (0.88, 8.98, 8.99, 9.0)), 'top': (6.14, 7.92, 9.4, 5.95, 9.7)},
@@ -66,7 +67,7 @@ PROFILES = {
         'stem_inset': 0.5,
         'dish': (0.75, 24.5, 15.0),
         'least_gap': 0.3,
-        'column_gap': (0.3, 0.6),
+        'least_gaps': {'well_row_gap': 0.3, 'well_column_gap': 0.3},
         'rows': {
             'R1': {'rings': ((0, 9.11, 9.11, 9.11),), 'top': (6.16, 7.91, 10.16, 6.06, 10.17)},
             'R2': {'rings': ((0, 9.11, 9.11, 9.11),), 'top': (6.16, 8.08, 7.58, 5.92, 8.28)},
@@ -86,7 +87,7 @@ PROFILES = {
         'dish': (1.0, 34.0, 0.0),
         'least_gap': 0.3,
         # its caps are wider at the top: closer, the T column would hold the inner one
-        'column_gap': (0.9, 0.9),
+        'least_gaps': {'well_row_gap': 0.3, 'well_column_gap': 0.9},
         'rows': {
             'R3': {
                 'rings': (

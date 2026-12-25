@@ -174,12 +174,10 @@ LAYOUT = {
     'pinky_stagger': ('PINKY_STAGGER', 5.0, (-2, 10)),
     # at most level with c2r0, which depends on [hand] and the stagger: shape.py refuses more
     'pinky_number_row_back': ('PINKY_NUMBER_ROW_BACK', 0.0, (0, 21.88)),
-    # 0: as measured; else the least gap between two keycaps of a column, at least the profile's least_gap (layout_env).
-    # A layout that cannot move its rows that far apart is refused by shape.py, which names the most it allows
-    'well_row_gap': ('WELL_ROW_GAP', 0.6, (0, 1.2)),
-    # 0: as measured; else the least gap between two keycaps of neighbouring columns. Its default and the least it can be
-    # are the keycap profile's column_gap (layout_env)
-    'well_column_gap': ('WELL_COLUMN_GAP', None, (0, 2.2)),
+    # 0: as measured; else the gap between two keycaps of a column / of neighbouring columns that the rows / columns
+    # move to, or as close to it as they get (shape.py); at least the profile's least_gaps (layout_env)
+    'well_row_gap': ('WELL_ROW_GAP', 0.0, (0, 1.2)),
+    'well_column_gap': ('WELL_COLUMN_GAP', 0.0, (0, 2.2)),
     'thumb_key_size': ('THUMB_SIZE', 1.0, (1, 1.5)),
     'outer_key_size': ('OUTER_SIZE', 1.25, (1, 1.25)),  # how wide the outer column's keycaps are, in units
     # the least gap between the caps of two neighbouring thumb keys, in 3D as they end up (curve, tilt); N stays where
@@ -783,17 +781,15 @@ def layout_env(cfg):
             'layout.well_keycap_profile is %s, but must be one of: %s' % (profile, ', '.join('"%s"' % p for p in profiles))
         )
     env[WELL_KEYCAP_PROFILE] = profile
-    least_column_gap, column_gap = profiles[profile]['column_gap']
-    defaults = {name: default for name, (_, default, _) in LAYOUT.items()} | {'well_column_gap': column_gap}
-    for name, (variable, _, limits) in LAYOUT.items():
-        value = section.get(name, defaults[name])
+    for name, (variable, default, limits) in LAYOUT.items():
+        value = section.get(name, default)
         env[variable] = repr(number_in_range('layout.' + name, value, limits))
     hand = cfg.get('hand', {})
     for name, (variable, default, limits) in HAND.items():
         env[variable] = repr(number_in_range('hand.' + name, hand.get(name, default), limits))
     for name, (variable, default) in FINGERS.items():
         env[variable] = finger_in_range('hand.' + name, hand.get(name, default))
-    for name, least in (('well_row_gap', profiles[profile]['least_gap']), ('well_column_gap', least_column_gap)):
+    for name, least in profiles[profile]['least_gaps'].items():
         variable, _, (_, most) = LAYOUT[name]
         gap = float(env[variable])
         if 0 < gap < least - 1e-9:
