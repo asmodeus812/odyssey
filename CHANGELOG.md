@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.2 - 2026-12-25
+
+Nothing to print or order again: with the settings in `odyssey.toml` the keys stay where 1.4.1 puts them.
+
+### Changed
+
+- `well_row_gap` and `well_column_gap` work the same way. Each is the gap the rows or columns move to, or as close to it
+  as they get; the build then says how close. It used to stop when a row could not get its gap. Left out or 0, the
+  spacing stays as measured, for both. The keycap profile sets only the least each can be.
+- Columns no longer move further apart than `well_column_gap` to give a row its gap.
+
 ## 1.4.1 - 2026-12-25
 
 Don't print the case of 1.4.0 and don't order its key-well boards: you need the new ones. The palm rest, the thumb and
