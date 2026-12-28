@@ -24,7 +24,7 @@ outer_key_size = 1.25     # u    width of the outer column's keycaps: 1 or 1.25.
                           #      and the palm rest 4.75 mm wider on that side. Nothing with outer_column = false
 
 # -- thumb keys
-thumb_distance = 0.0      # mm   how much further the thumb keys sit from the key well. 0 is as close as they fit
+thumb_distance = 0.0      # mm   how much further the thumb keys sit from the key well. 0 keeps them in their place
 thumb_turn = 3.0          # deg  how far the thumb keys turn, seen from above, about the back corner of T3 beside the
                           #      key well: -8 to 15. Above 0 the inner end of the row comes towards you (clockwise on
                           #      the left half), below 0 it moves back. The case's side beside them stays straight
@@ -39,14 +39,16 @@ upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front
 
 [well]
 # The key well, column by column: outer (the column outside Q: Tab, Shift), q, w, e, r, t, and inner (the keys beside 5,
-# T and G). The defaults are the key well of the Advantage 360, measured: a start, to tune to your hand. Each value says
-# where the column is, not how far it moves; a column left out of a table keeps its default. Moved keys need new
-# boards: apply a change as one in [layout].
+# T and G). The defaults are the key well of the Advantage 360, measured: a start, to tune to your hand. Only the Q
+# column sits further forward, so that the key-well board can bend between it and the W column. Each value says where
+# the column is, not how far it moves; a column left out of a table keeps its default. Moved keys need new boards:
+# apply a change as one in [layout].
 # A column is a circle. Its home key (the A row) is placed by tilt, roll, splay, offset and height; the other keys stand
 # square on the circle, each turned by curve from the one before, their keycaps row_gap apart where they come closest.
 # Then the columns stand side by side, column_gap apart. The gaps are between the real keycaps (well_keycap_profile),
-# pressed or not, from 0.3 mm up. The whole key well is placed so that the thumb keys and the palm rest stay where they
-# are. If two keys would touch, or the board would bend too tightly between them, inputs stops and names them.
+# pressed or not, from 0.3 mm up. These settings don't move the thumb keys or the palm rest, unless a column comes so
+# close to the thumb keys that they must move away. If two keys would touch, or the board would bend too tightly
+# between them, inputs stops and names them.
 #
 # deg  how far each key turns from the one before, down the column: 0 (flat) to 25. None for the inner column: flat
 curve = { outer = 13, q = 10.5, w = 13.5, e = 16.5, r = 13, t = 11.5 }
@@ -57,7 +59,7 @@ roll = { outer = 7.5, q = 11, w = 10.5, e = 16, r = 23.5, t = 35.5, inner = 26.5
 # deg  how far the column turns, seen from above, its back end towards the pinky (below 0: towards the thumb): -25 to 25
 splay = { outer = -1.5, q = -0.5, w = -0.5, e = -0.5, r = -0.5, t = -2, inner = -2.5 }
 # mm   how far back the home key sits (below 0: forward), against the other columns': -30 to 30
-offset = { outer = -4, q = -7.7, w = -0.2, e = 0, r = -1.2, t = -2.9, inner = -3.6 }
+offset = { outer = -4, q = -15, w = -0.2, e = 0, r = -1.2, t = -2.9, inner = -3.6 }
 # mm   how high the home key sits, against the other columns': -30 to 60
 height = { outer = -3, q = 0.7, w = -1.1, e = 0, r = 11.4, t = 22.5, inner = 33 }
 # mm   the least gap between two keycaps of the column: 0.3 to 4. Larger spreads the keys along the circle
