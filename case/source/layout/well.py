@@ -17,7 +17,7 @@ across the desk. The thumb keys are laid out from a place of their own (thumbs.p
 no [well] setting moves them.
 
 Stops, naming the keys, if the caps of two keys would be closer than the profile's least gap or the parts below their
-plates closer than envelopes.MIN_SOCKET_GAP. odyssey.py checks the board's bends on the keys placed here.
+plates closer than envelopes.MIN_SOCKET_GAP. odyssey.py checks the key-well board on the keys placed here.
 
 Environment (odyssey.py layout_env): for each setting a comma list, by column from the outer column to the inner one:
   WELL_CURVE        degrees, all 7 columns (the inner column's is not used: it is flat)

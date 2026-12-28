@@ -47,8 +47,8 @@ upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front
 # square on the circle, each turned by curve from the one before, their keycaps row_gap apart where they come closest.
 # Then the columns stand side by side, column_gap apart. The gaps are between the real keycaps (well_keycap_profile),
 # pressed or not, from 0.3 mm up. These settings don't move the thumb keys or the palm rest, unless a column comes so
-# close to the thumb keys that they must move away. If two keys would touch, or the board would bend too tightly
-# between them, inputs stops and names them.
+# close to the thumb keys that they must move away. If two keys would touch, or the key-well board can't be made for
+# them (it would bend too tightly, or its parts would come too close), inputs stops and names them.
 #
 # Every table has all seven columns. Two values are checked but not used: the inner column's curve (it is flat) and the
 # E column's column_gap (it stays, and the others stand out from it).
