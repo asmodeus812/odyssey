@@ -137,11 +137,11 @@ To leave out the outer column or add the inner one, see [Columns](#columns) in t
 
 #### Key well
 
-**The default key well is the Advantage 360's, measured: a start, to tune to your hand.** Two things differ: the Q
-column sits further forward, so that the key-well board can bend between it and the W column, and the inner column is
-flat, its keycaps 1 mm from the T column's, as the switch holders below them need. Each setting of `[well]` has one
-value per column: `outer` (the column outside Q: Tab, Shift), `q`, `w`, `e`, `r`, `t` and `inner` (the keys beside 5, T
-and G). A column left out keeps its default. Each value says where the column is, not how far it moves:
+**The default key well is the Advantage 360's, measured: a start, to tune to your hand.** One thing differs: the inner
+column is flat, its keycaps 1 mm from the T column's, as the switch holders below them need. Each setting of `[well]`
+has one value per column: `outer` (the column outside Q: Tab, Shift), `q`, `w`, `e`, `r`, `t` and `inner` (the keys
+beside 5, T and G). A column left out keeps its default. Each value says where the column is, not how far it moves. Two
+values are checked but not used: the inner column's `curve` (it is flat) and the E column's `column_gap` (it stays):
 
 ```toml
 [well]
@@ -154,16 +154,16 @@ gaps are between the real keycaps of `well_keycap_profile`, pressed or not. Thes
 the palm rest, unless a column comes so close to the thumb keys that they must move away. If two keys would touch, or
 the board would bend too tightly between them, `inputs` stops, names the keys and says what to change.
 
-| Setting      | Default: outer, q, w, e, r, t, inner   | Range     | What it does                                                                                                                                                                                            | Usage                                                                |
-| ------------ | -------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `curve`      | 13, 10.5, 13.5, 16.5, 13, 11.5, none   | 0 to 25   | How far each key turns from the one before, down the column. The inner column has none: it is flat                                                                                                      | Fingers that curl more (higher), or that press flatter (lower)       |
-| `tilt`       | -0.5, -1.5, 1, 0.5, 1, 2.5, 10         | -25 to 25 | How far the home key leans its top towards you (below 0: away)                                                                                                                                          | A column that faces the finger better                                |
-| `roll`       | 7.5, 11, 10.5, 16, 23.5, 35.5, 26.5    | -20 to 60 | How far the column tilts sideways, its thumb side up. Together they are the tent of the key well                                                                                                        | A steeper tent (higher), or a flatter one                            |
-| `splay`      | -1.5, -0.5, -0.5, -0.5, -0.5, -2, -2.5 | -25 to 25 | How far the column turns, seen from above, its back end towards the pinky (below 0: towards the thumb)                                                                                                  | Fingers that spread out                                              |
-| `offset`     | -4, -15, -0.2, 0, -1.2, -2.9, -3.6     | -30 to 30 | How far back the home key sits against the other columns' (below 0: forward)                                                                                                                            | Short fingers (forward), or long ones (back)                         |
-| `height`     | -3, 0.7, -1.1, 0, 11.4, 22.5, 33       | -30 to 60 | How high the home key sits against the other columns'                                                                                                                                                   | Short fingers (higher), or long ones (lower)                         |
-| `row_gap`    | 1, 1, 1.3, 1.6, 1.3, 1.3, 1.5          | 0.3 to 4  | The least gap between two keycaps of the column. Larger spreads the keys along the circle                                                                                                               | Short fingers (rows closer), or fingertips that catch the next row   |
-| `column_gap` | 1.2, 1.8, 1.4, none, 1.3, 0.9, 1       | 0.3 to 6  | The least gap between the keycaps of the column and those of its neighbour towards the E column. The E column has none: it stays. A larger gap needs a larger `key_clearance`; the build says the least | Narrow hands (columns closer), or fingers that catch the next column |
+| Setting      | Default: outer, q, w, e, r, t, inner   | Range     | What it does                                                                                                                                                           | Usage                                                                |
+| ------------ | -------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `curve`      | 13, 10.5, 13.5, 16.5, 13, 11.5, 0      | 0 to 25   | How far each key turns from the one before, down the column                                                                                                            | Fingers that curl more (higher), or that press flatter (lower)       |
+| `tilt`       | -0.5, -1.5, 1, 0.5, 1, 2.5, 10         | -25 to 25 | How far the home key leans its top towards you (below 0: away)                                                                                                         | A column that faces the finger better                                |
+| `roll`       | 7.5, 11, 10.5, 16, 23.5, 35.5, 26.5    | -20 to 60 | How far the column tilts sideways, its thumb side up. Together they are the tent of the key well                                                                       | A steeper tent (higher), or a flatter one                            |
+| `splay`      | -1.5, -0.5, -0.5, -0.5, -0.5, -2, -2.5 | -25 to 25 | How far the column turns, seen from above, its back end towards the pinky (below 0: towards the thumb)                                                                 | Fingers that spread out                                              |
+| `offset`     | -4, -7.7, -0.2, 0, -1.2, -2.9, -3.6    | -30 to 30 | How far back the home key sits against the other columns' (below 0: forward)                                                                                           | Short fingers (forward), or long ones (back)                         |
+| `height`     | -3, 0.7, -1.1, 0, 11.4, 22.5, 33       | -30 to 60 | How high the home key sits against the other columns'                                                                                                                  | Short fingers (higher), or long ones (lower)                         |
+| `row_gap`    | 1, 1, 1.3, 1.6, 1.3, 1.3, 1.5          | 0.3 to 4  | The least gap between two keycaps of the column. Larger spreads the keys along the circle                                                                              | Short fingers (rows closer), or fingertips that catch the next row   |
+| `column_gap` | 1.2, 1.8, 1.4, 1, 1.3, 0.9, 1          | 0.3 to 6  | The least gap between the keycaps of the column and those of its neighbour towards the E column. A larger gap needs a larger `key_clearance`; the build says the least | Narrow hands (columns closer), or fingers that catch the next column |
 
 #### Thumb keys
 

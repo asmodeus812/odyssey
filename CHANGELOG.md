@@ -8,9 +8,11 @@ The key well is set column by column. The keys move: you need new key-well board
 
 - A new section `[well]` sets each column of the key well: `curve`, `tilt`, `roll`, `splay`, `offset`, `height`,
   `row_gap` and `column_gap`, one value per column. Each value says where the column is. The defaults are the key well
-  of the Advantage 360, measured. Two things differ: the Q column sits further forward, so that the key-well board can
-  bend between it and the W column, and the inner column is flat, its keycaps 1 mm from the T column's, as the switch
-  holders below them need.
+  of the Advantage 360, measured. One thing differs: the inner column is flat, its keycaps 1 mm from the T column's, as
+  the switch holders below them need.
+- The key-well board joins the bottom keys of the Q, W, E and R columns with loops in front of the bottom row, which
+  meet the connector strip. Bridges join only the columns that stand at nearly the same height: the outer column to the
+  Q column, and the R column to the T column.
 - The thumb keys and the palm rest stay where 1.4.2 has them: the `[well]` settings don't move them.
 - The inner column is flat.
 - The gaps are always between the real keycaps of `well_keycap_profile`, from its least gap up.
