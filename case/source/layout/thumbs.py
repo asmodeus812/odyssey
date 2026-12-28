@@ -1,4 +1,4 @@
-"""thumbs.py IN.json OUT.json: place the thumb keys of the layout.
+"""thumbs.py IN.json OUT.json: place the thumb keys beside the key well of IN.json (well.py), and add them to it.
 
 T3, T2 and N, 1u keys or THUMB_SIZE (environment), are side by side and parallel; U2 and U3 are 1u keys behind T2 and N.
 
@@ -43,6 +43,8 @@ from case_steps import MIN_WALL  # noqa: E402  the thinnest wall the case may ha
 from envelopes import (  # noqa: E402
     HALF_1U,
     HOLDER_HOLE,
+    MIN_CAP_GAP,
+    MIN_SOCKET_GAP,
     UNIT,
     WELL_PROFILE,
     KeySolids,
@@ -74,7 +76,6 @@ TURN = setting('THUMB_TURN', 3.0)
 # Least gap between the case's openings around two keys' caps, where a fin of material stays between
 # them, mm: the case would bridge a smaller gap, with slivers.
 MIN_FIN = 3.0
-MIN_CAP_GAP, MIN_SOCKET_GAP = 0.5, 0.3
 ROW_SIZE = setting('THUMB_SIZE', 1.0)  # units
 HALF_EXTRA = (ROW_SIZE - 1) * UNIT / 2  # how much longer than a 1u key they are, at each end
 HALF_ROW = HALF_1U + HALF_EXTRA
@@ -85,8 +86,8 @@ CAP_CLEARANCE = setting('CLR', 1.0)  # the case's key_clearance: around a key's 
 CAP_TOP = setting('CAPZ', 16.0)  # the case's keycap_height: how high a thumb key's cap reaches above its plate
 
 NO_PLACE = (
-    'The thumb keys find no place beside the key well: set the thumb options and rolls in [layout] nearer to'
-    ' their defaults.'
+    'The thumb keys find no place beside the key well: set the thumb options in [layout], or the [well] settings of'
+    ' the R column, nearer to their defaults.'
 )
 
 U_TOO_LOW = (
@@ -176,7 +177,7 @@ def first_feasible(f, low, high, step=0.25):
 # ---------------------------------------------------------------- clearances
 with open(sys.argv[1]) as layout_file:
     layout = json.load(layout_file)
-well_keys = {k['id']: key_of(k) for k in layout['keys'] if k['group'] != 'thumb'}
+well_keys = {k['id']: key_of(k) for k in layout['keys']}
 well_frames = {key: k['M'] for key, k in well_keys.items()}
 well_solids = {key: KeySolids(k['M'], width=k['width']) for key, k in well_keys.items()}
 C4R4 = well_frames['c4r4']
@@ -487,11 +488,8 @@ def case_fin(frames):
     """The case between the openings of the thumb keys on these places and those of the key well, mm, as the case
     cuts the openings (case_keys.thumb_fin).
     """
-    keys = [key_of(key) for key in layout['keys']]
-    for key in keys:
-        key['M'] = frames[key['id']].round(9) if key['id'] in frames else key['M']
-        key['u'] = ROW_SIZE if key['id'] in ROW else key['u']
-    return thumb_fin(keys, WELL_PROFILE, CAP_TOP, CAP_CLEARANCE)[0]
+    thumbs = [{'id': key, 'M': frames[key].round(9), 'u': units(key), 'width': 1.0} for key in THUMBS]
+    return thumb_fin([*well_keys.values(), *thumbs], WELL_PROFILE, CAP_TOP, CAP_CLEARANCE)[0]
 
 
 def room(frames):
@@ -511,11 +509,10 @@ def main():
         extra = bisect(lambda extra: room(moved_out(frames, distance, extra)), 0.0, 10.0, 14)
         frames = moved_out(frames, distance, extra)
     frames = level(frames)
-    for key in layout['keys']:
-        if key['group'] == 'thumb':
-            key['matrix'] = frames[key['id']].round(9).tolist()
-        if key['id'] in ROW:
-            key['size'] = '%gu' % ROW_SIZE
+    for key in THUMBS:
+        layout['keys'].append(
+            {'id': key, 'group': 'thumb', 'row': None, 'size': '%gu' % units(key), 'matrix': frames[key].round(9).tolist()}
+        )
     with open(sys.argv[2], 'w') as f:
         json.dump(layout, f, indent=1)
 

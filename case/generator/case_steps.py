@@ -1,6 +1,6 @@
 """The steps between the key columns, as the case makes them: where a step stands, what limits its face, and where
-the face goes. Stage 03 builds the steps with these functions; the layout (case/source/layout/shape.py) and odyssey.py's
-checks before a build measure with the same functions how much room a step has, so all three see the same steps.
+the face goes. Stage 03 builds the steps with these functions; odyssey.py's checks before a build measure with the same
+functions how much room a step has, so both see the same steps.
 
 Neighbouring key columns sit at different heights. Where they differ by MIN_STEP_HEIGHT or more there is a step: a
 wall, the "face", that drops from the high column to the low one.
@@ -26,10 +26,9 @@ out as it may. Where no line meets them the face is refused, and the refusal nam
 room the placed face leaves, and how far it turns.
 
 A step is a dict of arrays, one value per station (stage 09 explains most of them). Obstacles are convex solids, cut
-exactly by each section (Convex): the layout and stage 03 measure the same solids the same way.
+exactly by each section (Convex): odyssey.py and stage 03 measure the same solids the same way.
 
-The rule's numbers are the generator's settings (rule()): stage 03 and odyssey.py pass the case's, the layout none
-(the defaults).
+The rule's numbers are the generator's settings (rule()): stage 03 and odyssey.py pass the case's.
 """
 
 import warnings
@@ -43,7 +42,7 @@ from scipy import sparse
 from scipy.interpolate import BSpline
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d, minimum_filter1d
 from scipy.optimize import OptimizeWarning, linprog
-from scipy.spatial import ConvexHull, cKDTree
+from scipy.spatial import ConvexHull
 from shapely.geometry import LineString
 from shapely.geometry.polygon import orient
 from step_profile import section_geometry
@@ -92,24 +91,11 @@ def rule(settings):
         PART_COVER=setting('STEPPCOV', 0.05),  # more than BOARD_COVER and MIN_WALL where the case is built: its mesh
         BAND_COVER=setting('STEPBCOV', 0.08),  # more than BOARD_COVER that the band keeps over the boards
         BAND_TILT=setting('STEPBTILT', 0.15),  # the most the band's line turns: mm of s per mm along it
-        # the openings, as stages 00 and 01 make them (layout_rooms)
+        # the openings, as stages 00 and 01 make them (layout_step)
         CAP_TOP=setting('CAPZ', 16),  # how high a thumb key's cap reaches above its plate
         CAP_CLEARANCE=setting('CLR', 1.0),  # around a key's cap, its opening
         MERGE_TOLERANCE=setting('DPTOL', 0.5),  # a column's opening: runs this straight are made straight
     )
-
-
-# the [hand] and [layout] options that move a column's keys and their part of the board (case/source/layout/row5.py):
-# stage 03's and odyssey.py's refusals name them
-PART_MOVERS = {
-    'c0': 'tightness, pinky_stagger, pinky_number_row_back',
-    'c1': 'tightness, pinky_stagger, pinky_number_row_back',
-    'c2': 'tightness',
-    'c3': 'tightness',
-    'c4': 'tightness, roll_c4',
-    'c5': 'tightness, roll_c5, roll_c4',
-    'c6': 'tightness, roll_c5, c6_counter_roll',
-}
 
 
 # ---------------------------------------------------------------- keys and chains
@@ -127,11 +113,10 @@ def centre(keys):
 
 class Chain:
     """The line along the side of a column's plates that faces a plan point, from back to front. Knows the plate's
-    height and slope at each point. keys: the column's keys. over_bridge: c0 and c1 with the pinky bridge between r0 and
-    r1 (curve_over_bridge), with points this far apart (mm).
+    height and slope at each point. keys: the column's keys.
     """
 
-    def __init__(self, keys, toward, over_bridge=False, spacing=0.1):
+    def __init__(self, keys, toward):
         self.keys = sorted(keys, key=lambda key: -key['M'][1, 3])
         points, heights, gradients = [], [], []
         for key in self.keys:
@@ -144,30 +129,6 @@ class Chain:
             gradients += [plane_gradient(key)] * 2
         self.points, self.z = np.array(points), np.array(heights)
         self.gradient = np.array(gradients)
-        if over_bridge:
-            self.curve_over_bridge(spacing)
-
-    def curve_over_bridge(self, spacing=0.1):
-        """Between r0 and r1, where the pinky bridge is, the height goes from one plate's slope to the other's
-        without a corner (a cubic, as the bridge's top is a curve), not straight from one plate's edge to the other's.
-        """
-        ids = [key['id'][2:] for key in self.keys]
-        back = 2 * ids.index('r0') + 1  # r0's front corner; r1's back corner is the next point
-        a, b = self.points[back], self.points[back + 1]
-        length = np.linalg.norm(b - a)
-        direction = (b - a) / length
-        u = np.linspace(0, 1, max(int(np.ceil(length / spacing)), 2) + 1)[1:-1]
-        slope_a, slope_b = self.gradient[back] @ direction * length, self.gradient[back + 1] @ direction * length
-        z = (
-            self.z[back] * (2 * u**3 - 3 * u**2 + 1)
-            + slope_a * (u**3 - 2 * u**2 + u)
-            + self.z[back + 1] * (-2 * u**3 + 3 * u**2)
-            + slope_b * (u**3 - u**2)
-        )
-        gradient = self.gradient[back] + u[:, None] * (self.gradient[back + 1] - self.gradient[back])
-        self.points = np.r_[self.points[: back + 1], a + u[:, None] * (b - a), self.points[back + 1 :]]
-        self.z = np.r_[self.z[: back + 1], z, self.z[back + 1 :]]
-        self.gradient = np.r_[self.gradient[: back + 1], gradient, self.gradient[back + 1 :]]
 
     @property
     def backward(self):
@@ -1114,7 +1075,7 @@ def high_boards(S, keys, boards, side=None, cuts=None):
 
 
 def board_trims(R, S, st, keys, boards, side):
-    """How far each rectangle of the boards under the high column's keys (boards(key), as layout_rooms takes it) comes
+    """How far each rectangle of the boards under the high column's keys (boards(key), as layout_step takes it) comes
     in from its edge on the side (+1 / -1 in each key's x, toward the low column) so that it and its socket keep
     BOARD_COVER + PART_COVER inside the face st, as limits measures the parts (along the face's normals; a part holds
     WINDOW stations along), but up to the face's top: the face that the program places with the needs gets its own top
@@ -1216,31 +1177,13 @@ def layout_step(R, left, right, profile, boards, cut=True):
     return found
 
 
-def layout_rooms(R, left, right, profile, boards, cut=True):
-    """The rooms (rooms()) of the step between two neighbouring columns (layout_step), by the two keys whose section
-    they are in: ({(high key, low key): {what: least room}}, the step, its st and its limits), or None where there is no
-    step. 'board cut': trim_rooms, by the high key and the low key nearest to it.
+def layout_face(R, left, right, profile, boards):
+    """The step between two neighbouring columns (layout_step) on boards already cut back, with its face placed
+    (place_face): (the step, its st, its limits), or None where there is no step.
     """
-    step = layout_step(R, left, right, profile, boards, cut)
+    step = layout_step(R, left, right, profile, boards, cut=False)
     found = None
     if step is not None:
-        S, high, low, obstacles, side, cuts, reach = step
-        st, limited = place_face(R, S, obstacles, start=reach)
-        # each station belongs to the high key nearest to it, and the low key nearest to the face's top there
-        high_of = cKDTree([key['M'][:2, 3] for key in high.keys]).query(S['P'])[1]
-        low_tree = cKDTree([key['M'][:2, 3] for key in low.keys])
-        low_of = low_tree.query(S['P'] + st[:, None] * S['N'])[1]
-        result = {}
-        for what, room in rooms(R, S, st, limited).items():
-            for station in np.nonzero(np.isfinite(room))[0]:
-                pair = high.keys[high_of[station]]['id'], low.keys[low_of[station]]['id']
-                result.setdefault(pair, {})
-                result[pair][what] = min(result[pair].get(what, np.inf), float(room[station]))
-        trimmed = trim_rooms(cuts, high.keys, boards, side)
-        for key in high.keys:
-            room = trimmed[key['id']]
-            if np.isfinite(room):
-                pair = key['id'], low.keys[low_tree.query(key['M'][:2, 3])[1]]['id']
-                result.setdefault(pair, {})['board cut'] = room
-        found = result, S, st, limited
+        S, _, _, obstacles, _, _, reach = step
+        found = (S, *place_face(R, S, obstacles, start=reach))
     return found

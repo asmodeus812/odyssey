@@ -12,8 +12,8 @@ edge at its top and its foot. The same rule makes all the steps:
 
 Positions in a section are given by s, the distance from the chain toward the low column. The face
 must start far enough out to cover the high column's board, but not so far that it touches the low
-column's keycaps. Where its top is, st, is chosen once, here (../case_steps.py, which the layout and
-odyssey.py measure with too); stage 09 only reads it.
+column's keycaps. Where its top is, st, is chosen once, here (../case_steps.py, which odyssey.py
+measures with too); stage 09 only reads it.
 
 A step is a dict of arrays, with one value per station. Stage 09, which builds the floor from the
 sections, explains most of them. These are used only here and in case/checks/gates.py:
@@ -45,9 +45,6 @@ Provides: STEPS, step_walls             the steps; their walls behind the number
           STEP_EPSILON, BOARD_COVER, BEND_COVER, PART_COVER
                                         dimensions, see below
           main_opening                  the opening of the main well
-          PINKY_BRIDGE, PINKY_ARCS      the case between c0r1 / c1r1 and c0r0 / c1r0 moved back
-                                        (layout.pinky_number_row_back), and its arcs along c0 and c1 (None:
-                                        no bridge); plate_edge_z, for its heights in stage 06
           thumb_opening                 the thumbs' opening, outside the main well
           thumb_hull_opening            the thumbs' opening with the part inside the main well
           SLOPE_U2, U2_EXTENSION        U2, moved next to B if it is farther out; how far it was moved
@@ -73,13 +70,13 @@ from collections import namedtuple
 
 from scipy.optimize import linprog
 from step_profile import section_geometry, section_rounds, step_profile
-import case_steps  # the steps' rule, shared with the layout and odyssey.py's checks
+import case_steps  # the steps' rule, shared with odyssey.py's checks
 import thumb_slope  # the slope between the upper thumb keys and B, shared with odyssey.py
 
 sys.path.insert(0, os.path.join(PCB_DIR, 'well'))
 import geom  # the key-well board: where its connectors sit on the strip (strip_parts), its islands as made
 
-# The steps' rule (case_steps.py), with this build's settings: the layout and odyssey.py's checks measure with it too
+# The steps' rule (case_steps.py), with this build's settings: odyssey.py's checks measure with it too
 STEP_RULE = case_steps.rule(SETTINGS)
 MIN_STEP_HEIGHT = STEP_RULE.MIN_STEP_HEIGHT
 STEP_ROUND = STEP_RULE.STEP_ROUND  # radius of the rounds
@@ -190,110 +187,11 @@ def facing_side(key, toward):
     return np.sign((toward - key['M'][:2, 3]) @ key['M'][:2, 0])
 
 
-# ---------------------------------------------------------------- the pinky bridge
-# With layout.pinky_number_row_back, c0r0 and c1r0 sit further back than the rest of their columns. The gap
-# between their caps and those of c0r1 / c1r1 is then case top, not opening: a bridge from the case's outer side to
-# column c2. Its edges are lips, rounded as any other; stage 06 gives them and its top their heights. The r1 openings
-# stay what they are for any key. Toward c2 it ends along one straight line along column c2, touching c2's
-# caps beside it.
-# Its top (stage 06) is, along each pinky column, an arc with the column's own curvature (the circle through its
-# plate centres r1..r4), rising from the lip r1 has at its back edge (A: its plate + the side rim, the lip rule of
-# stage 05) through the lip that would cover r0's switch at the front of r0's cap (r0's plate at its front edge + the
-# side rim). It goes on rising under r0's cap until it comes CAP_CLEARANCE from r0's pressed keycap: there the bridge
-# ends, and drops into r0's opening. Between the centres of c0 and c1 both the heights and that end go from c0's to
-# c1's, so the top, its back edge and the drop have no step between the columns. Stage 06's SIDE_RISE raises the
-# arc's start as the lip beside it, keeping its end.
-# A bridge needs a gap between the caps of r1 and r0, and room for the rounds of its two edges and BRIDGE_LEAST_TOP
-# between them, along both columns. With less (c0r0 and c1r0 moved back only a little), there is no bridge: the gap
-# stays part of the opening, as between any two keys.
-# The arcs come first: with a bridge, the steps along c0 and c1 curve over it (Chain). Its outline comes after the
-# openings, below.
-BRIDGE_LEAST_TOP = setting('BRIDGETOP', 1.0)  # mm
-BRIDGE_ROUND = setting('RL', 1.5)  # the rounds of its edges (stage 04's OPENING_ROUND)
-BRIDGE_FRONT_OFFSET = setting('BRIDGEDA', 0.0)  # mm added to A
-BRIDGE_BACK_OFFSET = setting('BRIDGEDB', 0.0)  # mm added to the arc's height at the front of r0's cap
-BRIDGE_RADIUS = setting('BRIDGER', 0.0)  # mm, the arc's radius; 0: the column's
-with open(data_path('layout.json')) as f:
-    NUMBER_ROW_BACK = float(json.load(f)['PINKY_NUMBER_ROW_BACK'])  # how far c0r0 and c1r0 moved back
-
-
-def column_radius(c):
-    """Radius of the circle through the plate centres of c's rows 1..4, seen from the side."""
-    yz = np.array([KEY[f'c{c}r{r}']['M'][1:3, 3] for r in (1, 2, 3, 4)])
-    centre_y, centre_z, k = np.linalg.lstsq(np.c_[2 * yz, np.ones(4)], (yz**2).sum(1), rcond=None)[0]
-    return float(np.sqrt(k + centre_y**2 + centre_z**2))
-
-
-def edge_y(outline, x, back):
-    """y of an outline's back (or front) edge at x."""
-    cut = LineString([(x, -1e3), (x, 1e3)]).intersection(outline)
-    return cut.bounds[3] if back else cut.bounds[1]
-
-
-def plate_edge_z(key, local_y, x):
-    """Height of a key's plate along its edge at local_y (key axes), at x."""
-    ends = key_to_world(key, np.array([[-9.0, local_y, 0.0], [9.0, local_y, 0.0]]))
-    return ends[0, 2] + (x - ends[0, 0]) * (ends[1, 2] - ends[0, 2]) / (ends[1, 0] - ends[0, 0])
-
-
-def pressed_cap_distance(key, y, z):
-    """Distance, in the column's side view, from a point to the space of a key's cap, pressed or not."""
-    d = np.array([0.0, y - key['M'][1, 3], z - key['M'][2, 3]])
-    return float(cap_side_view(key).distance(Point(d @ key['M'][:3, 1], d @ key['M'][:3, 2])))
-
-
-def arc_centre(start, through, radius):
-    """Centre (y, z) of the circle of a radius, curving up, from start (y, z) through a point behind it."""
-    start, through = np.asarray(start, float), np.asarray(through, float)
-    half = np.linalg.norm(through - start) / 2
-    up = np.array([start[1] - through[1], through[0] - start[0]]) / (2 * half)
-    return (start + through) / 2 + up * np.sqrt(radius**2 - half**2)
-
-
-def column_arc(c):
-    """The bridge's arc along column c, at its centre x: where it starts and ends, its heights there, its circle."""
-    r1, r0 = KEY[f'c{c}r1'], KEY[f'c{c}r0']
-    x = (r1['M'][0, 3] + r0['M'][0, 3]) / 2
-    y_a, y_cap = edge_y(CAP_OUTLINES[r1['id']], x, True), edge_y(CAP_OUTLINES[r0['id']], x, False)
-    a = plate_z(r1, (x, y_a)) + SIDE_RULE + BRIDGE_FRONT_OFFSET
-    z_cap = plate_edge_z(r0, -(19 * r0['u'] - 1) / 2, x) + SIDE_RULE + BRIDGE_BACK_OFFSET
-    radius = BRIDGE_RADIUS or column_radius(c)
-    centre = arc_centre((y_a, a), (y_cap, z_cap), radius)
-    ys = np.arange(y_a, r0['M'][1, 3], 0.005)
-    zs = centre[1] - np.sqrt(radius**2 - (ys - centre[0]) ** 2)
-    clear = np.array([pressed_cap_distance(r0, y, z) for y, z in zip(ys, zs)])
-    end = max(int(np.argmax(clear < CAP_CLEARANCE)) if (clear < CAP_CLEARANCE).any() else len(ys), 1) - 1
-    y_b, b = float(ys[end]), float(zs[end])
-    print('pinky bridge: c%d from y %.2f at %.2f to y %.2f at %.2f, radius %.1f' % (c, y_a, a, y_b, b, radius))
-    return dict(x=x, y_a=y_a, y_b=y_b, a=a, b=b, radius=radius, centre=centre, r1=r1, r0=r0)
-
-def pinky_caps(row):
-    """The cap outlines of c0 and c1 (or c1 alone, without the outer column) in a row."""
-    return unary_union([CAP_OUTLINES['c%dr%d' % (c, row)] for c in range(OUTER_COL, 2)])
-
-
-def bridge_arcs():
-    """The bridge's arcs along c0 and c1, or along c1 alone without the outer column (None: no bridge)."""
-    r0, r1 = pinky_caps(0), pinky_caps(1).convex_hull
-    arcs = None
-    if NUMBER_ROW_BACK > 0 and r0.distance(r1) > 0:
-        arcs = tuple(column_arc(c) for c in range(OUTER_COL, 2))
-        top = min(arc['y_b'] - arc['y_a'] for arc in arcs) - 2 * BRIDGE_ROUND
-        if top < BRIDGE_LEAST_TOP:
-            print('pinky bridge: none, its top would be %.2f mm wide (least %g)' % (top, BRIDGE_LEAST_TOP))
-            arcs = None
-    return arcs
-
-
-PINKY_ARCS = bridge_arcs()
-
 # ---------------------------------------------------------------- chains
 def column_chain(column, toward):
-    """The line along the side of a column's plates that faces a point (case_steps.Chain). With the pinky bridge, the
-    chains of c0 and c1 curve over it.
-    """
+    """The line along the side of a column's plates that faces a point (case_steps.Chain)."""
     keys = [KEY[i] for i in COLUMN_IDS[column] if i not in THUMB_IDS]
-    return case_steps.Chain(keys, toward, bool(PINKY_ARCS) and column in (0, 1), STATION_SPACING)
+    return case_steps.Chain(keys, toward)
 
 
 cross_chain = case_steps.cross_chain
@@ -421,26 +319,29 @@ def all_part_samples():
 
 
 # the [layout] options that move a key's part of the board, by column (case_steps); the thumb keys' own
-PART_MOVERS = case_steps.PART_MOVERS
-THUMB_MOVERS = 'upper_thumb_height, upper_thumb_tilt, thumb_distance'
+THUMB_MOVERS = ('layout.upper_thumb_height', 'layout.upper_thumb_tilt', 'layout.thumb_distance')
+
+
+def column_movers(column):
+    """What moves a key-well column's keys, and their part of the board, up or down: all its [well] settings."""
+    return 'the [well] settings of the %s' % geom.COLUMN_NAMES[column]
 
 
 def part_movers(kids):
-    """The settings that move parts of these keys up or down against the visible top."""
+    """The settings that move parts of these keys up or down against the visible top. The strip hangs on the E
+    column's bottom key (geom.STRIP_KEY).
+    """
     movers = ['case.skin_min']
-    for kid in kids:
-        movers += [
-            'layout.' + name
-            for name in PART_MOVERS.get('c3' if kid == STRIP else kid[:2], THUMB_MOVERS).split(', ')
-            if 'layout.' + name not in movers
-        ]
+    for kid in (geom.STRIP_KEY if kid == STRIP else kid for kid in kids):
+        found = THUMB_MOVERS if kid in THUMB_IDS else (column_movers(int(kid[1])),)
+        movers += [name for name in found if name not in movers]
     return ', '.join(movers)
 
 
 def collect_obstacles(S, high, low):
     """What limits where the face may stand (case_steps.step_obstacles): the low column's caps, the high column's
     switch holes and spaces, and its boards and sockets: their islands as the boards were made (geom.made_boards, cut
-    back beside the steps), as the layout and odyssey.py's check measure them (case_steps.high_boards).
+    back beside the steps), as odyssey.py's check measures them (case_steps.high_boards).
     """
     board, parts = case_steps.high_boards(S, high.keys, geom.made_boards)
     return case_steps.step_obstacles(STEP_RULE, S, high, low, WELL_PROFILE, CAP_TOP, board, parts)
@@ -452,18 +353,17 @@ def refuse(S, refused):
     that far out turns as little as the gate allows (turn).
     """
     if refused is not None:
-        hi, lo = 'c%d' % S['hi'], 'c%d' % S['lo']
-        movers = ', '.join(sorted(set(PART_MOVERS[hi].split(', ') + PART_MOVERS[lo].split(', '))))
+        hi, lo = geom.COLUMN_NAMES[S['hi']], geom.COLUMN_NAMES[S['lo']]
         what = {
-            'parts': 'the skin over %s\'s board thinner than case.skin_min + case.board_clearance (%.2f mm): set a lower'
-                     ' case.skin_min, or' % (hi, BOARD_COVER),
-            'rim': 'less than %.2f mm of case around %s\'s switches: set' % (case_steps.MIN_WALL, hi),
-            'turn': 'a face that turns more than %g degrees every %g mm: set' % (case_steps.MAX_TURN,
-                                                                            case_steps.TURN_LENGTH),
+            'parts': 'the skin over the %s\'s board thinner than case.skin_min + case.board_clearance (%.2f mm): set a'
+                     ' lower case.skin_min, or change' % (hi, BOARD_COVER),
+            'rim': 'less than %.2f mm of case around the %s\'s switches: change' % (case_steps.MIN_WALL, hi),
+            'turn': 'a face that turns more than %g degrees every %g mm: change' % (case_steps.MAX_TURN,
+                                                                               case_steps.TURN_LENGTH),
         }[refused]
-        sys.exit('the step from %s down to %s would leave %s layout.%s closer to their defaults, or a larger'
-                 ' layout.well_column_gap (or 0 for the measured spacing), as %s\'s keycaps keep the step\'s face from'
-                 ' going out' % (hi, lo, what, movers, lo))
+        sys.exit('the step from the %s down to the %s would leave %s the [well] settings of the two columns (a larger'
+                 ' well.column_gap moves them apart), as the %s\'s keycaps keep the step\'s face from going out'
+                 % (hi, lo, what, lo))
 
 
 def place_face(S, obstacles):
@@ -858,8 +758,8 @@ def is_inner_corner(region, point):
     return bool(np.allclose(points[i], point) and cross2(before, after) < 0)
 
 
-def build_main_opening(columns, cut=None):
-    """The opening of the well, less a cut (the pinky bridge's strip). Its corners are rounded (round_poly), but at a
+def build_main_opening(columns):
+    """The opening of the well. Its corners are rounded (round_poly), but at a
     step wall's corner what the round takes from the tongue of case behind it stays case, the corner rounded by
     SHARP_CORNER_ROUND, where the corner is an inner one: where a gap between the two columns ends at it, it sticks
     out, and is rounded as all such corners are. Only that corner's own piece of the round stays case: the tongue
@@ -868,8 +768,6 @@ def build_main_opening(columns, cut=None):
     unrounded = unary_union(list(columns.values()))
     if unrounded.geom_type != 'Polygon':
         sys.exit('key_clearance is too small (%.2f): the key openings do not meet' % CAP_CLEARANCE)
-    if cut is not None:
-        unrounded = orient(largest_polygon(unrounded.difference(cut)), 1.0)
     shallow = round_shallow_bends(unrounded)
     taken = round_poly(shallow, CONVEX_ROUND, CONCAVE_ROUND).difference(shallow)  # what the round adds
     # the piece of it in each tongue at the tongue's corner
@@ -884,41 +782,6 @@ def build_main_opening(columns, cut=None):
 # stages 05 and 06 work out heights on the straight edges
 straight_inner_main_opening = build_main_opening({**column_openings, INNER_COL: straight_inner_opening})
 main_opening = build_main_opening(column_openings)
-
-# ---------------------------------------------------------------- the pinky bridge's outline
-def pinky_bridge(arcs):
-    """The bridge, seen from above (None: no bridge)."""
-    r1 = pinky_caps(1).convex_hull
-    bridge = strip = None
-    if arcs:
-        # it ends straight across each column, and from c0's end to c1's between their centres
-        ends = [(arc['x'], arc['y_b']) for arc in reversed(arcs)]
-        back = [(1e3, ends[0][1]), *ends, (-1e3, ends[-1][1])]
-        band = Polygon([(-1e3, r1.bounds[3] - 1.0), (1e3, r1.bounds[3] - 1.0), *back]).difference(r1)
-        c2 = np.array([KEY['c2r1']['M'][:2, 3], KEY['c2r0']['M'][:2, 3]])
-        along = (c2[1] - c2[0]) / np.linalg.norm(c2[1] - c2[0])
-        toward_c2 = np.array([along[1], -along[0]])
-        c2_caps = unary_union([CAP_OUTLINES[i] for i in COLUMN_IDS[2]]).intersection(shapely.box(*band.bounds))
-        reach = min((np.asarray(c2_caps.convex_hull.exterior.coords) - c2[0]) @ toward_c2)
-        end = c2[0] + reach * toward_c2
-        c2_side = Polygon(
-            [end - 1e3 * along, end + 1e3 * along, end + 1e3 * (along + toward_c2), end - 1e3 * (along - toward_c2)]
-        )
-        strip = band.difference(c2_side)
-        bridge = largest_polygon(strip.intersection(main_opening))
-        gap = pinky_caps(0).distance(r1)
-        print('pinky bridge: %.1f mm2, gap between the caps %.2f mm' % (bridge.area, gap), flush=True)
-    return bridge, strip
-
-
-# The bridge's outline comes from the opening. Then the opening is made again without the bridge's strip, so that its
-# new corners are rounded, and the step walls' corners sharpened, as all others are.
-PINKY_BRIDGE, pinky_strip = pinky_bridge(PINKY_ARCS)
-if PINKY_BRIDGE is not None:
-    straight_inner_main_opening = build_main_opening(
-        {**column_openings, INNER_COL: straight_inner_opening}, pinky_strip
-    )
-    main_opening = build_main_opening(column_openings, pinky_strip)
 
 # ---------------------------------------------------------------- the back of the number row
 back_cap_points = np.array([p for i in NUMBER_ROW_IDS for p in CAP_OUTLINES[i].exterior.coords])

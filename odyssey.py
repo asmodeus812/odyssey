@@ -11,8 +11,6 @@ Stages:
   all       all of these
   rig       a test rig to try the layout before you build it: the keys on printed arches and a stand (a minute;
             10 to 40 more if the keys must first be placed for these settings; not part of all)
-  fit       a Blender scene of your hand on the keys, reaching for each row and to the sides (a minute; 10 to 40 more
-            if the keys must first be placed for these settings; not part of all)
 
 pcb, case and renders also remake the 3D models of the left half, in bin/case/.
 
@@ -38,7 +36,7 @@ import zipfile
 REPO = os.path.dirname(os.path.abspath(__file__))
 WORK = os.path.join(REPO, 'out')  # logs and intermediate files
 STAGES = ['pcb', 'case', 'assembly', 'firmware', 'renders']  # the case is made for the boards that pcb leaves in pcb/
-TEST_STAGES = ['rig', 'fit']  # only when asked for: not part of all
+TEST_STAGES = ['rig']  # only when asked for: not part of all
 FORMATS = ('3mf', 'stl', 'obj', 'ply')
 HALVES = ('L', 'R')  # the right half is the left one mirrored in x
 # the controllers the firmware is built for, and how firmware/bin/build.sh starts the names of their files
@@ -160,28 +158,15 @@ RANGES = {
 }
 SWITCHES = {'J2_ON', 'OLED', 'OUTER', 'INNER', 'SKINMAP', 'FLEXRENDER'}  # true / false; all others are numbers
 TEXT_SWITCHES = {'SKINMAP', 'FLEXRENDER'}  # the generator wants these as text, '1' or '0'
-# [layout]: its name -> the environment variable of case/source/layout/shape.py, and its default
+# [layout]: its name -> the environment variable of the layout scripts (case/source/layout), its default and range
 THUMB_KEY_SIZES = (1, 1.25, 1.5)
 OUTER_KEY_SIZES = (1, 1.25)
 LAYOUT = {
     # name: variable of the layout scripts, default, range
-    # with too little roll, c3's keycaps can hold the step to c3 back, closer than skin_min over c4's board: check_steps
-    # refuses those
-    'roll_c4': ('ROLL_C4', 5.0, (0, 8)),
-    'roll_c5': ('ROLL_C5', 10.0, (4, 14)),  # with a high tightness, rows of c5 or c6 touch: the layout refuses those
-    # c5 and c6 meet without a step in the case; less: they would differ by one, and it has no room
-    'c6_counter_roll': ('C6_COUNTER', 0.0, (-2, 15)),
-    'pinky_stagger': ('PINKY_STAGGER', 5.0, (-2, 10)),
-    # at most level with c2r0, which depends on [hand] and the stagger: shape.py refuses more
-    'pinky_number_row_back': ('PINKY_NUMBER_ROW_BACK', 0.0, (0, 21.88)),
-    # 0: as measured; else the gap between two keycaps of a column / of neighbouring columns that the rows / columns
-    # move to, or as close to it as they get (shape.py); at least the profile's least_gaps (layout_env)
-    'well_row_gap': ('WELL_ROW_GAP', 0.0, (0, 1.2)),
-    'well_column_gap': ('WELL_COLUMN_GAP', 0.0, (0, 2.2)),
     'thumb_key_size': ('THUMB_SIZE', 1.0, (1, 1.5)),
     'outer_key_size': ('OUTER_SIZE', 1.25, (1, 1.25)),  # how wide the outer column's keycaps are, in units
     # the least gap between the caps of two neighbouring thumb keys, in 3D as they end up (curve, tilt); N stays where
-    # the measured layout puts it (thumbs.py ANCHOR_HOLDER_GAP)
+    # it is (thumbs.py ANCHOR_HOLDER_GAP)
     'thumb_spacing': ('THUMB_SPACING', 0.3, (0.3, 4)),
     'thumb_curve': ('THUMB_CURVE', 0.0, (0, 8)),
     'upper_thumb_tilt': ('UPPER_THUMB_TILT', 4.0, (0, 15)),
@@ -191,38 +176,59 @@ LAYOUT = {
     # above 15 the turned T3 brings the case against the key-well board under the R column's bottom key
     'thumb_turn': ('THUMB_TURN', 3.0, (-8, 15)),
 }
-# [hand]: its name -> the environment variable of case/source/layout/shape.py and hand.py, its default and range.
-HAND = {
-    'tightness': ('TIGHTNESS', 0.75, (0, 1)),
-}
-# a finger: its three bones, from the knuckle out, and how thick it is at the knuckle, the two joints and the nail
-FINGERS = {
-    'index': ('HAND_INDEX', ((42.0, 22.0, 21.0), (17.8, 17.6, 15.7, 14.0))),
-    'middle': ('HAND_MIDDLE', ((49.0, 28.0, 22.0), (17.8, 17.8, 15.7, 15.0))),
-    'ring': ('HAND_RING', ((44.0, 26.0, 23.0), (18.7, 17.5, 15.8, 14.0))),
-    'pinky': ('HAND_PINKY', ((29.0, 15.0, 21.0), (17.0, 15.3, 14.9, 11.0))),
-}
-# the thumb, of the same form. It moves no key: only `build fit` reads it
-THUMB = ('HAND_THUMB', ((48.0, 29.0, 31.0), (24.0, 20.0, 17.5, 14.0)))
-THUMB_PARTS = (
-    ('lengths', ('wrist to knuckle', 'knuckle to joint', 'joint to tip'), ((30, 70), (18, 50), (18, 45))),
-    ('thicknesses', ('wrist', 'knuckle', 'joint', 'nail'), ((8, 35), (8, 30), (8, 26), (7, 24))),
-)
-FINGER_PARTS = (  # what a finger's two lists hold, and the range of each number
-    (
-        'lengths',
-        ('knuckle to middle joint', 'middle to end joint', 'end joint to fingertip'),
-        ((20, 70), (10, 45), (14, 35)),
+# [well]: its name -> the environment variable of case/source/layout/well.py, the default of each of its columns (from
+# the outer column to the inner one, the order well.py reads them in), and the range of each. The inner column is flat,
+# so curve has none for it; the E column stands where it is and the others are placed outward from it, so column_gap
+# has none for it. None: the profile's least_gap (keycaps.py)
+WELL = {
+    'curve': (
+        'WELL_CURVE',
+        {'outer': 13, 'q': 10.5, 'w': 13.5, 'e': 16.5, 'r': 13, 't': 11.5},
+        (0, 25),
     ),
-    ('thicknesses', ('knuckle', 'middle joint', 'end joint', 'nail'), ((8, 28), (8, 26), (8, 24), (7, 22))),
-)
+    'tilt': (
+        'WELL_TILT',
+        {'outer': -0.5, 'q': -1.5, 'w': 1, 'e': 0.5, 'r': 1, 't': 2.5, 'inner': 10},
+        (-25, 25),
+    ),
+    'roll': (
+        'WELL_ROLL',
+        {'outer': 7.5, 'q': 11, 'w': 10.5, 'e': 16, 'r': 23.5, 't': 35.5, 'inner': 26.5},
+        (-20, 60),
+    ),
+    'splay': (
+        'WELL_SPLAY',
+        {'outer': -1.5, 'q': -0.5, 'w': -0.5, 'e': -0.5, 'r': -0.5, 't': -2, 'inner': -2.5},
+        (-25, 25),
+    ),
+    'offset': (
+        'WELL_OFFSET',
+        {'outer': -4, 'q': -7.7, 'w': -0.2, 'e': 0, 'r': -1.2, 't': -2.9, 'inner': -3.6},
+        (-30, 30),
+    ),
+    'height': (
+        'WELL_HEIGHT',
+        {'outer': -3, 'q': 0.7, 'w': -1.1, 'e': 0, 'r': 11.4, 't': 22.5, 'inner': 33},
+        (-30, 60),
+    ),
+    'row_gap': (
+        'WELL_ROW_GAP',
+        {'outer': 1, 'q': 1, 'w': 1.3, 'e': 1.6, 'r': 1.3, 't': 1.3, 'inner': 1.5},
+        (None, 4),
+    ),
+    'column_gap': (
+        'WELL_COLUMN_GAP',
+        {'outer': 1.2, 'q': 1.8, 'w': 1.4, 'r': 1.3, 't': 0.9, 'inner': 1.0},
+        (None, 6),
+    ),
+}
 # [layout] well_keycap_profile: the keycaps of the key well, a profile of case/source/layout/keycaps.py
 WELL_KEYCAP_PROFILE = 'WELL_KEYCAP_PROFILE'  # its environment variable
 KNOWN_SETTINGS = {
     'output': {'format', 'halves', 'controllers'},
     'case': set(CASE) | {'advanced', 'board_bend'},
-    'hand': set(HAND) | set(FINGERS) | {'thumb'},
     'layout': set(LAYOUT) | {'well_keycap_profile'},
+    'well': set(WELL),
 }
 
 # file that the generator writes to out/case/: its name in bin/case/, without the extension
@@ -277,15 +283,19 @@ def number_in_range(name, value, limits):
     return float(value)
 
 
-def finger_in_range(name, value, parts=FINGER_PARTS):
-    """A finger of [hand]: its two lists (parts), as the layout scripts read it."""
-    numbers = []
-    if not isinstance(value, (list, tuple)) or len(value) != len(parts):
-        raise BuildError('%s must be two lists: [[3 lengths], [4 thicknesses]]' % name)
-    for part, (what, places, ranges) in zip(value, parts):
-        if not isinstance(part, (list, tuple)) or len(part) != len(places):
-            raise BuildError('%s: its %s must be %d numbers: [%s]' % (name, what, len(places), ', '.join(places)))
-        numbers += [number_in_range('%s: %s' % (name, place), v, r) for place, v, r in zip(places, part, ranges)]
+def well_setting(name, value, least):
+    """A [well] setting, a table by column, as well.py reads it: its numbers in the order of its defaults, a column
+    left out of the table at its default. least: the profile's least_gap, the lower end of the gaps.
+    """
+    _, default, (low, high) = WELL[name]
+    if not isinstance(value, dict):
+        shown = ', '.join('%s = %g' % pair for pair in default.items())
+        raise BuildError('well.%s must be a table of its columns, as { %s }' % (name, shown))
+    unknown = sorted(set(value) - set(default))
+    if unknown:
+        raise BuildError('well.%s has no column %s: its columns are %s' % (name, unknown[0], ', '.join(default)))
+    limits = (least if low is None else low, high)
+    numbers = [number_in_range('well.%s.%s' % (name, c), value.get(c, default[c]), limits) for c in default]
     return ','.join(map(repr, numbers))
 
 
@@ -429,7 +439,7 @@ def columns_gap(keys, clearance, cap_top, tolerance):
 
 def check_openings(v):
     """Refuse a key_clearance that leaves too little case between the thumb keys and the key well, or too little
-    room for the openings of neighbouring key-well columns to meet (with a large well_column_gap).
+    room for the openings of neighbouring key-well columns to meet (with a large well.column_gap).
     """
     keys = case_keys()
     fin_min = generator_module('case_keys').FIN_MIN
@@ -461,39 +471,32 @@ def check_openings(v):
                 least = middle
             else:
                 most = middle
+        names = (well_geom().COLUMN_NAMES[c] for c in (column, column + 1))
         raise BuildError(
-            'case.key_clearance is %g, but must be at least %.2f with this [layout], or layout.well_column_gap smaller:'
-            ' the openings of c%d and c%d would not meet' % (v['CLR'], math.ceil(most * 100) / 100, column, column + 1)
+            'case.key_clearance is %g, but must be at least %.2f with this [well], or its column_gap smaller: the'
+            ' openings of the %s and the %s would not meet' % (v['CLR'], math.ceil(most * 100) / 100, *names)
         )
 
 
-def check_board_bends(keyframes, cfg, env):
+def check_board_bends(keyframes, cfg):
     """Stop, in a few seconds and before anything is replaced, if a neck or a bridge of the key-well boards bends more
     than board_bend allows (pcb/lib/flex_layout.py, BOARD_BENDS); one line about the tightest strip if it bends more
     than "safe" allows.
     """
-    sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
-    import geom
-
+    geom = well_geom()
     case = cfg.get('case', {})
     columns = range(0 if case.get('outer_column', True) else 1, 7 if case.get('inner_column', False) else 6)
-    settings = {name: float(env[variable]) for name, (variable, *_) in (LAYOUT | HAND).items()}
     bend = board_bend(cfg)
-    problems, note = geom.layout_bend_problems(keyframes, columns, settings, bend)
+    problems, note = geom.layout_bend_problems(keyframes, columns, bend)
     hints = []
     if problems and bend == 'safe':
-        left = len(geom.layout_bend_problems(keyframes, columns, settings, 'tight')[0])
+        left = len(geom.layout_bend_problems(keyframes, columns, 'tight')[0])
         if left < len(problems):
             enough = 'all of these' if not left else '%d of these' % (len(problems) - left)
             hints.append(
                 'Set board_bend = "tight" in [case], the default: it lets the boards bend to a radius of %.1f mm, which'
                 ' a printed board takes, and is enough for %s' % (1 / geom.BOARD_BENDS['tight'], enough)
             )
-    if problems and float(env['WELL_ROW_GAP']) > 0:  # the rows moved together: the board has less room to bend
-        hints.append(
-            'These values are for well_row_gap %g (well_keycap_profile %s); 0, the measured spacing, or a larger gap'
-            ' leaves the board more room' % (float(env['WELL_ROW_GAP']), env['WELL_KEYCAP_PROFILE'])
-        )
     problems += hints
     if problems:
         raise BuildError('\n'.join(problems))
@@ -507,12 +510,8 @@ def layout_keys(bld, target, log, env):
     """
     job = bld.heavy(['sh', 'case/source/layout/layout.sh', target])
     run(job, log, 2400, dict(bld.env, **env))
-    with open(log) as f:  # with well_row_gap or well_column_gap: how far the rows and columns moved, what holds them
-        for line in f:
-            if line.startswith(('well_row_gap:', 'well_column_gap:')):
-                say('    ' + line.strip())
     keyframes = os.path.join(target, 'keyframes.json')
-    check_board_bends(keyframes, bld.cfg, env)
+    check_board_bends(keyframes, bld.cfg)
     return keyframes
 
 
@@ -530,7 +529,8 @@ def check_slope(v):
     if gradient < 0:
         raise BuildError(
             'the upper thumb keys are too low beside the key well (the case between them and B would come down onto'
-            ' B\'s board): raise layout.upper_thumb_height%s, or set a larger upper_thumb_tilt or a smaller roll_c5'
+            ' B\'s board): raise layout.upper_thumb_height%s, or set a larger upper_thumb_tilt or a smaller well.roll of'
+            ' the T column'
             % (' by at least %.2f' % (math.ceil(-rise * 100) / 100) if rise < 0 else '')
         )
 
@@ -544,9 +544,7 @@ def check_steps(v):
     has made them for it), so a cover thicker than the defaults' may not fit. Where a thinner cover lets every step be
     placed, the message says the most it may be.
     """
-    sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
-    import geom
-
+    geom = well_geom()
     steps = generator_module('case_steps')
     keys = [key for key in case_keys() if key['id'] not in THUMB_KEYS]
     profile = layout_used()[WELL_KEYCAP_PROFILE]
@@ -559,8 +557,8 @@ def check_steps(v):
         """
         left, right = ([key for key in keys if key['id'][:2] == 'c%d' % n] for n in (c, c + 1))
         rule = steps.rule({**v, 'SKIN_CLR': board_cover - v['SKIN_MIN']})
-        step = steps.layout_rooms(rule, left, right, profile, geom.planned_boards, cut=False)
-        return (None, None) if step is None else (step[3]['refused'], step[1])
+        step = steps.layout_face(rule, left, right, profile, geom.planned_boards)
+        return (None, None) if step is None else (step[2]['refused'], step[0])
 
     def most(c):
         """The most cover over the boards, in 0.01 mm, with which the step between c and c + 1 is placed, or None."""
@@ -578,27 +576,24 @@ def check_steps(v):
     if found:
         fits = [step for step in found if step[0] is not None]
         limit, c, what, S = min(fits) if len(fits) == len(found) else next(s for s in found if s[0] is None)
-        movers = {mover for n in (S['hi'], S['lo']) for mover in steps.PART_MOVERS['c%d' % n].split(', ')}
-        layout = (
-            'layout.%s closer to their defaults, or a larger layout.well_column_gap (or 0 for the measured spacing)'
-            % ', '.join(sorted(movers))
-        )
+        high, low = geom.COLUMN_NAMES[S['hi']], geom.COLUMN_NAMES[S['lo']]
+        well = 'the [well] settings of the %s and the %s (a larger well.column_gap moves them apart)' % (high, low)
         leaves = {
-            'parts': 'the skin over c%d\'s board thinner than case.skin_min + case.board_clearance' % S['hi'],
-            'rim': 'less than %g mm of case around c%d\'s switches' % (steps.MIN_WALL, S['hi']),
+            'parts': 'the skin over the %s\'s board thinner than case.skin_min + case.board_clearance' % high,
+            'rim': 'less than %g mm of case around the %s\'s switches' % (steps.MIN_WALL, high),
             'turn': 'a face that turns more than %g degrees every %g mm' % (steps.MAX_TURN, steps.TURN_LENGTH),
         }[what]
         if limit is not None:
             raise BuildError(
-                'case.skin_min + case.board_clearance is %g (%g + %g), but with this [layout] and key_clearance it must'
-                ' be at most %.2f: more, the step from c%d down to c%d would leave %s, as c%d\'s keycaps keep the'
-                ' step\'s face from going out (the boards are cut back beside the steps for the default settings). Or'
-                ' set case.key_clearance, %s'
-                % (cover, v['SKIN_MIN'], v['SKIN_CLR'], limit, S['hi'], S['lo'], leaves, S['lo'], layout)
+                'case.skin_min + case.board_clearance is %g (%g + %g), but with this [well] and key_clearance it must'
+                ' be at most %.2f: more, the step from the %s down to the %s would leave %s, as the %s\'s keycaps keep'
+                ' the step\'s face from going out (the boards are cut back beside the steps for the default settings).'
+                ' Or change case.key_clearance, %s'
+                % (cover, v['SKIN_MIN'], v['SKIN_CLR'], limit, high, low, leaves, low, well)
             )
         raise BuildError(
-            'the step from c%d down to c%d would leave %s, as c%d\'s keycaps keep the step\'s face from going out:'
-            ' set %s' % (S['hi'], S['lo'], leaves, S['lo'], layout)
+            'the step from the %s down to the %s would leave %s, as the %s\'s keycaps keep the step\'s face from going'
+            ' out: change %s' % (high, low, leaves, low, well)
         )
 
 
@@ -762,6 +757,14 @@ def board_bend(cfg):
     return bend
 
 
+def well_geom():
+    """The key-well board's shapes, and how its keys and columns are named (pcb/well/geom.py)."""
+    sys.path.insert(0, os.path.join(REPO, 'pcb', 'well'))
+    import geom
+
+    return geom
+
+
 def keycaps():
     """The keycap profiles (case/source/layout/keycaps.py)."""
     sys.path.insert(0, os.path.join(REPO, 'case', 'source', 'layout'))
@@ -771,7 +774,7 @@ def keycaps():
 
 
 def layout_env(cfg):
-    """From the [hand] and [layout] sections: the environment variables for the layout scripts."""
+    """From the [layout] and [well] sections: the environment variables for the layout scripts."""
     section = cfg.get('layout', {})
     env = {}
     profiles = keycaps().PROFILES
@@ -784,19 +787,9 @@ def layout_env(cfg):
     for name, (variable, default, limits) in LAYOUT.items():
         value = section.get(name, default)
         env[variable] = repr(number_in_range('layout.' + name, value, limits))
-    hand = cfg.get('hand', {})
-    for name, (variable, default, limits) in HAND.items():
-        env[variable] = repr(number_in_range('hand.' + name, hand.get(name, default), limits))
-    for name, (variable, default) in FINGERS.items():
-        env[variable] = finger_in_range('hand.' + name, hand.get(name, default))
-    for name, least in profiles[profile]['least_gaps'].items():
-        variable, _, (_, most) = LAYOUT[name]
-        gap = float(env[variable])
-        if 0 < gap < least - 1e-9:
-            raise BuildError(
-                'layout.%s is %g, but with layout.well_keycap_profile "%s" it must be 0 (the measured spacing) or from'
-                ' %g to %g' % (name, gap, profile, least, most)
-            )
+    well = cfg.get('well', {})
+    for name, (variable, default, _) in WELL.items():
+        env[variable] = well_setting(name, well.get(name, default), profiles[profile]['least_gap'])
     case = cfg.get('case', {})
     # the columns left out take no part in the layout's gaps and checks (geom.LEFT_OUT)
     for name, variable, default in (('outer_column', 'OUTER', True), ('inner_column', 'INNER', False)):
@@ -815,12 +808,6 @@ def layout_env(cfg):
     return env
 
 
-def thumb_env(cfg):
-    """From the [hand] section: the environment variable of the thumb, for tools/fit.py."""
-    variable, default = THUMB
-    return {variable: finger_in_range('hand.thumb', cfg.get('hand', {}).get('thumb', default), THUMB_PARTS)}
-
-
 def layout_used():
     """The settings that the files the build reads were made with: layout_env when they were made."""
     with open(LAYOUT_USED) as f:
@@ -828,7 +815,7 @@ def layout_used():
 
 
 def layout_applied(cfg):
-    """Were the files that the build reads made with this [hand] and [layout]?"""
+    """Were the files that the build reads made with this [layout] and [well]?"""
     used, env = layout_used(), layout_env(cfg)
     for name in ('COVER_T', 'CLR', 'CAPZ'):  # checked on their own: check_cover_applied, check_openings
         used.pop(name, None)
@@ -1141,7 +1128,7 @@ def missing_requirements(stages, py, low_memory):
     if 'renders' in stages:
         hint = 'Python package pillow for %s (%s)' % (py, INSTALL)
         need(not missing_modules(['PIL']), hint)
-    if {'models', 'fit'} & set(stages):
+    if 'models' in stages:
         need(has_flatpak('org.blender.Blender'), BLENDER)
     if {'pcb', 'assembly'} & set(stages):
         need(has_flatpak('org.kicad.KiCad'), 'KiCad 10 flatpak (flatpak install flathub org.kicad.KiCad)')
@@ -1419,28 +1406,6 @@ class Builder:
         run(self.heavy(rig + ['--halves', *output_halves(self.cfg)]), log, 1200, self.env)
         say_written(target)
 
-    # ------------------------------------------------ hand on the keys
-    def stage_fit(self):
-        """A Blender scene of the hand of these settings on the keys where they put them, in many poses (tools/fit.py).
-        The last case built is around them if the layout in case/generator/data/ was made with these settings."""
-        work = make_folder(WORK, 'fit')
-        log = make_empty(os.path.join(work, 'fit.log'))
-        env = layout_env(self.cfg)
-        case = os.path.join(self.out, 'case')
-        if layout_used() == env:
-            keyframes = KEYFRAMES
-        else:
-            say('  key layout for these settings, in %s (log %s)' % (os.path.relpath(work), os.path.relpath(log)))
-            keyframes, case = layout_keys(self, os.path.join(work, 'layout'), log, env), None
-        say('  the hand in each pose (log %s)' % os.path.relpath(log))
-        fit = [self.py, 'tools/fit.py', '--keys', keyframes, '--config', self.args.config, '--out', work]
-        run(self.heavy(fit), log, 600, self.env, echo='fit: ')
-        path = os.path.join(make_folder(self.out, 'fit'), 'fit.blend')
-        with_case = case and os.path.exists(os.path.join(case, 'case_L.3mf'))
-        say('  scene, %s' % ('with the case' if with_case else 'without a case: none is built for these keys'))
-        self.blender_script('fit.py', ['--data', work, '--out', path, *(['--case', case] if with_case else [])], log)
-        say_written(path)
-
     # ------------------------------------------------ firmware
     def stage_firmware(self):
         """Build the firmware for the chosen controllers, and delete that of a controller that isn't chosen."""
@@ -1521,7 +1486,6 @@ def build_stages(args):
     # only to find mistakes in the settings before anything runs
     case_settings(cfg)
     layout_env(cfg)
-    thumb_env(cfg)
     board_bend(cfg)
     stages = [stage for stage in STAGES if stage in args.stages or 'all' in args.stages]
     stages += [stage for stage in TEST_STAGES if stage in args.stages]
@@ -1537,7 +1501,7 @@ def build_stages(args):
     if 'case' in stages:
         check_cover_applied(cfg)
     if {'case', 'pcb'} & set(stages) and not layout_applied(cfg):
-        say('WARNING: this [hand] and [layout] are not applied yet, so the keys stay where they are. See [layout] in'
+        say('WARNING: this [layout] and [well] are not applied yet, so the keys stay where they are. See [layout] in'
             ' odyssey.toml.')
     start = time.time()
     for n, stage in enumerate(stages, 1):

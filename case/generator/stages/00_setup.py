@@ -52,9 +52,8 @@ Provides: setting(name, default)       a setting as a number
           CAP_OUTLINES                 by key id: plan outline of the key's cap with clearance
           CAP_TOP                      height of a thumb key's cap above its plate (keycap_height)
           WELL_PROFILE                 the keycaps of the key well (layout.well_keycap_profile)
-          cap_corners, cap_planes, cap_side_view, cap_surface
-                                       the space of a key's cap: its corners, its sides as planes, seen from
-                                       its side, points on it
+          cap_corners, cap_planes, cap_surface
+                                       the space of a key's cap: its corners, its sides as planes, points on it
           SKIRT_CLEAR, SKIRT_DEPTH, skirt_corners
                                        a pressed cap's skirt, as the case keeps clear of it: its corners
           KEY_LIFT                     how much the keys are lifted so that the parts under them clear
@@ -70,7 +69,7 @@ Provides: setting(name, default)       a setting as a number
                                        its bottom and top
           RIM_SIDES, RIM_FRONT, SIDE_RULE, FRONT_RULE
                                        the heights of the case's sides and front above the plates, and how much
-                                       of them the lip rule beside each key sets (stage 05; stage 03's pinky bridge)
+                                       of them the lip rule beside each key sets (stage 05)
           solid_from_mesh, mesh_from_solid
                                        from triangles to a solid, and back
 """
@@ -182,11 +181,6 @@ def cap_planes(key, margin=0.0, low=1.0):
     return normals, [offset - np.asarray(margin) * share for offset, share in zip(equations[:, 3], sideways)]
 
 
-def cap_side_view(key):
-    """The space of a key's cap seen from its side: a polygon in its y (along the key) and z."""
-    return MultiPoint(cap_corners(key)[:, 1:]).convex_hull
-
-
 def cap_surface(key, spacing):
     """Points on the sides of the space of a key's cap, about `spacing` apart, in the world."""
     corners = cap_corners(key)
@@ -230,7 +224,7 @@ def mesh_from_solid(solid, merge=False):
 # ---------------------------------------------------------------- the lips' heights
 # The case at the sides of the keys stands RIM_SIDES above the plates, in front of the bottom row RIM_FRONT. Up to
 # SIDE_KEY_LIP and FRONT_KEY_LIP, the lip beside each key is that key's own: it follows the key's plate, its height and
-# tilt (stage 05; and stage 03's pinky bridge). The rest of the way the case rises as one smooth curve per side (stage
+# tilt (stage 05). The rest of the way the case rises as one smooth curve per side (stage
 # 06), so that each key's height and tilt don't show as steps along the top. SIDE_RULE and FRONT_RULE are the part the
 # lip beside each key sets.
 SIDE_KEY_LIP = 4.5

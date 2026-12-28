@@ -313,7 +313,7 @@ def straight_segments(boundary, main):
         normal = np.array([d[1], -d[0]])
         s = dict(index=i, start=a, end=b, direction=d, normal=normal, length=lengths[i])
         s['keys'], s['own'] = keys_beside(s, main)
-        s['is_back'] = main and any(  # behind the key: in front, it is the pinky bridge's edge (stage 03)
+        s['is_back'] = main and any(  # the back edge of a number-row key: behind its middle, facing back
             key['id'] in NUMBER_ROW_IDS and s['normal'] @ unit(key['M'][:2, 1]) > 0.8 and local_y(key, a) > 0
             for key in s['keys']
         )

@@ -1,0 +1,297 @@
+"""well.py OUT.json: place the keys of the key well from the [well] settings of odyssey.toml.
+
+Every column is built on its own, from its home key (the A row):
+- The home key turns by splay about the desk's z (above 0: the column's back end toward the pinky), then by roll about
+  its own y, front to back (above 0: the column's thumb side higher), then by tilt about its own x, across (above 0:
+  its top faces toward you). Its seat is offset back and height up, in the axes that all columns share.
+- The other keys stand square on one circle about the home key's x axis, its centre on the home key's normal: each key
+  turned curve degrees from its neighbour, the seats of neighbours one chord apart. The inner column is flat: its keys
+  lie on the straight line along its home key's y, all turned alike.
+- The chord is the one that makes the least gap between the caps of two neighbouring keys of the column its row_gap.
+Then the columns are placed side by side: the E column where it stands, each other column moved only across the desk
+(along x) until its least cap gap to its neighbour on the E column's side is its column_gap.
+
+A seat is the top of the plate on the switch's axis. Gaps are between the real caps of well_keycap_profile, along the
+whole press (envelopes.well_cap). Then the whole well moves, without turning, so that the R column's bottom key sits
+at ANCHOR: the thumb keys hang on it (thumbs.py), and the palm rest on them, so they stay where they are whatever the
+[well] settings.
+
+Stops, naming the keys, if the caps of two keys would be closer than the profile's least gap or the parts below their
+plates closer than envelopes.MIN_SOCKET_GAP. odyssey.py checks the board's bends on the keys placed here.
+
+Environment (odyssey.py layout_env): for each setting a comma list, by column from the outer column to the inner one:
+  WELL_CURVE        degrees, outer to T (the inner column is flat)
+  WELL_TILT, WELL_ROLL, WELL_SPLAY   degrees, all 7 columns
+  WELL_OFFSET, WELL_HEIGHT           mm, all 7 columns
+  WELL_ROW_GAP      mm, all 7 columns
+  WELL_COLUMN_GAP   mm, all but the E column
+  WELL_KEYCAP_PROFILE, OUTER_SIZE (envelopes.py); OUTER, INNER (geom.LEFT_OUT): a column left out is placed all the
+  same, but is not checked
+"""
+
+import itertools
+import json
+import math
+import os
+import sys
+
+import numpy as np
+from scipy.optimize import brentq
+from scipy.spatial.transform import Rotation
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pcb', 'well'))
+import envelopes  # noqa: E402  the real caps and the gaps between them
+import geom  # noqa: E402  the key-well board: the columns left out, its bridges, how keys are named
+
+COLUMNS = range(7)  # outer, Q, W, E, R, T, inner
+ROWS = (5, 5, 5, 5, 5, 4, 3)  # keys of each column, from the number row down: the boards and the firmware fix them
+HOME = 2  # the A row
+MIDDLE = 3  # the E column: it stands where its offset and height put it
+INNER = 6  # the flat column
+CURVED = [column for column in COLUMNS if column != INNER]  # the columns of WELL_CURVE
+SPACED = [column for column in COLUMNS if column != MIDDLE]  # the columns of WELL_COLUMN_GAP
+BOTTOM_R = 'c4r4'  # the R column's bottom key: thumbs.py hangs the thumb keys on it
+# mm: where BOTTOM_R's seat is, in the layout's axes (z = FLOOR_Z of case/source/holders/holders.py is the case's
+# floor): the thumb keys, and with them the palm rest, are laid out around this place
+ANCHOR = (16.343, -9.902, 27.262)
+SPACING = (12.0, 30.0)  # mm: neighbouring seats, and neighbouring columns, are looked for this far apart
+NEAR = 40.0  # mm: keys whose seats are further apart than this can't touch (a cap is less than 20 mm across)
+
+
+def settings(variable, columns):
+    """A [well] setting from the environment: {column: value}."""
+    values = [float(value) for value in os.environ[variable].split(',')]
+    if len(values) != len(columns):
+        sys.exit('well.py: %s has %d values, not %d' % (variable, len(values), len(columns)))
+    return dict(zip(columns, values))
+
+
+CURVE = settings('WELL_CURVE', CURVED) | {INNER: 0.0}
+TILT, ROLL, SPLAY = (settings(variable, COLUMNS) for variable in ('WELL_TILT', 'WELL_ROLL', 'WELL_SPLAY'))
+OFFSET, HEIGHT = (settings(variable, COLUMNS) for variable in ('WELL_OFFSET', 'WELL_HEIGHT'))
+ROW_GAP = settings('WELL_ROW_GAP', COLUMNS)
+COLUMN_GAP = settings('WELL_COLUMN_GAP', SPACED)
+
+
+def shift(x, y, z):
+    frame = np.eye(4)
+    frame[:3, 3] = x, y, z
+    return frame
+
+
+def turn_x(degrees):
+    frame = np.eye(4)
+    frame[:3, :3] = Rotation.from_euler('x', degrees, degrees=True).as_matrix()
+    return frame
+
+
+def home_frame(column):
+    """The column's home key, with its seat at x = 0: splay, then roll, then tilt (the module's docstring)."""
+    frame = shift(0.0, OFFSET[column], HEIGHT[column])
+    turn = (SPLAY[column], -ROLL[column], TILT[column])  # roll turns about y, the thumb side (+x) up
+    frame[:3, :3] = Rotation.from_euler('ZYX', turn, degrees=True).as_matrix()
+    return frame
+
+
+def column_frames(column, chord):
+    """The frames of a column's keys, from the number row down, with neighbouring seats one chord apart."""
+    home, curve = home_frame(column), CURVE[column]
+    frames = []
+    for row in range(ROWS[column]):
+        behind = HOME - row  # keys behind the home row: the number row is 2, the bottom row -2
+        if curve:
+            radius = chord / (2 * math.sin(math.radians(curve) / 2))
+            frames.append(home @ shift(0, 0, radius) @ turn_x(behind * curve) @ shift(0, 0, -radius))
+        else:
+            frames.append(home @ shift(0, behind * chord, 0))
+    return frames
+
+
+def row_gaps(column, frames):
+    """The cap gaps of each two neighbouring keys of a column, from the number row down."""
+    return [
+        envelopes.well_caps_gap(geom.key_id(column, row), frames[row], geom.key_id(column, row + 1), frames[row + 1])
+        for row in range(len(frames) - 1)
+    ]
+
+
+def columns_gap(column_a, frames_a, column_b, frames_b):
+    """The least gap between any cap of one column and any cap of another."""
+    return min(
+        envelopes.well_caps_gap(geom.key_id(column_a, i), frame_a, geom.key_id(column_b, j), frame_b)
+        for i, frame_a in enumerate(frames_a)
+        for j, frame_b in enumerate(frames_b)
+    )
+
+
+def built_column(column):
+    """A column's frames at x = 0, its chord the one that makes its least row gap ROW_GAP (a longer chord makes every
+    gap larger, so there is one).
+    """
+    chord = brentq(lambda chord: min(row_gaps(column, column_frames(column, chord))) - ROW_GAP[column], *SPACING,
+                   xtol=1e-4)
+    return column_frames(column, chord)
+
+
+def moved(frames, offset):
+    """Frames moved without turning."""
+    return [shift(*offset) @ frame for frame in frames]
+
+
+def placed_columns():
+    """Every column's frames, the columns side by side at their column gaps: outward from the E column."""
+    columns = {column: built_column(column) for column in COLUMNS}
+    for outward in (range(MIDDLE + 1, len(COLUMNS)), range(MIDDLE - 1, -1, -1)):
+        for column in outward:
+            before = column - 1 if column > MIDDLE else column + 1
+            side, frames, at = np.sign(column - before), columns[column], columns[before][HOME][0, 3]
+
+            def short(x):
+                return columns_gap(column, moved(frames, (x, 0, 0)), before, columns[before]) - COLUMN_GAP[column]
+
+            x = brentq(short, *(at + side * spacing for spacing in SPACING), xtol=1e-4)
+            columns[column] = moved(frames, (x, 0, 0))
+    return {geom.key_id(column, row): frame for column, frames in columns.items() for row, frame in enumerate(frames)}
+
+
+def anchored(frames):
+    """The well moved without turning so that BOTTOM_R's seat is at ANCHOR."""
+    offset = np.asarray(ANCHOR) - frames[BOTTOM_R][:3, 3]
+    return {key: shift(*offset) @ frame for key, frame in frames.items()}
+
+
+def rooms(a, frame_a, b, frame_b):
+    """How much further apart two well keys are than they must be: their caps than the profile's least gap, the parts
+    below their plates than envelopes.MIN_SOCKET_GAP. Below 0, too close.
+    """
+    caps = envelopes.well_caps_gap(a, frame_a, b, frame_b) - envelopes.WELL_LEAST_GAP
+    parts = envelopes.sockets_gap(envelopes.well_key(a, frame_a), envelopes.well_key(b, frame_b))
+    return caps, parts - envelopes.MIN_SOCKET_GAP
+
+
+def room(a, frame_a, b, frame_b):
+    """The smaller of the two rooms: below 0, two well keys are too close."""
+    return min(rooms(a, frame_a, b, frame_b))
+
+
+def least_row_gap(a, b):
+    """The least row_gap of the column of two neighbouring keys at which they are far enough apart (room)."""
+    column, rows = int(a[1]), sorted((int(a[3]), int(b[3])))
+
+    def pair_room(chord):
+        frames = column_frames(column, chord)
+        return room(geom.key_id(column, rows[0]), frames[rows[0]], geom.key_id(column, rows[1]), frames[rows[1]])
+
+    chord = brentq(pair_room, *SPACING, xtol=1e-4)
+    return min(row_gaps(column, column_frames(column, chord)))
+
+
+def least_column_gap(a, b, frames):
+    """The least column_gap of the column of the two keys that the gap places (the one further from the E column), at
+    which they are far enough apart (room). frames: all the well's.
+    """
+    outer, inner = sorted((a, b), key=lambda key: abs(int(key[1]) - MIDDLE), reverse=True)
+    column, before = int(outer[1]), int(inner[1])
+    side = np.sign(column - before)
+    keys = [geom.key_id(column, row) for row in range(ROWS[column])]
+
+    def pair_room(x):
+        return room(outer, shift(side * x, 0, 0) @ frames[outer], inner, frames[inner])
+
+    x = brentq(pair_room, 0.0, SPACING[1], xtol=1e-4)
+    placed = [shift(side * x, 0, 0) @ frames[key] for key in keys]
+    return columns_gap(column, placed, before, [frames[geom.key_id(before, row)] for row in range(ROWS[before])])
+
+
+def remedy(a, b, frames):
+    """What to set so that two keys that are too close move apart, in plain words."""
+    columns = sorted({int(a[1]), int(b[1])})
+    rows_apart, names = abs(int(a[3]) - int(b[3])), [geom.COLUMN_NAMES[column] for column in columns]
+    if len(columns) == 1 and rows_apart == 1:
+        found = 'well.row_gap of the %s to at least %.2f, or a smaller well.curve' % (names[0], least_row_gap(a, b))
+    elif columns[1] - columns[0] == 1:
+        moving = max(columns, key=lambda column: abs(column - MIDDLE))
+        found = 'well.column_gap of the %s to at least %.2f, or its roll and height nearer to those of the %s' % (
+            geom.COLUMN_NAMES[moving], least_column_gap(a, b, frames), names[columns.index(moving) - 1])
+    else:
+        found = 'the [well] settings of the %s and the %s further apart' % tuple(names)
+    return found
+
+
+def apart(gap):
+    """A gap in words: envelopes.gap is below 0 where two solids overlap."""
+    return '%.2f mm apart' % gap if gap >= 0 else 'in each other'
+
+
+def too_close(a, b, frames):
+    """Why two keys are too close, and what to set, in plain words."""
+    caps, parts = rooms(a, frames[a], b, frames[b])
+    names = geom.key_name(a), geom.key_name(b)
+    if caps <= parts:
+        found = 'the keycaps of %s and %s would be %s, but the %s caps need %g mm' % (
+            *names, apart(caps + envelopes.WELL_LEAST_GAP), envelopes.WELL_PROFILE, envelopes.WELL_LEAST_GAP)
+    else:
+        found = 'the switch holders under %s and %s would be %s, but need %g mm' % (
+            *names, apart(parts + envelopes.MIN_SOCKET_GAP), envelopes.MIN_SOCKET_GAP)
+    return '%s: set %s' % (found, remedy(a, b, frames))
+
+
+def check_touching(frames):
+    """Stop if two keys of the columns that are built would be too close (room), and say what parts them."""
+    built = sorted(key for key in frames if int(key[1]) not in geom.LEFT_OUT)
+    pairs = itertools.combinations(built, 2)
+    near = [(a, b) for a, b in pairs if np.linalg.norm(frames[a][:3, 3] - frames[b][:3, 3]) <= NEAR]
+    problems = [too_close(a, b, frames) for a, b in near if room(a, frames[a], b, frames[b]) < 0]
+    if problems:
+        sys.exit('layout: ' + '\n'.join(problems))
+
+
+def bridges(frames):
+    """The keys that the board's bridges between columns join: those it bends least between (geom.better_pair)."""
+    plates = {key: frame for key, frame in frames.items() if int(key[1]) not in geom.LEFT_OUT}
+    pairs = list(geom.BRIDGES)
+    for i, usual in enumerate(pairs):
+        if set(usual) <= set(plates):
+            pairs[i] = geom.better_pair(plates, pairs, usual)
+    return pairs
+
+
+def board_order(key):
+    """The order of the keys in the layout's file, as the boards and the case number them: the top four rows of the
+    outer to the T column, the bottom row, then the inner column.
+    """
+    column, row = int(key[1]), int(key[3])
+    return column == INNER, row == ROWS[0] - 1, column, row
+
+
+def main():
+    target = sys.argv[1]
+    frames = anchored(placed_columns())
+    check_touching(frames)
+    keys = []
+    for key in sorted(frames, key=board_order):
+        entry = {'id': key, 'group': 'well', 'row': int(key[3]), 'size': '1u', 'matrix': frames[key].tolist()}
+        if envelopes.key_width(key) != 1:
+            entry['width'] = '%gu' % envelopes.key_width(key)
+        keys.append(entry)
+    layout = {
+        'units': 'mm',
+        'frame_convention': 'left half, z up from the desk, x toward the thumbs, y back. Each matrix is a key\'s 4x4'
+        ' frame, row-major: its columns are the key\'s x (across), y (to the back), z (the switch\'s axis) and its'
+        ' seat, the top of the plate at the middle of the switch\'s hole',
+        'keys': keys,
+    }
+    pairs = bridges(frames)
+    if pairs != list(geom.BRIDGES):
+        layout['bridges'] = pairs
+    for pair, usual in zip(pairs, geom.BRIDGES):
+        if pair != usual:
+            print('bridges: the key-well board is joined %s, not %s' % (geom.strip_name(*pair), geom.strip_name(*usual)))
+    with open(target, 'w') as f:
+        json.dump(layout, f, indent=1)
+
+
+if __name__ == '__main__':
+    main()

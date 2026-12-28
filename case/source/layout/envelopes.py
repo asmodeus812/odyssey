@@ -3,12 +3,13 @@
 In a key's own axes, x runs across the key, y along it, and z = 0 is the top of its plate.
 
 The caps of the key well are the real caps of a keycap profile (keycaps.py cap_points), WELL_KEYCAP_PROFILE in the
-environment (odyssey.toml [layout] well_keycap_profile), and their gaps are the real ones, at any key travel. Two of
-them stay at least the profile's least gap apart; the rows and columns move to the gap settings (shape.py). The thumb
-keys have the same real caps, of the bottom row and as long as the key (thumb_key); thumbs.py keeps them THUMB_SPACING (thumb_spacing) apart.
+environment (odyssey.toml [layout] well_keycap_profile), and their gaps are the real ones, at any key travel
+(well_caps_gap). Two of them stay at least the profile's least gap apart; well.py places the rows and columns at the
+gaps of odyssey.toml [well]. The thumb keys have the same real caps, of the bottom row and as long as the key
+(thumb_key); thumbs.py keeps them THUMB_SPACING (thumb_spacing) apart.
 
 The caps of the outer column are OUTER_SIZE (odyssey.toml [layout] outer_key_size) wide: key_width. This is the only
-place that says so: shape.py writes it into the layout's file with the key, where all that is built reads it.
+place that says so: well.py writes it into the layout's file with the key, where all that is built reads it.
 """
 
 import functools
@@ -33,11 +34,7 @@ CAP_TOP_INSET = 2.0
 MIN_CAP_GAP, MIN_SOCKET_GAP = 0.5, 0.3  # least gaps between two keys: the blocks of their caps; the parts below
 WELL_PROFILE = os.environ.get('WELL_KEYCAP_PROFILE') or keycaps.DEFAULT
 WELL_LEAST_GAP = keycaps.PROFILES[WELL_PROFILE]['least_gap']
-WELL_LEAST_GAPS = keycaps.PROFILES[WELL_PROFILE]['least_gaps']  # the least that the two gap settings can be
-WELL_ROW_GAP = float(os.environ.get('WELL_ROW_GAP') or 0.0)  # the settings: 0 keeps the measured spacing
-WELL_COLUMN_GAP = float(os.environ.get('WELL_COLUMN_GAP') or 0.0)
 OUTER_WIDTH = float(os.environ.get('OUTER_SIZE') or 1.25)  # units: how wide the outer column's caps are
-CAP_REACH = 1.0  # mm: two caps further apart than the least gap asked and this count as this far (measuring is slow)
 
 
 def hull(points, frame):
@@ -161,22 +158,9 @@ def thumb_key(frame, row, u):
     return KeySolids(frame, HALF_1U + (u - 1) * UNIT / 2, cap=real_cap(row, u))
 
 
-def well_caps_gap(a, b, frame_a, frame_b, least):
-    """The gap between the real caps of two keys of the well, by their names and frames, measured up to least +
-    CAP_REACH.
+def well_caps_gap(a, frame_a, b, frame_b):
+    """The gap between the real caps of two keys of the well, by their names and frames, up to FAR (below 0: they
+    overlap).
     """
     cap_a, cap_b = (well_cap(key).transform(frame[:3]) for key, frame in ((a, frame_a), (b, frame_b)))
-    return gap(cap_a, cap_b, least + CAP_REACH)
-
-
-def touch_room(a, b, cap_gap=MIN_CAP_GAP):
-    """How much further apart two keys are than touching: their caps cap_gap (WELL_LEAST_GAP for two keys of the well),
-    the parts below their plates MIN_SOCKET_GAP. Below 0, they touch.
-    """
-    cap, socket = clearances(a, b, cap_gap + CAP_REACH)
-    return min(cap - cap_gap, socket - MIN_SOCKET_GAP)
-
-
-def far_enough(a, b, cap_gap=MIN_CAP_GAP):
-    """Can two keys be this close? cap_gap: WELL_LEAST_GAP for two keys of the well."""
-    return touch_room(a, b, cap_gap) >= 0
+    return gap(cap_a, cap_b)

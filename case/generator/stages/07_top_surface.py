@@ -164,7 +164,7 @@ def slope_plane(Q):
 if thumb_slope.rise_at_u2(SLOPE_EDGE, landing_line, KEY['c5r3']['M'], SLOPE_U2['M'])[1] < 0:  # odyssey.py: check_slope
     sys.exit(
         'the upper thumb keys are too low beside the key well: raise layout.upper_thumb_height or'
-        ' upper_thumb_tilt, or lower roll_c5'
+        ' upper_thumb_tilt, or lower well.roll of the T column'
     )
 
 
@@ -811,10 +811,6 @@ def fall_to_thumbs():
 if not INNER_COLUMN:
     falling, fall = fall_to_thumbs()
     held_z[falling] += fall
-if PINKY_BRIDGE is not None:  # the bridge's top is held at its height (stage 06), as its lips are
-    on_bridge_top = on_top & shapely.contains_xy(PINKY_BRIDGE, nodes[:, 0], nodes[:, 1])
-    held |= on_bridge_top
-    held_z[on_bridge_top] = pinky_bridge_z(*nodes[on_bridge_top].T)
 
 # ---------------------------------------------------------------- soft edges of the held regions
 # The edge of a held area follows the grid, so a slanted edge is really a staircase, and each stair
@@ -1813,7 +1809,7 @@ in_outline_fine = shapely.contains_xy(case_outline, fine_xy[:, 0], fine_xy[:, 1]
 
 
 # The top's cells are measured as stage 13 measures them. Any shortfall left is where the top's height is held by its
-# own rule (a lip, the palm, the shelf, the bridge), which the solve does not raise.
+# own rule (a lip, the palm, the shelf), which the solve does not raise.
 def part_top(extra):
     """The height that the top keeps above to stay each part's cover + extra from it, on the fine grid (-1000: no
     part near or not on the top)."""
@@ -1836,8 +1832,8 @@ if top_short_by.max() > 0:
     worst_key = min(KEYS, key=lambda key: np.linalg.norm(key['M'][:2, 3] - worst_xy))['id']
     sys.exit(
         'the board under %s comes %.2f mm closer to the case\'s top than case.skin_min and its clearance allow, at'
-        ' (%.1f, %.1f), where the top\'s height is set by a lip, the palm, the shelf or the bridge (settings that move'
-        ' it: %s)'
+        ' (%.1f, %.1f), where the top\'s height is set by a lip, the palm or the shelf (settings that move it:'
+        ' %s)'
         % (worst_key, top_short_by.max(), *worst_xy, part_movers([worst_key]))
     )
 

@@ -35,7 +35,7 @@ LIP_W, LIP_OUT, LIP_KEEP = 4.0, 1.5, 0.5
 
 # board_bend in [case]: the tightest bend allowed for a strip of board between two keys, rad/mm. "safe": a radius of
 # 16.7 mm, about 14 degrees over 4.2 mm, to be cautious. "tight", the default: 9.5 mm, which a printed board takes. The
-# keys do not move for it: the key layout has a rule of its own (pcb/well/geom.py spacing_kappa)
+# keys never move for it: tools/assets.py inputs and build pcb stop where a strip bends tighter
 BOARD_BENDS = {'safe': 0.06, 'tight': 1 / 9.5}
 BOARD_BEND_DEFAULT = 'tight'
 BOARD_BEND = os.environ.get('BOARD_BEND', BOARD_BEND_DEFAULT)  # the build passes board_bend on

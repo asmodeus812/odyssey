@@ -3,25 +3,9 @@
 # An impossible value is refused at once. An extreme one can make the build fail: the error usually names the rule it
 # broke.
 
-[hand]
-# Your left hand. THE NUMBERS HERE ARE THE MAKER'S HAND: measure your own (README.md, "Your hand"). They decide how far
-# each row of the key well tilts toward you. Moved keys need new boards: apply a change as one in [layout].
-tightness = 0.75          # 0 to 1: how closely the keys bow round your fingers. It sets the room between a finger that
-                          #      presses a key and the keycaps in front of and behind it: 2.5 mm at 0, 0.7 mm at 1.
-                          #      Higher: the far keys tilt more, face the finger better and are nearer to it
-# Each finger, in mm: [[knuckle to middle joint, middle to end joint, end joint to fingertip],
-#                      [thickness, from the back of the finger to its pad, at the knuckle, middle joint, end joint, nail]]
-index = [[42.0, 22.0, 21.0], [17.8, 17.6, 15.7, 14.0]]
-middle = [[49.0, 28.0, 22.0], [17.8, 17.8, 15.7, 15.0]]
-ring = [[44.0, 26.0, 23.0], [18.7, 17.5, 15.8, 14.0]]
-pinky = [[29.0, 15.0, 21.0], [17.0, 15.3, 14.9, 11.0]]
-# The thumb, only for the picture of your hand (build fit); it moves no key:
-#   [[wrist to knuckle, knuckle to joint, joint to tip], [thickness at the wrist, knuckle, joint, nail]]
-thumb = [[48.0, 29.0, 31.0], [24.0, 20.0, 17.5, 14.0]]
-
 [layout]
-# Where the keys are. Columns are c0 (little finger) to c6 (inner). Moved keys need new boards.
-# To apply a change (until then, the build warns you and keeps the old layout):
+# Where the keys are: the keycaps and the thumb keys here, the key well in [well]. Moved keys need new boards.
+# To apply a change of either (until then, the build warns you and keeps the keys where they are):
 #   1. python tools/assets.py inputs    the new layout, and the switch holders
 #   2. python -m odyssey build pcb      the boards (about half an hour)
 #   3. python -m odyssey build case
@@ -29,31 +13,15 @@ thumb = [[48.0, 29.0, 31.0], [24.0, 20.0, 17.5, 14.0]]
 # change here, then: git restore case/generator/data pcb bin/pcb
 
 # -- keys and keycaps (the outer and inner column: see [case])
-# The keycaps of the key well (not the thumbs'): the case leaves room for them, and the keys stay apart by their shape.
-# With a well_row_gap or well_column_gap above 0 the profile also sets where the keys go, so changing it then needs new
-# key-well boards too.
+# The keycaps of the key well (not the thumbs'): the case leaves room for them, and the gaps of [well] are between them,
+# so the profile also sets where the keys go: changing it needs new key-well boards too.
 well_keycap_profile = "oem"  #   "oem" (rows: number row R4, QWERTY R3, ASDF R2, ZXCV and bottom row R1), "cherry" or
-                          #      "dsa" (one cap for every row). It also sets the least well_column_gap
+                          #      "dsa" (one cap for every row)
 thumb_key_size = 1        # u    length of the three lower thumb keys: 1, 1.25 or 1.5. Buy 6 keycaps of that size.
                           #      At 1 their switches sit as on the key well, LED to the back
 outer_key_size = 1.25     # u    width of the outer column's keycaps: 1 or 1.25. Buy 10 of that size, one for each of its
                           #      five rows and half. Their switches stay in the middle of the caps. 1.25 makes the case
                           #      and the palm rest 4.75 mm wider on that side. Nothing with outer_column = false
-
-# -- key well
-roll_c4 = 5.0             # deg  sideways tilt of column c4 into the well
-roll_c5 = 10.0            # deg  the same for c5
-c6_counter_roll = 0.0     # deg  how far c6 tilts back from there: at 0 it stands to c5 as c5 to c4
-pinky_stagger = 5.0       # mm   how far c0 and c1 move towards you (below 0: away from you), without turning. Their
-                          #      height follows from the board, which joins them to c2
-pinky_number_row_back = 0.0  # mm   how far c0r0 and c1r0 move straight back, at most until level with c2r0; the
-                          #      case between them and c0r1 / c1r1 becomes a bridge. inputs says which values work
-well_row_gap = 0.6        # mm   the gap between two keycaps of a column: its rows move together (or apart) to it,
-                          #      or as close as they get (inputs says what holds them). 0 keeps the measured spacing;
-                          #      else 0.3 to 1.2. Boards made for another spacing do not fit
-well_column_gap = 0.6     # mm   the same between two keycaps of neighbouring columns: the columns move sideways, after
-                          #      the rows. 0 keeps the measured spacing; else 0.3 (dsa, whose caps are wider at the
-                          #      top: 0.9) to 2.2. Needs a key_clearance of about half of it
 
 # -- thumb keys
 thumb_distance = 0.0      # mm   how much further the thumb keys sit from the key well. 0 is as close as they fit
@@ -68,6 +36,35 @@ thumb_spacing = 0.3       # mm   least gap between the caps of neighbouring thum
 upper_thumb_tilt = 4.0    # deg  how much the two upper thumb keys tilt towards you
 upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front of them: 0 to 4. The least that
                           #      builds depends on thumb_spacing and thumb_curve: 2.6 at the defaults, the layout says it
+
+[well]
+# The key well, column by column: outer (the column outside Q: Tab, Shift), q, w, e, r, t, and inner (the keys beside 5,
+# T and G). The defaults are the key well of the Advantage 360, measured: a start, to tune to your hand. Each value says
+# where the column is, not how far it moves; a column left out of a table keeps its default. Moved keys need new
+# boards: apply a change as one in [layout].
+# A column is a circle. Its home key (the A row) is placed by tilt, roll, splay, offset and height; the other keys stand
+# square on the circle, each turned by curve from the one before, their keycaps row_gap apart where they come closest.
+# Then the columns stand side by side, column_gap apart. The gaps are between the real keycaps (well_keycap_profile),
+# pressed or not, from 0.3 mm up. The whole key well is placed so that the thumb keys and the palm rest stay where they
+# are. If two keys would touch, or the board would bend too tightly between them, inputs stops and names them.
+#
+# deg  how far each key turns from the one before, down the column: 0 (flat) to 25. None for the inner column: flat
+curve = { outer = 13, q = 10.5, w = 13.5, e = 16.5, r = 13, t = 11.5 }
+# deg  how far the home key leans its top towards you (below 0: away): -25 to 25
+tilt = { outer = -0.5, q = -1.5, w = 1, e = 0.5, r = 1, t = 2.5, inner = 10 }
+# deg  how far the column tilts sideways, its thumb side up: -20 to 60. Together these are the tent of the key well
+roll = { outer = 7.5, q = 11, w = 10.5, e = 16, r = 23.5, t = 35.5, inner = 26.5 }
+# deg  how far the column turns, seen from above, its back end towards the pinky (below 0: towards the thumb): -25 to 25
+splay = { outer = -1.5, q = -0.5, w = -0.5, e = -0.5, r = -0.5, t = -2, inner = -2.5 }
+# mm   how far back the home key sits (below 0: forward), against the other columns': -30 to 30
+offset = { outer = -4, q = -7.7, w = -0.2, e = 0, r = -1.2, t = -2.9, inner = -3.6 }
+# mm   how high the home key sits, against the other columns': -30 to 60
+height = { outer = -3, q = 0.7, w = -1.1, e = 0, r = 11.4, t = 22.5, inner = 33 }
+# mm   the least gap between two keycaps of the column: 0.3 to 4. Larger spreads the keys along the circle
+row_gap = { outer = 1, q = 1, w = 1.3, e = 1.6, r = 1.3, t = 1.3, inner = 1.5 }
+# mm   the least gap between the keycaps of the column and those of its neighbour towards the E column: 0.3 to 6. None
+#      for the E column: it stays, and the others stand out from it. More needs a larger key_clearance in [case]
+column_gap = { outer = 1.2, q = 1.8, w = 1.4, r = 1.3, t = 0.9, inner = 1 }
 
 [case]
 # -- columns
@@ -89,9 +86,9 @@ board_bend = "tight"      # how tightly the boards may bend between two keys: "t
 # cover, and the palm rest rises with them. The apex is measured from the edge of the thumb opening behind it.
 palm_length = 85.0        # mm   palm rest length in front of the lowest thumb key: 70 to 100
 palm_front_height = 28.7  # mm   palm height at the front edge, under the apex: 20 to 40
-palm_front_pinky_height = 20.4  # mm   palm height at the front-pinky corner: 12 to 40, where a case with 1u outer
-                          #      caps and pinky_stagger 0 has it. A wider case runs the same slope on to its own
-                          #      corner: with 1.25u caps about 0.6 mm lower
+palm_front_pinky_height = 20.4  # mm   palm height at the front-pinky corner: 12 to 40, at a fixed place: where a
+                          #      case with 1u outer caps has it. A wider case runs the same slope on to its own corner:
+                          #      with 1.25u caps about 0.6 mm lower
 palm_apex_height = 1.4    # mm   how high the palm's ridge starts, above the edge of the thumb opening: 0 to 3.9.
                           #      It stays below the thumb keycaps. In front of the thumb keys the top comes down to
                           #      their lip, so the highest spot is beside the main thumb key, to the pinky side

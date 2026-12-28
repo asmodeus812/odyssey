@@ -24,7 +24,7 @@ THUMB_IDS = {'T3', 'T2', 'N', 'U2', 'U3'}
 
 def key_of(key):
     """A key of the layout's file (keyframes.json) as a key dict. Its size is its length; a cap wider than 1u has a
-    width too (case/source/layout/shape.py).
+    width too (case/source/layout/well.py).
     """
     return {
         'id': key['id'],
