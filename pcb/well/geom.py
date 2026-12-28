@@ -109,16 +109,15 @@ NECK_WIDTH = 12.0  # wide, for many tracks; that makes it no harder to bend
 BRIDGE_WIDTH = 8.0
 BRIDGE_OVERHANG = 0.12  # share of a bridge's width that may stick out past the side of an island
 BRIDGE_C4_C5_WIDTH = 12.5  # carries the c5 / c6 nets to the c3 strip
-# From key a to key b: where the bridge leaves a, in a's y; its width. The key layout spaces the keys with these. They
-# are the usual ones: where a bridge bends clearly less between two other keys of these columns, it joins those
-# (better_pair). The key layout chooses, and names the pairs in its file (keyframes.json, `bridges`): the board and all
-# that is made from it take them from there (layout_pairs).
+# From key a to key b: the bridge's width. These are the usual keys: where a bridge bends clearly less between two other
+# keys of these columns, it joins those (better_pair). The key layout chooses, and names the pairs in its file
+# (keyframes.json, `bridges`): the board and all that is made from it take them from there (layout_pairs).
 BRIDGES = {
-    ('c5r3', 'c4r3'): (2.5, BRIDGE_C4_C5_WIDTH),
-    ('c2r4', 'c1r3'): (-0.5, BRIDGE_WIDTH),
-    ('c1r2', 'c0r2'): (4.0, BRIDGE_WIDTH),
+    ('c5r3', 'c4r3'): BRIDGE_C4_C5_WIDTH,
+    ('c2r4', 'c1r3'): BRIDGE_WIDTH,
+    ('c1r2', 'c0r2'): BRIDGE_WIDTH,
 }
-BRIDGE_PLACES = 0.5  # mm between the places tried (bridge_place)
+BRIDGE_PLACES = 0.5  # mm between the places along a key's side that a bridge may leave it at (bridge_places)
 BRIDGE_GAIN = 0.02  # rad/mm: how much less a bridge must bend between other keys than between the usual ones
 ARM_WIDTH = 3.8  # for 8 tracks, as the thumb board's arm: narrow bends and twists easily
 # The arm leaves c5r3 as near its front as the ear allows: a slot between them
@@ -338,27 +337,27 @@ class KeyTree:
         """Lay the column `to` flat, from its key that a bridge joins to this column, which is placed already."""
         a, b = self.pairs[column, to]
         place, _ = bridge_place(self.side, self.plates, a, b)
-        self.add_bridge(a, b, place, usual_place(a, b)[1])
+        self.add_bridge(a, b, place, bridge_width(a, b))
         self.add_column(to, int(b[3]))
 
     def add_loop(self, a, b):
         self.joints.append(Joint('loop', a, b, self.attach(a, b, self.midpoint(a, b))))
 
     def bridge_ends(self, a, b, y_a, width):
-        """Where a bridge from the side of key a, at y_a, goes straight across to b. If it would miss much of b, both
-        ends share that. Returns the x sign of a's side, its y on a and on b, and b's frame in a's axes.
+        """Where a bridge from the side of key a, at y_a, goes straight across to b. If more than BRIDGE_OVERHANG of its
+        width would stick out past the end of b's island, both its ends move along the keys' sides until no more does.
+        Returns the x sign of a's side, its y on a and on b, and b's frame in a's axes.
         """
         sign = self.x_sign(a, b)
 
         def across(y):
             end = self.frames[a] @ np.array([island_edge(sign), y, 0, 1])
-            return end, (np.linalg.inv(self.frames[b]) @ end)[1]
+            return float((np.linalg.inv(self.frames[b]) @ end)[1])
 
-        y_b = across(y_a)[1]
+        y_b = across(y_a)
         missing = max(overhang(y_b, width) - BRIDGE_OVERHANG * width, 0.0)
-        y_a -= math.copysign(missing / 2, y_b)
-        y_b = float(across(y_a)[1])
-        return sign, y_a, y_b, np.linalg.inv(self.frames[a]) @ self.frames[b]
+        y_a -= math.copysign(missing, y_b) / (across(y_a + 1.0) - y_b)  # y on b moves in proportion to y on a
+        return sign, y_a, across(y_a), np.linalg.inv(self.frames[a]) @ self.frames[b]
 
     def add_bridge(self, a, b, y_a, width):
         """Add a bridge from the side of key a, at y_a, to key b (bridge_ends). Its length on the flat board is
@@ -479,30 +478,27 @@ def bridge_kappa(side, frames, a, b, place, width):
     return bridge_bend(relative, sign, y_a, y_b, width, free).surface_kappa()
 
 
-def usual_place(a, b):
-    """Where the usual bridge of these two keys' columns leaves its key (BRIDGES), None if it joins other keys; and its
-    width."""
-    place, width = next(value for pair, value in BRIDGES.items() if (pair[0][1], pair[1][1]) == (a[1], b[1]))
-    return place if (a, b) in BRIDGES else None, width
+def bridge_width(a, b):
+    """The width of the bridge between these two keys' columns (BRIDGES)."""
+    return next(width for pair, width in BRIDGES.items() if (pair[0][1], pair[1][1]) == (a[1], b[1]))
 
 
 def bridge_places(plates, a, b):
-    """The places where a bridge can leave key a for key b: every BRIDGE_PLACES with its whole width on a's side, and
-    the usual one. Between other keys than the usual ones, only those from which it goes straight across, with no more
-    of its width past the end of b's island than BRIDGE_OVERHANG.
+    """The places where a bridge can leave key a for key b, in a's y: every BRIDGE_PLACES along a's side, where
+    bridge_ends moves it, if no more of its width sticks out past the end of a's island than BRIDGE_OVERHANG (past b's,
+    bridge_ends sees to that).
     """
-    usual, width = usual_place(a, b)
-    first = 0.0 if usual is None else usual
-    front, back = ISLAND_SOUTH + width / 2, ISLAND_NORTH - width / 2
-    steps = range(math.ceil((front - first) / BRIDGE_PLACES), math.floor((back - first) / BRIDGE_PLACES) + 1)
-    places = [first + step * BRIDGE_PLACES for step in steps]
-    if usual is None:
-        tree = KeyTree.__new__(KeyTree)  # only these two keys
-        tree.frames = plates_on('L', plates, a, b)
-        places = [place for place in places if tree.bridge_ends(a, b, place, width)[1] == place]
-    elif usual not in places:
-        places.append(usual)
-    return places
+    width = bridge_width(a, b)
+    most = BRIDGE_OVERHANG * width
+    front, back = ISLAND_SOUTH + width / 2 - most, ISLAND_NORTH - width / 2 + most
+    tree = KeyTree.__new__(KeyTree)  # only these two keys
+    tree.frames = plates_on('L', plates, a, b)
+    places = set()
+    for step in range(math.ceil(front / BRIDGE_PLACES), math.floor(back / BRIDGE_PLACES) + 1):
+        y_a = round(tree.bridge_ends(a, b, step * BRIDGE_PLACES, width)[1], 9)  # one place for all moved to it
+        if overhang(y_a, width) <= most + 1e-9:
+            places.add(y_a)
+    return sorted(places)
 
 
 def bridge_place(side, plates, a, b, most=np.inf):
@@ -511,14 +507,14 @@ def bridge_place(side, plates, a, b, most=np.inf):
     those BRIDGE_PLACES to both sides of it: a pad beside a bridge's end can hold it, so that half a millimetre along
     the key changes its bend a lot.
     """
-    frames, (_, width) = plates_on(side, plates, a, b), usual_place(a, b)
+    frames, width = plates_on(side, plates, a, b), bridge_width(a, b)
 
     @functools.cache
     def kappa(place):
         return bridge_kappa(side, frames, a, b, place, width)
 
     best, least = None, most
-    # none left if the keys moved past each other since the pair was chosen: bridge_ends keeps the bridge on both then
+    # none left if the keys moved past each other since the pair was chosen: bridge_ends keeps the bridge on b then
     for i, place in enumerate(bridge_places(plates, a, b) or [0.0]):
         steps = sorted((-1, 0, 1), key=lambda step: (i + step) % 3)  # one bend too tight rules out three places at once
         around = [place + step * BRIDGE_PLACES for step in steps]
@@ -583,7 +579,7 @@ def joint_kappa(a, b, plate_a, plate_b, pairs):
         kappa = max(neck_kappa(pcb_frame(plate_a, side), pcb_frame(plate_b, side)) for side in 'LR')
     elif bridge:
         plates = {a: plate_a, b: plate_b}
-        width = usual_place(*bridge[0])[1]
+        width = bridge_width(*bridge[0])
         kappa = max(
             bridge_kappa(side, plates_on(side, plates, a, b), *bridge[0], bridge_place(side, plates, *bridge[0])[0],
                          width)
