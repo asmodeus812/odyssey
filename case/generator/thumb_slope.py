@@ -1,6 +1,6 @@
 """The slope of the case between the upper thumb keys and B (c5r3). Its top edge runs along U2's inner plate edge; from
 there it falls in x to the line where it lands on B's plate, just outside B's opening. Stage 03 moves U2 next to B for
-it, stage 07 builds it, and odyssey.py refuses a [layout] for which it would not fall toward B: all through these
+it, stage 07 builds it, and odyssey.py refuses settings for which it would not fall toward B: all through these
 functions.
 
 Frames are 4 x 4 key-to-world matrices (z = 0 is the top of the plate). Heights are in the case's axes

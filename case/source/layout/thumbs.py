@@ -70,7 +70,7 @@ def setting(name, default):
 ROLL_STEP = setting('THUMB_CURVE', 5.0)  # degrees that each next key of the row rolls down
 # Least gap between the real caps of two neighbouring thumb keys, mm
 THUMB_SPACING = setting('THUMB_SPACING', 0.3)
-# Gap between the holders of T3, T2 and N in the row that puts N, mm: the row of the measured layout. N stays there
+# Gap between the holders of T3, T2 and N in the row that puts N, mm. N stays where that row puts it
 ANCHOR_HOLDER_GAP = 1.0
 SOLVED_PITCH = 10.0  # degrees that the row's fronts are up while the keys are placed
 U_LEAN = SOLVED_PITCH + setting('UPPER_THUMB_TILT', 4.0)  # degrees that the U keys lean ...

@@ -92,7 +92,7 @@ def inputs(bld):
     ):
         say('  ' + what)
         run(cmd, log, 120, bld.env)
-    with open(LAYOUT_USED, 'w') as f:  # `build` compares [layout] with it
+    with open(LAYOUT_USED, 'w') as f:  # `build` compares [layout] and [well] with it
         json.dump(env, f, indent=1)
         f.write('\n')
 

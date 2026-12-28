@@ -143,7 +143,7 @@ RANGES = {
     'screw_hole': (3.05, 3.6),  # M3 clearance
     'screw_head_diameter': (6.82, 7.0),  # an ISO 10642 M3 head is at most 6.72 wide; more sinks through the thinnest cover
     'usb_port_height': (9, 24),  # raised to just above the ledge when lower: see usb_port_least; more: the switch beside
-    # the port runs into the top with some [layout]s
+    # the port runs into the top with some [well] settings
     'usb_port_offset': (16, 30),  # where the back wall curves into the corner, the port moves on (stage 04); more: the
     # port's cable boot leaves the board's path, and the board slides back into the parts behind it
     'switch_offset': (0.8, 30),  # less: the switch's recess cuts into the port's plate
@@ -151,8 +151,8 @@ RANGES = {
     'battery_slot': (5, 8),
     'rail_clearance': (0.1, 1),  # less: the board does not slide in; more: the rails run into the walls
     'usb_cable_bend_radius': (5, 15),
-    'display_wall_margin': (6, 14),  # less: the window reaches the rounded top edge; more: the slope beside c6 (some
-    # [layout]s)
+    'display_wall_margin': (6, 14),  # less: the window reaches the rounded top edge; more: the slope beside the inner
+    # column (some [well] settings)
     # less: the finer grid needs more than 20 GB of memory (stage 20's check that the boards can be reached)
     'surface_resolution': (0.15, 0.5),
 }
@@ -537,13 +537,13 @@ def check_slope(v):
 
 
 def check_steps(v):
-    """Refuse a [layout], key_clearance and cover over the boards where the face of a step between two columns can't be
-    placed: the low column's keycaps keep it from going out far enough to keep skin_min and board_clearance over the
-    high column's boards, or case_steps.MIN_WALL around its switches, or no face that far out turns little enough. The
-    step is placed as stage 03 places it (case/generator/case_steps.py), on the boards made for this layout: their
-    islands cut back beside the steps for the default settings (geom.planned_boards; the boards in pcb/ once build pcb
-    has made them for it), so a cover thicker than the defaults' may not fit. Where a thinner cover lets every step be
-    placed, the message says the most it may be.
+    """Refuse [well] settings, a key_clearance and a cover over the boards where the face of a step between two
+    columns can't be placed: the low column's keycaps keep it from going out far enough to keep skin_min and
+    board_clearance over the high column's boards, or case_steps.MIN_WALL around its switches, or no face that far out
+    turns little enough. The step is placed as stage 03 places it (case/generator/case_steps.py), on the boards made
+    for this layout: their islands cut back beside the steps for the default settings (geom.planned_boards; the boards
+    in pcb/ once build pcb has made them for it), so a cover thicker than the defaults' may not fit. Where a thinner
+    cover lets every step be placed, the message says the most it may be.
     """
     geom = well_geom()
     steps = generator_module('case_steps')

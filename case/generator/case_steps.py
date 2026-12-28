@@ -84,7 +84,7 @@ def rule(settings):
         # parts under a key and a connector's room keep BOARD_COVER: the skin and the board's clearance. A bend's room
         # is its flex room (FLEX_CLEARANCE around it, stage 03's): it keeps BEND_COVER, the skin. Stages 07 and 09 build
         # the top and the floor to them (all_part_samples), the steps' faces stand out to BOARD_COVER over the boards
-        # and their sockets, the layout's rooms measure that, and stage 20 checks both
+        # and their sockets (odyssey.py check_steps places them the same way), and stage 20 checks both
         BOARD_COVER=skin_min + setting('SKIN_CLR', 0.2),
         FLEX_CLEARANCE=flex_clearance,
         BEND_COVER=skin_min,
