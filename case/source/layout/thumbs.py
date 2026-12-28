@@ -56,6 +56,7 @@ from envelopes import (  # noqa: E402
     gap,
     thumb_key,
 )
+from frames import shift, turn_x, turn_y, turn_z  # noqa: E402
 from holders import switch_frame  # noqa: E402  how a key's switch, and so its piece of the board, is turned
 from board_layouts import mirror_layout  # noqa: E402
 from thumb_way_in import MAX_ROWS_OVERLAP, ThumbRows  # noqa: E402  the thumb board's upper row on its way into the case
@@ -102,35 +103,6 @@ U_TOO_LOW = (
 
 ROW = ('T3', 'T2', 'N')
 THUMBS = (*ROW, 'U2', 'U3')
-
-
-# ---------------------------------------------------------------- frames: 4 x 4
-def shift(x, y, z):
-    M = np.eye(4)
-    M[:3, 3] = (x, y, z)
-    return M
-
-
-def turn_x(degrees):
-    a = math.radians(degrees)
-    M = np.eye(4)
-    M[1:3, 1:3] = [[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]]
-    return M
-
-
-def turn_y(degrees):
-    a = math.radians(degrees)
-    M = np.eye(4)
-    M[0, 0] = M[2, 2] = math.cos(a)
-    M[0, 2], M[2, 0] = math.sin(a), -math.sin(a)
-    return M
-
-
-def turn_z(degrees):
-    a = math.radians(degrees)
-    M = np.eye(4)
-    M[:2, :2] = [[math.cos(a), -math.sin(a)], [math.sin(a), math.cos(a)]]
-    return M
 
 
 def front_pitch(frame):

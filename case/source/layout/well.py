@@ -44,10 +44,12 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pcb', 'well'))
 import envelopes  # noqa: E402  the real caps and the gaps between them
 import geom  # noqa: E402  the key-well board: the columns left out, its bridges, how keys are named
+from frames import shift, turn_x  # noqa: E402
 
 COLUMNS = geom.COLUMNS  # outer, Q, W, E, R, T, inner
-ROWS = (5, 5, 5, 5, 5, 4, 3)  # keys of each column, from the number row down: the boards and the firmware fix them
+ROWS = tuple(len(names) for names in geom.KEY_NAMES)  # keys of each column, from the number row down
 HOME = 2  # the A row
+BOTTOM = len(geom.ROW_NAMES) - 1  # the bottom row
 MIDDLE = 3  # the E column: it stands where its offset and height put it
 INNER = 6  # the flat column
 CURVED = [column for column in COLUMNS if column != INNER]  # the columns of WELL_CURVE
@@ -58,6 +60,7 @@ SPACED = [column for column in COLUMNS if column != MIDDLE]  # the columns of WE
 ORIGIN = (0.891, 31.318, 10.543)
 SPACING = (12.0, 30.0)  # mm: neighbouring seats, and neighbouring columns, are looked for this far apart
 NEAR = 40.0  # mm: keys whose seats are further apart than this can't touch (a cap is less than 20 mm across)
+SOLVED_TO = 1e-4  # mm: how closely a chord or a column's place is found, far finer than a print shows
 
 
 def settings(variable, columns):
@@ -73,18 +76,6 @@ TILT, ROLL, SPLAY = (settings(variable, COLUMNS) for variable in ('WELL_TILT', '
 OFFSET, HEIGHT = (settings(variable, COLUMNS) for variable in ('WELL_OFFSET', 'WELL_HEIGHT'))
 ROW_GAP = settings('WELL_ROW_GAP', COLUMNS)
 COLUMN_GAP = settings('WELL_COLUMN_GAP', SPACED)
-
-
-def shift(x, y, z):
-    frame = np.eye(4)
-    frame[:3, 3] = x, y, z
-    return frame
-
-
-def turn_x(degrees):
-    frame = np.eye(4)
-    frame[:3, :3] = Rotation.from_euler('x', degrees, degrees=True).as_matrix()
-    return frame
 
 
 def home_frame(column):
@@ -133,7 +124,7 @@ def built_column(column):
     gap larger, so there is one).
     """
     chord = brentq(lambda chord: min(row_gaps(column, column_frames(column, chord))) - ROW_GAP[column], *SPACING,
-                   xtol=1e-4)
+                   xtol=SOLVED_TO)
     return column_frames(column, chord)
 
 
@@ -165,7 +156,7 @@ def column_x(column, frames, before, frames_before):
         problem = None
     if problem:
         sys.exit('layout: ' + problem)
-    return brentq(short, near, far, xtol=1e-4)
+    return brentq(short, near, far, xtol=SOLVED_TO)
 
 
 def placed_columns():
@@ -207,7 +198,7 @@ def least_row_gap(a, b):
         frames = column_frames(column, chord)
         return room(geom.key_id(column, rows[0]), frames[rows[0]], geom.key_id(column, rows[1]), frames[rows[1]])
 
-    chord = brentq(pair_room, *SPACING, xtol=1e-4)
+    chord = brentq(pair_room, *SPACING, xtol=SOLVED_TO)
     return min(row_gaps(column, column_frames(column, chord)))
 
 
@@ -223,7 +214,7 @@ def least_column_gap(a, b, frames):
     def pair_room(x):
         return room(outer, shift(side * x, 0, 0) @ frames[outer], inner, frames[inner])
 
-    x = brentq(pair_room, 0.0, SPACING[1], xtol=1e-4)
+    x = brentq(pair_room, 0.0, SPACING[1], xtol=SOLVED_TO)
     placed = [shift(side * x, 0, 0) @ frames[key] for key in keys]
     return columns_gap(column, placed, before, [frames[geom.key_id(before, row)] for row in range(ROWS[before])])
 
@@ -286,7 +277,7 @@ def board_order(key):
     outer to the T column, the bottom row, then the inner column.
     """
     column, row = int(key[1]), int(key[3])
-    return column == INNER, row == ROWS[0] - 1, column, row
+    return column == INNER, row == BOTTOM, column, row
 
 
 def main():
