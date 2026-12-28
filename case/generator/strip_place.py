@@ -9,7 +9,8 @@ takes the shape that bends it the least (board_layouts.BentBoard).
 
 import numpy as np
 import shapely
-from board_layouts import STRIP, BentBoard, on_flat
+from board_layouts import BEND_SPAN, STRIP, BentBoard, on_flat
+from flex_layout import SLOT
 from scipy.optimize import minimize
 from scipy.spatial.transform import Rotation
 
@@ -18,7 +19,11 @@ PULLED = 1.0  # what a mm2 of board pulled 1 longer counts, against one that ben
 CLIP_LENGTH = 0.03  # what a mm more of the clips counts, against those
 ROUND = 20.0  # mm: a turn of the strip counts as its move this far from the axis
 START = (-3.0, -3.0, 0.0, 0.0, 0.0, 2.0)  # the strip's turn (times ROUND) and move to start from, on the left board
-SHARP = 0.01  # share of the piece that may bend tighter than the limit: the corners at the ends of the slots
+# The slots' ends and the inner corners, which the mill rounds: where the board's outline turns inward by CORNER_TURN
+# or more within SLOT of its length. The board folds sharply at such a corner, and bends shows that fold up to
+# SLOT_END from it: how the board bends is measured beyond.
+CORNER_TURN = np.radians(60)  # less is a gentle bend of the outline, which the board takes as it is
+SLOT_END = SLOT / 2 + BEND_SPAN / 2  # mm: the half-round of a slot's end, and half the span that bends measures over
 
 
 def front_piece(layout):
@@ -101,18 +106,53 @@ def best_turn(layout, hinge_y, front_y):
     return turn_of(np.round(found.x, 3), hinge)
 
 
-def front_bend(layout, most):
-    """How the board bends in front of the bottom row, as one piece: the tightest, rad/mm, all but its sharpest corners
-    (SHARP); and the loops (their keys a and b) that hold a point of it which bends more than `most`.
+def inner_corners(outline):
+    """The points of a board's outline (a polygon) where it turns inward by CORNER_TURN or more within SLOT of its
+    length: the slots' ends and the inner corners."""
+    corners = []
+    for ring, outside in [(outline.exterior, True)] + [(ring, False) for ring in outline.interiors]:
+        points = np.asarray(ring.coords)[:-1]
+        if ring.is_ccw != outside:  # the board on the left of every ring
+            points = points[::-1]
+        step = np.roll(points, -1, 0) - points
+        before = np.roll(step, 1, 0)
+        across = before[:, 0] * step[:, 1] - before[:, 1] * step[:, 0]
+        turn = np.arctan2(across, (before * step).sum(1))  # at each point: below 0, inward
+        along = np.r_[0.0, np.cumsum(np.linalg.norm(step, axis=1))]
+        length, along = along[-1], along[:-1]
+        laps = np.r_[along - length, along, along + length]  # so that no stretch runs past the ring's start
+        inward = np.r_[0.0, np.cumsum(np.tile(np.minimum(turn, 0.0), 3))]
+        ends = np.searchsorted(laps, along - SLOT / 2), np.searchsorted(laps, along + SLOT / 2, 'right')
+        stretch = inward[ends[1]] - inward[ends[0]]  # the turn of the SLOT long stretch around each point
+        corners.append(points[(turn < 0) & (-stretch >= CORNER_TURN)])
+    return np.concatenate(corners)
+
+
+def plate_bends(board):
+    """Where a bent board is loose, away from the slots' ends and the inner corners (SLOT_END), and how tightly it bends
+    there: the grid's points (x, y on the flat board) and their bends, rad/mm.
     """
-    board = bent_front(layout)
-    loose = board.loose_nodes()
-    bends = board.bends()[loose]
-    bent = np.isfinite(bends)
-    tight = shapely.points(board.nodes[loose][bent & (bends > most)])
-    loops = [
-        (joint['A'], joint['B'])
-        for joint in layout['joints']
-        if joint['kind'] == 'loop' and shapely.dwithin(shapely.LineString(joint['path']), tight, joint['wid'] / 2).any()
-    ]
-    return float(np.quantile(bends[bent], 1 - SHARP)), loops
+    bends = board.bends()
+    loose = board.loose_nodes() & np.isfinite(bends)
+    nodes = board.nodes[loose]
+    corners = shapely.multipoints(inner_corners(board.outline))
+    away = ~shapely.dwithin(shapely.points(nodes), corners, SLOT_END)
+    return nodes[away], bends[loose][away]
+
+
+def front_bend(layout, most):
+    """How the board bends in front of the bottom row, as one piece, away from the slots' ends and the inner corners
+    (plate_bends): the tightest, rad/mm; each loop's tightest, over the points within its width of its middle line,
+    {(a, b): rad/mm}; and the loops (a, b) that hold a point which bends more than `most`.
+    """
+    nodes, bends = plate_bends(bent_front(layout))
+    points = shapely.points(nodes)
+    loops, tight = {}, []
+    for joint in layout['joints']:
+        if joint['kind'] == 'loop':
+            loop = joint['A'], joint['B']
+            held = shapely.dwithin(shapely.LineString(joint['path']), points, joint['wid'] / 2)
+            loops[loop] = float(bends[held].max(initial=0.0))
+            if loops[loop] > most:
+                tight.append(loop)
+    return float(bends.max(initial=0.0)), loops, tight

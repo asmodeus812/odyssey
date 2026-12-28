@@ -195,6 +195,7 @@ def read_strips(layout):
 STRIP = 'strip'  # the area with the well board's connectors: a piece of its own, held flat as a key's is
 ON_AREA = 1e-4  # mm: a point this close to an area of the flat board is on it, as the board's edge along its side is
 GRID = 0.1  # mm between the points at which the shape of the loose board is worked out
+BEND_SPAN = 1.0  # mm over which BentBoard.bends measures the turn of the board's normal
 
 
 def strip_piece(layout, frames):
@@ -369,8 +370,9 @@ class BentBoard:
         return shapely.contains_xy(inside, self.nodes[..., 0], self.nodes[..., 1])
 
     def bends(self):
-        """How tightly the board bends at the grid's points, along x or y, rad/mm: the turn of its normal over 1 mm."""
-        half = int(round(0.5 / self.grid))
+        """How tightly the board bends at the grid's points, along x or y, rad/mm: the turn of its normal over
+        BEND_SPAN."""
+        half = int(round(BEND_SPAN / 2 / self.grid))
         bends = np.zeros(self.on_board.shape)
         for axis in (0, 1):
             before, after = np.roll(self.normal, half, axis), np.roll(self.normal, -half, axis)

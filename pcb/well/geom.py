@@ -703,9 +703,9 @@ FRONT_BEND_MAX = BOARD_BENDS['tight']  # the tightest the board in front of the 
 
 def check_front_bend(kappa, loops):
     """The board in front of the bottom row, its loops and the spine as one piece, which has no curve of its own,
-    bends no tighter than FRONT_BEND_MAX. kappa: how tightly it bends (rad/mm); loops: those (a, b) that hold a part of
-    it which bends more (strip_place.front_bend). The stop names them, by the bottom keys that they join to the strip's
-    key, or else the spine.
+    bends no tighter than FRONT_BEND_MAX away from the slots' ends and the inner corners. kappa: its tightest bend
+    (rad/mm); loops: those (a, b) that hold a part of it which bends more (strip_place.front_bend). The stop names them,
+    by the bottom keys that they join to the strip's key, or else the spine.
     """
     if kappa > FRONT_BEND_MAX:
         keys = sorted((next(key for key in loop if key != STRIP_KEY) for loop in loops), key=lambda key: key[1])
@@ -1494,6 +1494,10 @@ def print_report(document, tree, strip, outline):
         print(joint_report(joint))
     kappa = document['front_kappa']
     print(f'front  in front of the bottom row: kappa {kappa:.4f} (radius {1 / kappa:.1f} mm)')
+    for joint in document['joints']:
+        if joint['kind'] == 'loop':
+            kappa = joint['kappa']
+            print(f"  loop {joint['A']}-{joint['B']}: kappa {kappa:.4f} (radius {1 / max(kappa, 1e-9):.1f} mm)")
     for problem in document['problems']:
         print('  PROBLEM', problem)
 
@@ -1533,7 +1537,10 @@ def checked_board(tree, turn, found=()):
         *check_outline(outline),
     ]
     document = layout_document(tree.side, tree, strip, lips, outline_rings, problems)
-    document['front_kappa'], loops = case_module('strip_place').front_bend(document, FRONT_BEND_MAX)
+    document['front_kappa'], loop_kappas, loops = case_module('strip_place').front_bend(document, FRONT_BEND_MAX)
+    for joint in document['joints']:
+        if joint['kind'] == 'loop':
+            joint['kappa'] = loop_kappas[joint['A'], joint['B']]
     document['problems'].extend(check_front_bend(document['front_kappa'], loops))
     return document, strip, outline
 
