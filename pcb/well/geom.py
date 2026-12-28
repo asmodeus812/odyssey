@@ -911,7 +911,7 @@ def shape_arm(tree, joint):
     out_of_b = pose_b([(0.0, -1.0)])[0] - pose_b([(0.0, 0.0)])[0]
     distance, _ = np.linalg.solve(np.array([out_of_a, -out_of_b]).T, end - start)
     path = np.array([start, start + distance * out_of_a, end])
-    joint.info.update(path=path.tolist(), flat_len=float(LineString(path).length), w=ARM_WIDTH)
+    joint.info.update(path=path.tolist(), flat_len=float(LineString(path).length), wid=ARM_WIDTH)
     joint.shape = strip_along(path, ARM_WIDTH)
 
 
