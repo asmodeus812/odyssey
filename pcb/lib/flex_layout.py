@@ -304,7 +304,8 @@ def least_bend(end, turn):
     much longer than the straight line it is: lengths from a quarter to 4 times that are tried, each from that beam's
     shape; then narrower around the best, each from the shape at the nearest length tried, until the best's neighbours
     bend within LEAST_BEND_CLOSE of it. A strip may take more than one shape: the one that bends the least counts. The
-    best must lie inside the lengths tried, else they reach further.
+    best must lie inside the lengths tried, else they reach further. A length beside the best that finds no shape lies
+    inside them: the lengths narrow around the best, so that those near it start from its shape.
     """
     end = np.asarray(end, float)
     straight = float(np.hypot(*end))
@@ -318,18 +319,16 @@ def least_bend(end, turn):
         if not np.isfinite(tightest[best]):
             raise ValueError(f'no strip found to {end} heading {turn}')
         last = len(lengths) - 1
-        nearer_lost = best == 0 or not np.isfinite(tightest[best - 1])  # no shape found nearer the straight line
-        further_lost = best == last or not np.isfinite(tightest[best + 1])
         at_straight = best == 0 and lengths[0] - straight < 1e-9 * straight
-        if nearer_lost and not at_straight:  # reach nearer the straight line, from the best shape
+        if best == 0 and not at_straight:  # reach nearer the straight line, from the best shape
             low, high = straight + (lengths[best] - straight) / 16, lengths[min(best + 1, last)]
-        elif further_lost:  # reach further
+        elif best == last:  # reach further
             low, high = lengths[max(best - 1, 0)], straight + 4 * (lengths[best] - straight)
         # its neighbours bend within LEAST_BEND_CLOSE of it: one neighbour where it is the straight line
         elif tightest[max(best - 1, 0) : best + 2].max() - tightest[best] < LEAST_BEND_CLOSE:
             break
         else:
-            low, high = lengths[best - 1], lengths[best + 1]
+            low, high = lengths[max(best - 1, 0)], lengths[best + 1]
         found = np.isfinite(tightest)
         tried, tried_start = lengths[found], start[found]
         lengths = np.linspace(low, high, ELASTICA_GRID)
