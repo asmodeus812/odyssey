@@ -224,9 +224,8 @@ def mesh_from_solid(solid, merge=False):
 # ---------------------------------------------------------------- the lips' heights
 # The case at the sides of the keys stands RIM_SIDES above the plates, in front of the bottom row RIM_FRONT. Up to
 # SIDE_KEY_LIP and FRONT_KEY_LIP, the lip beside each key is that key's own: it follows the key's plate, its height and
-# tilt (stage 05). The rest of the way the case rises as one smooth curve per side (stage
-# 06), so that each key's height and tilt don't show as steps along the top. SIDE_RULE and FRONT_RULE are the part the
-# lip beside each key sets.
+# tilt (stage 05). The rest of the way the case rises as one smooth curve per side (stage 06), so that each key's
+# height and tilt don't show as steps along the top. SIDE_RULE and FRONT_RULE are the part the lip beside each key sets.
 SIDE_KEY_LIP = 4.5
 FRONT_KEY_LIP = 3.0
 RIM_SIDES = setting('RIM_S', 6.5)

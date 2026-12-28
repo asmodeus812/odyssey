@@ -318,7 +318,7 @@ def all_part_samples():
     return np.r_[board_points, bend_points], covers
 
 
-# the [layout] options that move a key's part of the board, by column (case_steps); the thumb keys' own
+# the [layout] options that move the thumb keys' part of the board; a key-well column's: column_movers
 THUMB_MOVERS = ('layout.upper_thumb_height', 'layout.upper_thumb_tilt', 'layout.thumb_distance')
 
 
