@@ -20,11 +20,11 @@ Stops, naming the keys, if the caps of two keys would be closer than the profile
 plates closer than envelopes.MIN_SOCKET_GAP. odyssey.py checks the board's bends on the keys placed here.
 
 Environment (odyssey.py layout_env): for each setting a comma list, by column from the outer column to the inner one:
-  WELL_CURVE        degrees, outer to T (the inner column is flat)
+  WELL_CURVE        degrees, all 7 columns (the inner column's is not used: it is flat)
   WELL_TILT, WELL_ROLL, WELL_SPLAY   degrees, all 7 columns
   WELL_OFFSET, WELL_HEIGHT           mm, all 7 columns
   WELL_ROW_GAP      mm, all 7 columns
-  WELL_COLUMN_GAP   mm, all but the E column
+  WELL_COLUMN_GAP   mm, all 7 columns (the E column's is not used: it stays where it is)
   WELL_KEYCAP_PROFILE, OUTER_SIZE (envelopes.py); OUTER, INNER (geom.LEFT_OUT): a column left out is placed all the
   same, but is not checked
 """
@@ -52,8 +52,6 @@ HOME = 2  # the A row
 BOTTOM = len(geom.ROW_NAMES) - 1  # the bottom row
 MIDDLE = 3  # the E column: it stands where its offset and height put it
 INNER = 6  # the flat column
-CURVED = [column for column in COLUMNS if column != INNER]  # the columns of WELL_CURVE
-SPACED = [column for column in COLUMNS if column != MIDDLE]  # the columns of WELL_COLUMN_GAP
 # mm, in the layout's axes (z = FLOOR_Z of case/source/holders/holders.py is the case's floor): where the E column's
 # home seat is at offset 0 and height 0. With the default [well], it puts the R column beside the thumb keys (thumbs.py
 # BASE), and the lowest switch no lower than the thumb keys and the palm rest are built for (holders.key_lift)
@@ -71,11 +69,11 @@ def settings(variable, columns):
     return dict(zip(columns, values))
 
 
-CURVE = settings('WELL_CURVE', CURVED) | {INNER: 0.0}
+CURVE = settings('WELL_CURVE', COLUMNS) | {INNER: 0.0}
 TILT, ROLL, SPLAY = (settings(variable, COLUMNS) for variable in ('WELL_TILT', 'WELL_ROLL', 'WELL_SPLAY'))
 OFFSET, HEIGHT = (settings(variable, COLUMNS) for variable in ('WELL_OFFSET', 'WELL_HEIGHT'))
 ROW_GAP = settings('WELL_ROW_GAP', COLUMNS)
-COLUMN_GAP = settings('WELL_COLUMN_GAP', SPACED)
+COLUMN_GAP = settings('WELL_COLUMN_GAP', COLUMNS)
 
 
 def home_frame(column):

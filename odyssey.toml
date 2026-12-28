@@ -51,8 +51,11 @@ upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front
 # close to the thumb keys that they must move away. If two keys would touch, or the board would bend too tightly
 # between them, inputs stops and names them.
 #
-# deg  how far each key turns from the one before, down the column: 0 (flat) to 25. None for the inner column: flat
-curve = { outer = 13, q = 10.5, w = 13.5, e = 16.5, r = 13, t = 11.5 }
+# Every table has all seven columns. Two values are checked but not used: the inner column's curve (it is flat) and the
+# E column's column_gap (it stays, and the others stand out from it).
+#
+# deg  how far each key turns from the one before, down the column: 0 (flat) to 25
+curve = { outer = 13, q = 10.5, w = 13.5, e = 16.5, r = 13, t = 11.5, inner = 0 }
 # deg  how far the home key leans its top towards you (below 0: away): -25 to 25
 tilt = { outer = -0.5, q = -1.5, w = 1, e = 0.5, r = 1, t = 2.5, inner = 10 }
 # deg  how far the column tilts sideways, its thumb side up: -20 to 60. Together these are the tent of the key well
@@ -65,9 +68,9 @@ offset = { outer = -4, q = -15, w = -0.2, e = 0, r = -1.2, t = -2.9, inner = -3.
 height = { outer = -3, q = 0.7, w = -1.1, e = 0, r = 11.4, t = 22.5, inner = 33 }
 # mm   the least gap between two keycaps of the column: 0.3 to 4. Larger spreads the keys along the circle
 row_gap = { outer = 1, q = 1, w = 1.3, e = 1.6, r = 1.3, t = 1.3, inner = 1.5 }
-# mm   the least gap between the keycaps of the column and those of its neighbour towards the E column: 0.3 to 6. None
-#      for the E column: it stays, and the others stand out from it. More needs a larger key_clearance in [case]
-column_gap = { outer = 1.2, q = 1.8, w = 1.4, r = 1.3, t = 0.9, inner = 1 }
+# mm   the least gap between the keycaps of the column and those of its neighbour towards the E column: 0.3 to 6. More
+#      needs a larger key_clearance in [case]
+column_gap = { outer = 1.2, q = 1.8, w = 1.4, e = 1, r = 1.3, t = 0.9, inner = 1 }
 
 [case]
 # -- columns

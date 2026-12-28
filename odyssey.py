@@ -177,13 +177,14 @@ LAYOUT = {
     'thumb_turn': ('THUMB_TURN', 3.0, (-8, 15)),
 }
 # [well]: its name -> the environment variable of case/source/layout/well.py, the default of each of its columns (from
-# the outer column to the inner one, the order well.py reads them in), and the range of each. The inner column is flat,
-# so curve has none for it; the E column stands where it is and the others are placed outward from it, so column_gap
-# has none for it. None: the profile's least_gap (keycaps.py)
+# the outer column to the inner one, the order well.py reads them in), and the range of each. Every table has all seven
+# columns; the inner column's curve and the E column's column_gap are checked but not used: the inner column is flat,
+# and the E column stands where it is while the others are placed outward from it. None: the profile's least_gap
+# (keycaps.py)
 WELL = {
     'curve': (
         'WELL_CURVE',
-        {'outer': 13, 'q': 10.5, 'w': 13.5, 'e': 16.5, 'r': 13, 't': 11.5},
+        {'outer': 13, 'q': 10.5, 'w': 13.5, 'e': 16.5, 'r': 13, 't': 11.5, 'inner': 0},
         (0, 25),
     ),
     'tilt': (
@@ -218,7 +219,7 @@ WELL = {
     ),
     'column_gap': (
         'WELL_COLUMN_GAP',
-        {'outer': 1.2, 'q': 1.8, 'w': 1.4, 'r': 1.3, 't': 0.9, 'inner': 1.0},
+        {'outer': 1.2, 'q': 1.8, 'w': 1.4, 'e': 1.0, 'r': 1.3, 't': 0.9, 'inner': 1.0},
         (None, 6),
     ),
 }
