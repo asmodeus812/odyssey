@@ -152,7 +152,8 @@ A column is a circle. Its home key, in the A row, is placed by `tilt`, `roll`, `
 keys stand square on the circle, each turned by `curve` from the one before. Then the columns stand side by side. The
 gaps are between the real keycaps of `well_keycap_profile`, pressed or not. These settings don't move the thumb keys or
 the palm rest, unless a column comes so close to the thumb keys that they must move away. If two keys would touch, or
-the board would bend too tightly between them, `inputs` stops, names the keys and says what to change.
+the key-well board can't be made for them (it would bend too tightly, or its parts would come too close), `inputs`
+stops, names the keys and says what to change.
 
 | Setting      | Default: outer, q, w, e, r, t, inner   | Range     | What it does                                                                                                                                                           | Usage                                                                |
 | ------------ | -------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
