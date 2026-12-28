@@ -455,9 +455,10 @@ def check_openings(v):
         used = layout_used()
         placed = (used.get('CLR'), used.get('CAPZ')) == (repr(float(v['CLR'])), repr(float(v['CAPZ'])))
         raise BuildError(
-            'case.key_clearance is %g (with keycap_height %g), but must be at most %.2f with this [layout]: the'
-            ' openings of %s and %s would be less than %g mm apart%s'
-            % (v['CLR'], v['CAPZ'], math.floor(least * 100) / 100, thumb, other, fin_min, '' if placed else
+            'case.key_clearance is %g (with keycap_height %g), but must be at most %.2f with these [well] settings and'
+            ' thumb options in [layout]: the openings of %s and %s would be less than %g mm apart%s'
+            % (v['CLR'], v['CAPZ'], math.floor(least * 100) / 100, thumb, well_geom().key_name(other), fin_min,
+               '' if placed else
                '. Or place the keys for this key_clearance and keycap_height: python tools/assets.py inputs (the thumb'
                ' keys move out as far as the case between them and the key well needs; it says if the boards must be'
                ' made again)')

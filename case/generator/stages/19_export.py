@@ -91,7 +91,7 @@ if HAS_DISPLAY:
             'display and its wires',
             fit_name,
             fit_check.volume_of(fit_display, fit_part),
-            'display_wall_margin, the c6 options in [layout]',
+            'display_wall_margin, the [well] settings of the %s' % geom.COLUMN_NAMES[INNER_COL],
         )
 fit_check.pair('rails', 'case', 0.3, fit_check.gap_of(controller_rails, case, 0.3), 'rail_clearance')
 for fit_name, fit_part in (

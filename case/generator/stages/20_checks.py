@@ -114,7 +114,8 @@ def report_boards_in_case():
             'the circuit boards do not fit: %.1f mm3 of them is inside the case, most under %s. The case comes nearest'
             ' the boards where it is low or narrow: higher rims (rim_side, rim_front, rim_back, rim_thumb) or wider'
             ' margins (pinky_margin, back_margin, thumb_margin) beside those keys, or a smaller skin_min or'
-            ' board_clearance, make room, and so does [layout] closer to the defaults.'
+            ' board_clearance, make room, and so do the [well] settings and the thumb options in [layout] closer to'
+            ' their defaults.'
             % (overlap[1], ', '.join('%s (%.1f mm3)' % (kid, volume) for volume, kid in by_key[:3] if volume > 0.005))
         )
     if right_board:

@@ -1457,6 +1457,6 @@ if __name__ == '__main__':
         print(note)
     if problems:
         sys.exit(
-            'the key-well board cannot be made, for the reasons above: bring the options of [layout] in '
-            'odyssey.toml closer to their defaults'
+            'the key-well board cannot be made, for the reasons above: bring the [well] settings in odyssey.toml'
+            ' closer to their defaults'
         )

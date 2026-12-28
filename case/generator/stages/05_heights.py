@@ -546,9 +546,10 @@ def least_rim_back():
 RIM_BACK_LEAST, rim_back_step = least_rim_back()
 if RIM_BACK < RIM_BACK_LEAST - 1e-9:
     sys.exit(
-        'case.rim_back is %g, but with this [layout] and case.opening_edge_round it must be at least %.2f: lower, the'
-        ' round of the lip behind the number row cuts into the top of the step from c%d down to c%d, which goes on back'
-        ' under it' % (RIM_BACK, RIM_BACK_LEAST, rim_back_step['hi'], rim_back_step['lo'])
+        'case.rim_back is %g, but with these [well] settings and case.opening_edge_round it must be at least %.2f:'
+        ' lower, the round of the lip behind the number row cuts into the top of the step from the %s down to the %s,'
+        ' which goes on back under it'
+        % (RIM_BACK, RIM_BACK_LEAST, geom.COLUMN_NAMES[rim_back_step['hi']], geom.COLUMN_NAMES[rim_back_step['lo']])
     )
 
 

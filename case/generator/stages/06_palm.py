@@ -1279,8 +1279,8 @@ def raised_front(z):
         i = (i + step) % n
     if not on_thumb_front[i]:
         sys.exit(
-            'rim_front is %g, but in this [layout] the main well\'s front does not reach the thumbs: it can be at'
-            ' most %g' % (RIM_FRONT, FRONT_RULE)
+            'rim_front is %g, but with these [well] settings and thumb options in [layout] the main well\'s front'
+            ' does not reach the thumbs: it can be at most %g' % (RIM_FRONT, FRONT_RULE)
         )
     rise = np.zeros(n)
     rise[on_pinky_lip] = FRONT_RISE * (1 - front_lift_share(rim_points[on_pinky_lip, 1]))
