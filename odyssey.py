@@ -480,10 +480,11 @@ def check_openings(v):
         )
 
 
-def check_board_bends(keyframes, cfg):
-    """Stop, in a few seconds and before anything is replaced, if a neck or a bridge of the key-well boards bends more
-    than board_bend allows (pcb/lib/flex_layout.py, BOARD_BENDS); one line about the tightest strip if it bends more
-    than "safe" allows.
+def check_well_boards(keyframes, cfg):
+    """Stop, before anything is replaced, if the key-well boards can't be made for this layout: a neck or a bridge
+    bends more than board_bend allows (pcb/lib/flex_layout.py, BOARD_BENDS), the board in front of the bottom row bends
+    too tightly, or parts of the boards come too close (pcb/well/geom.py, layout_board_problems). One line about the
+    tightest strip if it bends more than "safe" allows.
     """
     geom = well_geom()
     case = cfg.get('case', {})
@@ -499,7 +500,7 @@ def check_board_bends(keyframes, cfg):
                 'Set board_bend = "tight" in [case], the default: it lets the boards bend to a radius of %.1f mm, which'
                 ' a printed board takes, and is enough for %s' % (1 / geom.BOARD_BENDS['tight'], enough)
             )
-    problems += hints
+    problems += geom.layout_board_problems(keyframes, columns) + hints
     if problems:
         raise BuildError('\n'.join(problems))
     if note:
@@ -513,7 +514,7 @@ def layout_keys(bld, target, log, env):
     job = bld.heavy(['sh', 'case/source/layout/layout.sh', target])
     run(job, log, 2400, dict(bld.env, **env))
     keyframes = os.path.join(target, 'keyframes.json')
-    check_board_bends(keyframes, bld.cfg)
+    check_well_boards(keyframes, bld.cfg)
     return keyframes
 
 

@@ -243,6 +243,11 @@ class Joint:
     def name(self):
         return f'{self.kind} {self.a}-{self.b}'
 
+    @property
+    def words(self):
+        """The joint in plain words, for the messages: the loop between the Left key and the Caps key."""
+        return f'the {self.kind} between {key_name(self.a)} and {key_name(self.b)}'
+
 
 class KeyTree:
     """Where every key is on the flat board, and the joints between them. plates: the keys' frames (the left half's,
@@ -618,6 +623,28 @@ def strip_name(a, b):
     return name
 
 
+def radius(kappa):
+    """How tightly a strip that bends kappa (rad/mm) bends, for a stop: its radius in mm, rounded down to 0.1 mm, so
+    that it never reads as the least radius that it falls short of.
+    """
+    return math.floor(10 / kappa) / 10
+
+
+def listed(names, conjunction):
+    """Names in a sentence: a, b and c."""
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} {conjunction} {names[-1]}"
+
+
+def columns_of(keys):
+    """The columns of these keys, in a sentence: the Q column or the W column."""
+    return listed([f'the {COLUMN_NAMES[column]}' for column in sorted({int(key[1]) for key in keys})], 'or')
+
+
+def columns_hint(*keys):
+    """What to change where parts of the board under these keys come too close: the [well] settings of their columns."""
+    return f'change the [well] settings of {columns_of(keys)}'
+
+
 def check_bends(tree):
     """Necks and bridges that bend more than BEND_MAX: the key layout (tools/assets.py inputs) refuses those."""
     for joint in tree.joints:
@@ -627,26 +654,31 @@ def check_bends(tree):
             if kappa <= BOARD_BENDS['tight']:
                 advice = f'set board_bend = "tight" in [case], which allows {1 / BOARD_BENDS["tight"]:.1f} mm, or '
             yield (
-                f'the key-well board bends to a radius of {1 / kappa:.1f} mm {strip_name(joint.a, joint.b)}, but'
+                f'the key-well board bends to a radius of {radius(kappa):.1f} mm {strip_name(joint.a, joint.b)}, but'
                 f' {1 / BEND_MAX:.1f} mm is the least{bend_setting(BOARD_BEND)}: {advice}make the key layout again'
                 ' (python tools/assets.py inputs), which says what to change'
             )
 
 
 def check_front_bend(layout):
-    """The board between the bottom row and the connectors, which has no curve of its own, bends no tighter than a neck
-    may.
+    """The board in front of the bottom row, its loops and the spine as one piece, which has no curve of its own,
+    bends no tighter than a neck may. Records how tightly it bends in the layout (`front_kappa`, rad/mm). Where it
+    bends more, the stop names the loops there, by the bottom keys that they join to the strip's key, or the spine.
     """
-    import strip_place  # noqa: E402  the case's (strip_turn)
-
-    kappa = strip_place.front_bend(layout)
-    side, where = layout['side'], 'between the bottom row and the connectors'
-    print(f'front {side}: kappa {kappa:.4f} (radius {1 / kappa:.1f} mm) {where}')
-    if kappa > BOARD_BENDS['tight']:
+    most = BOARD_BENDS['tight']
+    kappa, loops = strip_place().front_bend(layout, most)
+    layout['front_kappa'] = kappa
+    if kappa > most:
+        keys = sorted((next(key for key in loop if key != STRIP_KEY) for loop in loops), key=lambda key: key[1])
+        if keys:
+            ends = f"from {listed([key_name(key) for key in keys], 'and')} to {key_name(STRIP_KEY)}"
+            where = f'in the loop {ends}' if len(keys) == 1 else f'where the loops {ends} meet'
+        else:
+            where = f'in the spine between {key_name(STRIP_KEY)} and the connector strip'
         yield (
-            f'the key-well board bends to a radius of {1 / kappa:.1f} mm between the bottom row and its connectors, but'
-            f' {1 / BOARD_BENDS["tight"]:.1f} mm is the least: the bottom keys of the Q, W, E and R columns lie at'
-            ' too different heights: change well.height, well.tilt or well.curve of these columns'
+            f'the key-well board bends to a radius of {radius(kappa):.1f} mm in front of the bottom row, {where}, but'
+            f' {1 / most:.1f} mm is the least: change well.height, well.tilt or well.curve of'
+            f' {columns_of(keys or [STRIP_KEY])}'
         )
 
 
@@ -676,28 +708,52 @@ def bend_hint(a, b):
     return hint
 
 
+def layout_plates(keyframes, columns):
+    """From keyframes.json: the frames of the well keys of these columns (the left half's), and what the bridges join
+    (layout_pairs). columns: those the boards have (outer_column, inner_column).
+    """
+    with open(keyframes) as f:
+        layout = json.load(f)
+    plates = {
+        key['id']: np.array(key['matrix'], float)
+        for key in layout['keys']
+        if key['id'][0] == 'c' and int(key['id'][1]) in columns
+    }
+    return plates, layout_pairs(layout)
+
+
 def layout_bend_problems(keyframes, columns, bend):
     """For tools/assets.py inputs, in a few seconds, from keyframes.json: the necks and bridges of the key-well boards
     that bend more than board_bend `bend` allows, and a line about the tightest of all, or None
     (flex_layout.bend_note). columns: those the boards have (outer_column, inner_column).
     """
-    with open(keyframes) as f:
-        layout = json.load(f)
-    plates = {key['id']: np.array(key['matrix'], float) for key in layout['keys']}
-    keys = [key for key in plates if key[0] == 'c' and int(key[1]) in columns]
-    pairs = layout_pairs(layout)
+    plates, pairs = layout_plates(keyframes, columns)
     kappa_max = BOARD_BENDS[bend]
     problems, tightest = [], (0.0, None, None)
-    for a, b in well_joints(keys, pairs):
+    for a, b in well_joints(plates, pairs):
         kappa = joint_kappa(a, b, plates[a], plates[b], pairs)
         tightest = max(tightest, (kappa, a, b))
         if kappa > kappa_max:
             problems.append(
-                f'the key-well board bends to a radius of {1 / kappa:.1f} mm {strip_name(a, b)}, but'
+                f'the key-well board bends to a radius of {radius(kappa):.1f} mm {strip_name(a, b)}, but'
                 f' {1 / kappa_max:.1f} mm is the least{bend_setting(bend)}: {bend_hint(a, b)}'
             )
     kappa, a, b = tightest
     return problems, bend_note('key-well board', kappa, strip_name(a, b))
+
+
+def layout_board_problems(keyframes, columns):
+    """For tools/assets.py inputs, from keyframes.json: all that keeps the key-well boards from being made but a neck
+    or bridge that bends too tightly (layout_bend_problems), on both boards, as build checks them (checked_board). The
+    islands are whole: build cuts some back beside the case's steps (island_cuts), for the applied layout only.
+    columns: those the boards have (outer_column, inner_column).
+    """
+    plates, pairs = layout_plates(keyframes, columns)
+    turns = strip_turns(plates, pairs)
+    problems = []
+    for side in 'LR':
+        problems += checked_board(KeyTree(side, plates, pairs), turns[side])[0]['problems']
+    return list(dict.fromkeys(problems))  # once, where both boards have the same
 
 
 # ---------------------------------------------------------------- joint shapes
@@ -801,7 +857,7 @@ def shape_loop(tree, joint):
         ]
 
     path = path_at(LOOPS[loop][0])
-    joint.info.update(path=path.tolist(), flat_len=float(LineString(path).length))
+    joint.info.update(path=path.tolist(), flat_len=float(LineString(path).length), wid=BRIDGE_WIDTH)
     joint.shape = strip_along(path, BRIDGE_WIDTH).union(strip_along(path_at(LOOP_BACK), BRIDGE_WIDTH))
 
 
@@ -870,22 +926,32 @@ def spine_slots(tree):
     return cuts
 
 
-@functools.lru_cache(maxsize=None)
-def strip_turn(side):
-    """Where the strip lies in the case, in the axes of c3r4: worked out on the left board; the right half is its
-    mirror image.
+def strip_place():
+    """The case's rule for where the strip lies and how the board in front of the bottom row bends
+    (case/generator/strip_place.py).
     """
-    if side == 'R':
-        turn = MIRROR_X @ strip_turn('L') @ MIRROR_X
-    else:
-        sys.path.insert(0, os.path.join(HERE, '..', '..', 'case', 'generator'))
-        import strip_place  # noqa: E402  the case's: how a board bends
+    sys.path.insert(0, os.path.join(HERE, '..', '..', 'case', 'generator'))
+    import strip_place as module  # noqa: E402
 
-        tree = KeyTree('L', made_plates(), made_pairs(), cut_rectangles(island_cuts()[0], 'L'))
-        strip, lips, _, _, outline_rings = shape_board(tree)
-        layout = layout_document('L', tree, strip, lips, outline_rings, [])
-        turn = strip_place.best_turn(layout, ISLAND_SOUTH, strip.south)
-    return turn
+    return module
+
+
+def strip_turns(plates, pairs, cut=None):
+    """Where the strip lies in the case on each board, in the axes of c3r4: {side: turn}. It lies where the board in
+    front of the bottom row bends the least on the left board (strip_place.best_turn); the right board's is its
+    mirror image. plates, pairs: as KeyTree takes them; cut: the left board's islands cut back (cut_rectangles).
+    """
+    tree = KeyTree('L', plates, pairs, cut)
+    strip, lips, _, _, outline_rings = shape_board(tree)
+    layout = layout_document('L', tree, strip, lips, outline_rings, [])
+    turn = strip_place().best_turn(layout, ISLAND_SOUTH, strip.south)
+    return {'L': turn, 'R': MIRROR_X @ turn @ MIRROR_X}
+
+
+@functools.lru_cache(maxsize=None)
+def made_strip_turns():
+    """strip_turns on the boards that are made: the applied layout's, with their islands cut back (island_cuts)."""
+    return strip_turns(made_plates(), made_pairs(), cut_rectangles(island_cuts()[0], 'L'))
 
 
 def make_strip(tree, keep_clear, turn):
@@ -1116,8 +1182,8 @@ def island_cuts():
                 cuts.setdefault(key['id'], []).append((s, found[key['id']]))
             for key, room in case_steps.trim_rooms(found, high.keys, key_boards, side).items():
                 if room < 0:
-                    problems.append(f'island {key} cut back within {EDGE_GAP + room:.2f} mm of its copper for the '
-                                    f'step beside it')
+                    problems.append(f'the island of {key_name(key)} is cut back to within {EDGE_GAP + room:.2f} mm'
+                                    ' of its copper for the step beside it')
     return cuts, problems
 
 
@@ -1190,7 +1256,10 @@ def island_gaps(tree, islands):
 def check_islands(tree, islands):
     for (a, b), distance in island_gaps(tree, islands).items():
         if too_close(distance):
-            yield f'islands {a} {b} only {distance:.2f} mm apart'
+            yield (
+                f'the islands of {key_name(a)} and {key_name(b)} are only {distance:.2f} mm apart, but {SLOT:.1f} mm is'
+                f' the least: {columns_hint(a, b)}'
+            )
 
 
 def board_room(plates, pairs):
@@ -1224,32 +1293,53 @@ def check_joints(tree, islands):
         for key, island in islands.items():
             distance = joint.shape.distance(island)
             if key not in (joint.a, joint.b) and too_close(distance):
-                yield f'{joint.name} within {distance:.2f} mm of island {key}'
+                yield (
+                    f'{joint.words} comes within {distance:.2f} mm of the island of {key_name(key)}, but {SLOT:.1f} mm'
+                    f' is the least: {columns_hint(joint.a, joint.b, key)}'
+                )
+
+
+def lip_name(lip):
+    """A lip in plain words: the front lip of the ` key, the back lip of the 1 key."""
+    end = 'back' if lip['end'] == 'top' else 'front'
+    return f"the {end} lip of {'the connector strip' if lip['key'] == STRIP else key_name(lip['key'])}"
 
 
 def check_lips(tree, islands, strip, lips):
     for lip in lips:
-        key, name = lip['key'], f"lip {lip['key']} {lip['end']}"
+        key, name = lip['key'], lip_name(lip)
         keepout = Polygon(lip['keep'])
+        holder = STRIP_KEY if key == STRIP else key  # the key whose column moves the lip
         for other, island in islands.items():
             distance = keepout.distance(island)
             if other != key and distance < LIP_CLEARANCE:
-                yield f'{name} within {distance:.2f} mm of island {other}'
+                yield (
+                    f'{name} comes within {distance:.2f} mm of the island of {key_name(other)}:'
+                    f' {columns_hint(holder, other)}'
+                )
         for joint in tree.joints:
             distance = keepout.distance(joint.shape)
             if key not in (joint.a, joint.b) and distance < LIP_CLEARANCE:
-                yield f'{name} within {distance:.2f} mm of {joint.name}'
-        if key != STRIP and keepout.distance(strip.shape) < LIP_CLEARANCE:
-            yield f'{name} near the strip'
+                yield (
+                    f'{name} comes within {distance:.2f} mm of {joint.words}:'
+                    f' {columns_hint(holder, joint.a, joint.b)}'
+                )
+        distance = keepout.distance(strip.shape)
+        if key != STRIP and distance < LIP_CLEARANCE:
+            yield f'{name} comes within {distance:.2f} mm of the connector strip: {columns_hint(holder)}'
 
 
 def check_strip(tree, islands, strip):
+    spine = f'the spine between {key_name(STRIP_KEY)} and the connector strip'
     for key, island in islands.items():
         if key != STRIP_KEY:
-            for name, shape in (('strip', strip.shape), ('spine', strip.spine)):
+            for name, shape in (('the connector strip', strip.shape), (spine, strip.spine)):
                 distance = shape.distance(island)
                 if too_close(distance):
-                    yield f'{name} within {distance:.2f} mm of island {key}'
+                    yield (
+                        f'{name} comes within {distance:.2f} mm of the island of {key_name(key)}:'
+                        f' {columns_hint(STRIP_KEY, key)}'
+                    )
     # the strip may touch the loops only through the spine
     off_spine = strip.off_spine()
     for joint in tree.joints:
@@ -1260,7 +1350,10 @@ def check_strip(tree, islands, strip):
             distance = strip.shape.distance(joint.shape)
             close = too_close(distance)
         if close:
-            yield f'strip within {distance:.2f} mm of {joint.name}'
+            yield (
+                f'the connector strip comes within {distance:.2f} mm of {joint.words}:'
+                f' {columns_hint(STRIP_KEY, joint.a, joint.b)}'
+            )
 
 
 def connector_room(tree, strip, outline):
@@ -1284,7 +1377,10 @@ def connector_room(tree, strip, outline):
 def check_connectors(tree, strip, outline):
     for name, room in connector_room(tree, strip, outline).items():
         if too_close(room + EDGE_GAP, EDGE_GAP):  # the layout moves keys until the room is 0, not past it
-            yield f'{name} pads within {room + EDGE_GAP:.2f} mm of the board edge'
+            yield (
+                f"the pads of the connector {name} come within {room + EDGE_GAP:.2f} mm of the board's edge:"
+                f' {columns_hint(STRIP_KEY)}'
+            )
 
 
 # ---------------------------------------------------------------- the layout
@@ -1364,21 +1460,23 @@ def joint_report(joint):
     return line
 
 
-def print_report(side, tree, strip, outline, problems):
+def print_report(document, tree, strip, outline):
     print(
-        f'== {side}: outline {outline.bounds}, area {outline.area:.0f} mm2; '
+        f"== {document['side']}: outline {outline.bounds}, area {outline.area:.0f} mm2; "
         f'strip c3r4-local x {strip.c2_end:.2f} (c2 end)..{strip.c4_end:.2f} (c4 end), '
         f'y {strip.south:.2f}..{STRIP_NORTH:.2f}'
     )
     for joint in tree.joints:
         print(joint_report(joint))
-    for problem in problems:
+    kappa = document['front_kappa']
+    print(f'front  in front of the bottom row: kappa {kappa:.4f} (radius {1 / kappa:.1f} mm)')
+    for problem in document['problems']:
         print('  PROBLEM', problem)
 
 
 def shape_board(tree, turn=np.eye(4)):
     """Shape the joints, the strip and the lips of a board, and its outline: strip, lips, islands, outline and its
-    rings. turn: where the strip lies in the case (strip_turn), which the flat board does not depend on.
+    rings. turn: where the strip lies in the case (strip_turns), which the flat board does not depend on.
     """
     slots = shape_joints(tree) + spine_slots(tree)
     islands = {key: tree.island(key) for key in tree.frames}
@@ -1395,30 +1493,37 @@ def shape_board(tree, turn=np.eye(4)):
     return strip, lips, islands, outline, outline_rings
 
 
-def build(side):
-    cuts, cut_problems = island_cuts()
-    tree = KeyTree(side, made_plates(), made_pairs(), cut_rectangles(cuts, side))
-    strip, lips, islands, outline, outline_rings = shape_board(tree, strip_turn(side))
-
+def checked_board(tree, turn, found=()):
+    """Shape a board (shape_board) and check it: its layout document (layout_document), whose problems are those
+    `found` and all that keeps the board from being made but a neck or bridge that bends too tightly (check_bends);
+    and its strip and outline. turn: where the strip lies in the case (strip_turns).
+    """
+    strip, lips, islands, outline, outline_rings = shape_board(tree, turn)
     problems = [
-        *cut_problems,
+        *found,
         *check_islands(tree, islands),
         *check_joints(tree, islands),
         *check_lips(tree, islands, strip, lips),
         *check_strip(tree, islands, strip),
         *check_connectors(tree, strip, outline),
         *check_outline(outline),
-        *check_bends(tree),
     ]
+    document = layout_document(tree.side, tree, strip, lips, outline_rings, problems)
+    document['problems'].extend(check_front_bend(document))
+    return document, strip, outline
+
+
+def build(side):
+    cuts, cut_problems = island_cuts()
+    tree = KeyTree(side, made_plates(), made_pairs(), cut_rectangles(cuts, side))
     for joint in tree.joints:  # for the report: how much the case and the board may be off by at each neck
         if joint.kind == 'neck':
             joint.info['fit'] = neck_bend(tree.frames[joint.a], tree.frames[joint.b])[0].fit_range(BEND_MAX)
-    document = layout_document(side, tree, strip, lips, outline_rings, problems)
-    problems += check_front_bend(document)
+    document, strip, outline = checked_board(tree, made_strip_turns()[side], [*cut_problems, *check_bends(tree)])
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)
-    print_report(side, tree, strip, outline, problems)
-    return problems, tightest_bend(tree)
+    print_report(document, tree, strip, outline)
+    return document['problems'], tightest_bend(tree)
 
 
 # ---------------------------------------------------------------- strip connectors

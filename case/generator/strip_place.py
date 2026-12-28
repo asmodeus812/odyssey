@@ -101,8 +101,18 @@ def best_turn(layout, hinge_y, front_y):
     return turn_of(np.round(found.x, 3), hinge)
 
 
-def front_bend(layout):
-    """The tightest that the board bends in front of the bottom row, rad/mm: all but the sharpest corners (SHARP)."""
+def front_bend(layout, most):
+    """How the board bends in front of the bottom row, as one piece: the tightest, rad/mm, all but its sharpest corners
+    (SHARP); and the loops (their keys a and b) that hold a point of it which bends more than `most`.
+    """
     board = bent_front(layout)
-    bends = board.bends()[board.loose_nodes()]
-    return float(np.quantile(bends[np.isfinite(bends)], 1 - SHARP))
+    loose = board.loose_nodes()
+    bends = board.bends()[loose]
+    bent = np.isfinite(bends)
+    tight = shapely.points(board.nodes[loose][bent & (bends > most)])
+    loops = [
+        (joint['A'], joint['B'])
+        for joint in layout['joints']
+        if joint['kind'] == 'loop' and shapely.dwithin(shapely.LineString(joint['path']), tight, joint['wid'] / 2).any()
+    ]
+    return float(np.quantile(bends[bent], 1 - SHARP)), loops
