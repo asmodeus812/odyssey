@@ -142,6 +142,32 @@ def moved(frames, offset):
     return [shift(*offset) @ frame for frame in frames]
 
 
+def column_x(column, frames, before, frames_before):
+    """Where a column built at x = 0 (frames) stands across the desk: its caps COLUMN_GAP from those of its neighbour
+    toward the E column (before, placed), its home seat SPACING from that neighbour's. Stops, naming both columns, if
+    no place there gives that gap.
+    """
+    side = np.sign(column - before)
+    near, far = (frames_before[HOME][0, 3] + side * spacing for spacing in SPACING)
+
+    def short(x):
+        return columns_gap(column, moved(frames, (x, 0, 0)), before, frames_before) - COLUMN_GAP[column]
+
+    names = geom.COLUMN_NAMES[column], COLUMN_GAP[column], geom.COLUMN_NAMES[before]
+    if short(near) > 0:
+        problem = 'the keycaps of the %s stay more than its column_gap of %g mm from those of the %s even with their' \
+                  ' home keys %g mm apart: set the well.height and well.roll of the two nearer to each other' % (
+                      *names, SPACING[0])
+    elif short(far) < 0:
+        problem = 'the keycaps of the %s come closer than its column_gap of %g mm to those of the %s even with their' \
+                  ' home keys %g mm apart: set the well.splay of the two nearer to each other' % (*names, SPACING[1])
+    else:
+        problem = None
+    if problem:
+        sys.exit('layout: ' + problem)
+    return brentq(short, near, far, xtol=1e-4)
+
+
 def placed_columns():
     """Every column's frames in the layout's axes, the columns side by side at their column gaps: outward from the E
     column, then all moved to ORIGIN.
@@ -150,13 +176,8 @@ def placed_columns():
     for outward in (range(MIDDLE + 1, len(COLUMNS)), range(MIDDLE - 1, -1, -1)):
         for column in outward:
             before = column - 1 if column > MIDDLE else column + 1
-            side, frames, at = np.sign(column - before), columns[column], columns[before][HOME][0, 3]
-
-            def short(x):
-                return columns_gap(column, moved(frames, (x, 0, 0)), before, columns[before]) - COLUMN_GAP[column]
-
-            x = brentq(short, *(at + side * spacing for spacing in SPACING), xtol=1e-4)
-            columns[column] = moved(frames, (x, 0, 0))
+            x = column_x(column, columns[column], before, columns[before])
+            columns[column] = moved(columns[column], (x, 0, 0))
     return {
         geom.key_id(column, row): frame
         for column, frames in columns.items()
