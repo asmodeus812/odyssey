@@ -3,7 +3,7 @@
 Every column is built on its own, from its home key (the A row):
 - The home key turns by splay about the desk's z (above 0: the column's back end toward the pinky), then by roll about
   its own y, front to back (above 0: the column's thumb side higher), then by tilt about its own x, across (above 0:
-  its top faces toward you). Its seat is offset back and height up, in the axes that all columns share.
+  its top faces toward you). Its seat is offset back and height up from ORIGIN, in the case's axes.
 - The other keys stand square on one circle about the home key's x axis, its centre on the home key's normal: each key
   turned curve degrees from its neighbour, the seats of neighbours one chord apart. The inner column is flat: its keys
   lie on the straight line along its home key's y, all turned alike.
@@ -12,9 +12,9 @@ Then the columns are placed side by side: the E column where it stands, each oth
 (along x) until its least cap gap to its neighbour on the E column's side is its column_gap.
 
 A seat is the top of the plate on the switch's axis. Gaps are between the real caps of well_keycap_profile, along the
-whole press (envelopes.well_cap). Then the whole well moves, without turning, so that the R column's bottom key sits
-at ANCHOR: the thumb keys hang on it (thumbs.py), and the palm rest on them, so they stay where they are whatever the
-[well] settings.
+whole press (envelopes.well_cap). So a setting moves its own column, and through the gaps the columns beyond it, only
+across the desk. The thumb keys are laid out from a place of their own (thumbs.py BASE), and the palm rest from them:
+no [well] setting moves them.
 
 Stops, naming the keys, if the caps of two keys would be closer than the profile's least gap or the parts below their
 plates closer than envelopes.MIN_SOCKET_GAP. odyssey.py checks the board's bends on the keys placed here.
@@ -45,17 +45,17 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pcb', 'well'))
 import envelopes  # noqa: E402  the real caps and the gaps between them
 import geom  # noqa: E402  the key-well board: the columns left out, its bridges, how keys are named
 
-COLUMNS = range(7)  # outer, Q, W, E, R, T, inner
+COLUMNS = geom.COLUMNS  # outer, Q, W, E, R, T, inner
 ROWS = (5, 5, 5, 5, 5, 4, 3)  # keys of each column, from the number row down: the boards and the firmware fix them
 HOME = 2  # the A row
 MIDDLE = 3  # the E column: it stands where its offset and height put it
 INNER = 6  # the flat column
 CURVED = [column for column in COLUMNS if column != INNER]  # the columns of WELL_CURVE
 SPACED = [column for column in COLUMNS if column != MIDDLE]  # the columns of WELL_COLUMN_GAP
-BOTTOM_R = 'c4r4'  # the R column's bottom key: thumbs.py hangs the thumb keys on it
-# mm: where BOTTOM_R's seat is, in the layout's axes (z = FLOOR_Z of case/source/holders/holders.py is the case's
-# floor): the thumb keys, and with them the palm rest, are laid out around this place
-ANCHOR = (16.343, -9.902, 27.262)
+# mm, in the layout's axes (z = FLOOR_Z of case/source/holders/holders.py is the case's floor): where the E column's
+# home seat is at offset 0 and height 0. With the default [well], it puts the R column beside the thumb keys (thumbs.py
+# BASE), and the lowest switch no lower than the thumb keys and the palm rest are built for (holders.key_lift)
+ORIGIN = (0.891, 31.318, 10.543)
 SPACING = (12.0, 30.0)  # mm: neighbouring seats, and neighbouring columns, are looked for this far apart
 NEAR = 40.0  # mm: keys whose seats are further apart than this can't touch (a cap is less than 20 mm across)
 
@@ -88,7 +88,9 @@ def turn_x(degrees):
 
 
 def home_frame(column):
-    """The column's home key, with its seat at x = 0: splay, then roll, then tilt (the module's docstring)."""
+    """The column's home key, with its seat at x = 0: splay, then roll, then tilt (the module's docstring), from the E
+    column's home seat at offset 0 and height 0.
+    """
     frame = shift(0.0, OFFSET[column], HEIGHT[column])
     turn = (SPLAY[column], -ROLL[column], TILT[column])  # roll turns about y, the thumb side (+x) up
     frame[:3, :3] = Rotation.from_euler('ZYX', turn, degrees=True).as_matrix()
@@ -141,7 +143,9 @@ def moved(frames, offset):
 
 
 def placed_columns():
-    """Every column's frames, the columns side by side at their column gaps: outward from the E column."""
+    """Every column's frames in the layout's axes, the columns side by side at their column gaps: outward from the E
+    column, then all moved to ORIGIN.
+    """
     columns = {column: built_column(column) for column in COLUMNS}
     for outward in (range(MIDDLE + 1, len(COLUMNS)), range(MIDDLE - 1, -1, -1)):
         for column in outward:
@@ -153,13 +157,11 @@ def placed_columns():
 
             x = brentq(short, *(at + side * spacing for spacing in SPACING), xtol=1e-4)
             columns[column] = moved(frames, (x, 0, 0))
-    return {geom.key_id(column, row): frame for column, frames in columns.items() for row, frame in enumerate(frames)}
-
-
-def anchored(frames):
-    """The well moved without turning so that BOTTOM_R's seat is at ANCHOR."""
-    offset = np.asarray(ANCHOR) - frames[BOTTOM_R][:3, 3]
-    return {key: shift(*offset) @ frame for key, frame in frames.items()}
+    return {
+        geom.key_id(column, row): frame
+        for column, frames in columns.items()
+        for row, frame in enumerate(moved(frames, ORIGIN))
+    }
 
 
 def rooms(a, frame_a, b, frame_b):
@@ -268,7 +270,7 @@ def board_order(key):
 
 def main():
     target = sys.argv[1]
-    frames = anchored(placed_columns())
+    frames = placed_columns()
     check_touching(frames)
     keys = []
     for key in sorted(frames, key=board_order):
@@ -288,7 +290,8 @@ def main():
         layout['bridges'] = pairs
     for pair, usual in zip(pairs, geom.BRIDGES):
         if pair != usual:
-            print('bridges: the key-well board is joined %s, not %s' % (geom.strip_name(*pair), geom.strip_name(*usual)))
+            names = geom.strip_name(*pair), geom.strip_name(*usual)
+            print('bridges: the key-well board is joined %s, not %s' % names)
     with open(target, 'w') as f:
         json.dump(layout, f, indent=1)
 
