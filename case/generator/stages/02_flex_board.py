@@ -167,8 +167,8 @@ BOARD_PIECES = BOARD_KEYS | {
 # What the case holds of a board is flat: the keys' islands and the clips' lips in the keys' planes, and the strip with
 # the well board's connectors in its own. Each neck, bridge and arm is a strip that bends along its curve, and each of its
 # two keys has half of it.
-# The rest is loose: small corners beside the strips, and one joint, the plate that joins the W, E and R columns' bottom
-# keys to that strip (board_layouts.BentBoard).
+# The rest is loose: small corners beside the strips, and one joint, the plate that joins the Q, W, E and R columns'
+# bottom keys to that strip (board_layouts.BentBoard).
 STRIP_STEP = 0.5  # mm along a strip between its solid's cross sections
 LOOSE_STEP = 0.5  # mm between the points of a loose part's solid
 JOIN = 0.05  # mm that a loose part's solid reaches into the board around it, so that no film is left between them

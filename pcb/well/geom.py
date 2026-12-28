@@ -7,8 +7,8 @@ each key, parallel to the key's plate and 5 mm below it. Narrow joints connect t
 bending:
 
   neck     between two keys in a column; an S-neck where one key lies below the other's plane
-  bridge   a short link between two columns at nearly the same height: c0 to c1, c1 to c2, c4 to c5
-  loop     a U in front of the bottom row, for columns at different heights: c2 to c3, c3 to c4
+  bridge   a short link between two columns at nearly the same height: c0 to c1, c4 to c5
+  loop     a U in front of the bottom row, from c3r4 to c1, c2 and c4 (LOOPS)
   arm      an L from c6 to c5
 
 The outer column (c0) and the inner column (c6) can be left out, as in the case: OUTER=0 and INNER=1 in the environment
@@ -16,9 +16,10 @@ are odyssey.toml's outer_column = false and inner_column = true. The board then 
 of it, and what is on the connectors' pins, stays the same.
 
 In front of c2 and c3 is a strip for the connectors J1 and J2. On the flat board it is straight in front of the island
-of c3r4, and a piece called the spine connects them. In the case it is a flat piece of its own, which lies where the
-board between it and the bottom row bends the least (case/generator/strip_place.py). A notch on each side of the
-spine keeps the loops out of the key well's floor, and a slot toward c4 lets that loop bend over its whole length.
+of c3r4, and a piece called the spine connects them. The loops and the spine are one plate in front of the bottom row,
+which joins the bottom keys of c1 to c4 to the strip. In the case the strip is a flat piece of its own, which lies where
+that plate bends the least (case/generator/strip_place.py). A notch on each side of the spine keeps the loops out of
+the key well's floor, and a slot toward c4 lets that loop bend over its whole length.
 
 To find the flat shape, the islands are unfolded one after the other, starting from c5r3. A neck gets
 the length that bends it the least (flex_layout.least_bend): the switches hold both its ends flat, and
@@ -114,7 +115,6 @@ BRIDGE_C4_C5_WIDTH = 12.5  # carries the c5 / c6 nets to the c3 strip
 # (keyframes.json, `bridges`): the board and all that is made from it take them from there (layout_pairs).
 BRIDGES = {
     ('c5r3', 'c4r3'): BRIDGE_C4_C5_WIDTH,
-    ('c2r4', 'c1r3'): BRIDGE_WIDTH,
     ('c1r2', 'c0r2'): BRIDGE_WIDTH,
 }
 BRIDGE_PLACES = 0.5  # mm between the places along a key's side that a bridge may leave it at (bridge_places)
@@ -122,15 +122,15 @@ BRIDGE_GAIN = 0.02  # rad/mm: how much less a bridge must bend between other key
 ARM_WIDTH = 3.8  # for 8 tracks, as the thumb board's arm: narrow bends and twists easily
 # The arm leaves c5r3 as near its front as the ear allows: a slot between them
 ARM_Y = EAR_NORTH + SLOT_BUFFER + ARM_WIDTH / 2
-# from the bottom row's islands to the middle of a loop's front: of c3r4's with c2r4, and with c4r4
-LOOP_DEPTH = {'c2r4': 8.0, 'c4r4': 8.5}
-LOOP_BACK = 5.5  # and to the middle of its back, so that the loop starts close to the islands
-# a loop's leg is this far from the middle of its key
-LOOP_LEG_X = {
-    'c2r4': 5.5,  # at the far side: a longer c2-c3 bar
-    'c3r4': 2.5,
-    'c4r4': 2.5,  # close in, as the case's wall is near
+# The loops, from key a, which the board has placed already, to key b, in the order the board unfolds them: from the
+# bottom row's islands to the middle of the loop's front, mm; and how far its legs are from the middle of a and of b,
+# mm, on the side away from the other key (below 0: toward it)
+LOOPS = {
+    ('c4r4', 'c3r4'): (8.5, 2.5, 2.5),  # c4's leg close in, as the case's wall is near
+    ('c3r4', 'c2r4'): (8.0, 2.5, 5.5),  # c2's at the far side: a longer c2-c3 bar
+    ('c3r4', 'c1r4'): (8.0, 2.5, -5.5),  # c1's toward c3: it passes in front of c2, between its island and the strip
 }
+LOOP_BACK = 5.5  # from the islands to the middle of every loop's back, so that the loop starts close to them
 
 RELIEF_DEPTH = 1.6  # of the slots beside the end of a bridge (bridge_root): the most of it that is free there
 EDGE_GAP = 0.3  # from a pad to the board's edge: the boards' min_copper_edge_clearance (gen_well.py), as DRC checks
@@ -263,11 +263,9 @@ class KeyTree:
     def unfold_keys(self):
         self.add_column(5, 3)
         self.join_column(5, 4)
-        self.add_loop('c4r4', 'c3r4')
-        self.add_column(3, 4)
-        self.add_loop('c3r4', 'c2r4')
-        self.add_column(2, 4)
-        self.join_column(2, 1)
+        for a, b in LOOPS:
+            self.add_loop(a, b)
+            self.add_column(int(b[1]), int(b[3]))
         if self.rows[0]:
             self.join_column(1, 0)
         if self.rows[6]:
@@ -647,8 +645,8 @@ def check_front_bend(layout):
     if kappa > BOARD_BENDS['tight']:
         yield (
             f'the key-well board bends to a radius of {1 / kappa:.1f} mm between the bottom row and its connectors, but'
-            f' {1 / BOARD_BENDS["tight"]:.1f} mm is the least: the bottom keys of the W, E and R columns lie at too'
-            ' different heights: change well.height, well.tilt or well.curve of these columns'
+            f' {1 / BOARD_BENDS["tight"]:.1f} mm is the least: the bottom keys of the Q, W, E and R columns lie at'
+            ' too different heights: change well.height, well.tilt or well.curve of these columns'
         )
 
 
@@ -782,15 +780,17 @@ def strip_along(path, width):
     return LineString(path).buffer(width / 2, cap_style=2, join_style=2)
 
 
-def loop_leg_x(tree, key, other):
-    """x of a loop's leg, on the side of its key away from the other key."""
-    return -tree.x_sign(key, other) * LOOP_LEG_X[key]
+def loop_leg_x(tree, loop, key):
+    """x of a loop's leg in the axes of one of its keys (LOOPS)."""
+    a, b = loop
+    other, leg = (b, LOOPS[loop][1]) if key == a else (a, LOOPS[loop][2])
+    return -tree.x_sign(key, other) * leg
 
 
 def shape_loop(tree, joint):
     """A U: out from the front of island a, across, and back into island b."""
-    x_a = loop_leg_x(tree, joint.a, joint.b)
-    x_b = tree.x_sign(joint.a, joint.b) * LOOP_LEG_X[joint.b]
+    loop = joint.a, joint.b
+    x_a, x_b = (loop_leg_x(tree, loop, key) for key in loop)
     root = ISLAND_SOUTH + OVERLAP
 
     def path_at(depth):
@@ -800,7 +800,7 @@ def shape_loop(tree, joint):
             tree.poses[joint.b]([(x_b, bar), (x_b, root)]),
         ]
 
-    path = path_at(LOOP_DEPTH[joint.a if joint.b == STRIP_KEY else joint.b])
+    path = path_at(LOOPS[loop][0])
     joint.info.update(path=path.tolist(), flat_len=float(LineString(path).length))
     joint.shape = strip_along(path, BRIDGE_WIDTH).union(strip_along(path_at(LOOP_BACK), BRIDGE_WIDTH))
 
@@ -935,6 +935,7 @@ def strip_end_cut(tree, keep_clear, c4_sign):
 def bottom_lip_position(tree, strip, column):
     """Where a column's front lip is: the key, or the strip, and the middle of the edge in its axes."""
     key = key_id(column, tree.rows[column][-1])
+    loop = next((loop for loop in LOOPS if key in loop), None)
     x, y = 0.0, ISLAND_SOUTH
     if column in (2, 3):
         # on the strip's front edge
@@ -942,10 +943,10 @@ def bottom_lip_position(tree, strip, column):
         key = STRIP
         x = float(tree.poses[STRIP_KEY].inv(centre)[0][0])
         y = strip.south
-    elif column == 4:
-        # on the loop
-        x = loop_leg_x(tree, key, 'c3r4')
-        y = ISLAND_SOUTH - LOOP_DEPTH[key] - BRIDGE_WIDTH / 2
+    elif loop:
+        # on its loop's front, in front of its leg
+        x = loop_leg_x(tree, loop, key)
+        y = ISLAND_SOUTH - LOOPS[loop][0] - BRIDGE_WIDTH / 2
     elif column == 6:
         # beside the arm
         x = c6_lip_x(tree, key)[1]

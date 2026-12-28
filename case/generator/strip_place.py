@@ -1,8 +1,8 @@
 """Where the strip with the well board's connectors lies in the case, and how the board in front of the bottom row
 bends.
 
-The strip only has to be flat. It joins the bottom keys of the W, E and R columns, which lie at different heights and
-tilts: so it lies where that bends the board the least and pulls it the least longer or shorter, a little nearer the
+The strip only has to be flat. It joins the bottom keys of the Q, W, E and R columns, which lie at different heights
+and tilts: so it lies where that bends the board the least and pulls it the least longer or shorter, a little nearer the
 top of the case, whose clips hold it, than that. The board between those keys and the strip is one loose piece: it
 takes the shape that bends it the least (board_layouts.BentBoard).
 """
