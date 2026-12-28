@@ -39,10 +39,11 @@ upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front
 
 [well]
 # The key well, column by column: outer (the column outside Q: Tab, Shift), q, w, e, r, t, and inner (the keys beside 5,
-# T and G). The defaults are the key well of the Advantage 360, measured: a start, to tune to your hand. Only the Q
-# column sits further forward, so that the key-well board can bend between it and the W column. Each value says where
-# the column is, not how far it moves; a column left out of a table keeps its default. Moved keys need new boards:
-# apply a change as one in [layout].
+# T and G). The defaults are the key well of the Advantage 360, measured: a start, to tune to your hand. Two things
+# differ: the Q column sits further forward, so that the key-well board can bend between it and the W column, and the
+# inner column is flat, its keycaps 1 mm from the T column's, as the switch holders below them need. Each value says
+# where the column is, not how far it moves; a column left out of a table keeps its default. Moved keys need new
+# boards: apply a change as one in [layout].
 # A column is a circle. Its home key (the A row) is placed by tilt, roll, splay, offset and height; the other keys stand
 # square on the circle, each turned by curve from the one before, their keycaps row_gap apart where they come closest.
 # Then the columns stand side by side, column_gap apart. The gaps are between the real keycaps (well_keycap_profile),

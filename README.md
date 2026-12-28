@@ -137,10 +137,11 @@ To leave out the outer column or add the inner one, see [Columns](#columns) in t
 
 #### Key well
 
-**The default key well is the Advantage 360's, measured: a start, to tune to your hand.** Only the Q column sits further
-forward, so that the key-well board can bend between it and the W column. Each setting of `[well]` has one value per
-column: `outer` (the column outside Q: Tab, Shift), `q`, `w`, `e`, `r`, `t` and `inner` (the keys beside 5, T and G). A
-column left out keeps its default. Each value says where the column is, not how far it moves:
+**The default key well is the Advantage 360's, measured: a start, to tune to your hand.** Two things differ: the Q
+column sits further forward, so that the key-well board can bend between it and the W column, and the inner column is
+flat, its keycaps 1 mm from the T column's, as the switch holders below them need. Each setting of `[well]` has one
+value per column: `outer` (the column outside Q: Tab, Shift), `q`, `w`, `e`, `r`, `t` and `inner` (the keys beside 5, T
+and G). A column left out keeps its default. Each value says where the column is, not how far it moves:
 
 ```toml
 [well]
