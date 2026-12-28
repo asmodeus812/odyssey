@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+The key well is set column by column. The keys move: you need new key-well boards and a new case.
+
+### Changed
+
+- A new section `[well]` sets each column of the key well: `curve`, `tilt`, `roll`, `splay`, `offset`, `height`,
+  `row_gap` and `column_gap`, one value per column. Each value says where the column is. The defaults are the key well
+  of the Advantage 360, measured; only the Q column sits further forward, so that the key-well board can bend between it
+  and the W column.
+- The thumb keys and the palm rest stay where 1.4.2 has them: the `[well]` settings don't move them.
+- The inner column is flat.
+- The gaps are always between the real keycaps of `well_keycap_profile`, from its least gap up.
+
+### Removed
+
+- `[hand]` (`tightness` and the finger sizes) and `build fit`.
+- In `[layout]`: `roll_c4`, `roll_c5`, `c6_counter_roll`, `pinky_stagger`, `pinky_number_row_back`, `well_row_gap` and
+  `well_column_gap`. Delete them from your `odyssey.toml`.
+- The case between the pinky columns' number row and Q row, which only `pinky_number_row_back` made.
+
 ## 1.4.2 - 2026-12-25
 
 Nothing to print or order again: with the settings in `odyssey.toml` the keys stay where 1.4.1 puts them.
