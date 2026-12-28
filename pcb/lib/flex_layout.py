@@ -232,10 +232,8 @@ def float_points(points):
 # In the strip's plane: u along it from its first end, v up from the first island; it starts at (0, 0) heading along u.
 ELASTICA_STEPS = 16  # steps along a strip (Runge-Kutta): within 0.0003 rad/mm of a fine solution
 ELASTICA_GRID = 12  # lengths tried at once, in each narrower round
-LEAST_BEND_CLOSE = 2e-5  # rad/mm: least_bend narrows until the best length's neighbours bend within this of it
-# mm: or until they are this close to it. Then a neighbour that still bends otherwise has a shape of its own: the
-# strip's shape jumps to another there, and the best is the least of its own shape
-LEAST_BEND_SPAN = 1e-6
+LEAST_BEND_CLOSE = 2e-5  # rad/mm: least_bend narrows until the best length's neighbours bend within this of it,
+LEAST_BEND_SPAN = 1e-6  # mm: or lie within this of each other, where the strip's shape jumps to another beside the best
 LEAST_BEND_ROUNDS = 24
 BEAM_TURN = 0.35  # rad: the most that a strip's ends turn from the line between them as a slightly bent beam's do
 STRAIGHT = 1e-6  # rad/mm: a strip that would bend less than this as a slightly bent beam is straight
