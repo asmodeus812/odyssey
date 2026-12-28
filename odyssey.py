@@ -1128,11 +1128,10 @@ def missing_requirements(stages, py, low_memory):
         modules = ', '.join(missing_modules(PY_MODULES))
         hint = 'Python packages %s for %s (%s)' % (modules, py, INSTALL)
         need(not modules, hint)
+        need(has_flatpak('org.blender.Blender'), BLENDER)
     if 'renders' in stages:
         hint = 'Python package pillow for %s (%s)' % (py, INSTALL)
         need(not missing_modules(['PIL']), hint)
-    if 'models' in stages:
-        need(has_flatpak('org.blender.Blender'), BLENDER)
     if {'pcb', 'assembly'} & set(stages):
         need(has_flatpak('org.kicad.KiCad'), 'KiCad 10 flatpak (flatpak install flathub org.kicad.KiCad)')
         need(has('flock'), 'flock (util-linux)')
