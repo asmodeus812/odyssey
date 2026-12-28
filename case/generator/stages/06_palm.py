@@ -964,14 +964,14 @@ lift_slope_corner = key_to_world(SLOPE_U2, np.array([[-9.0, 9.0, 0.0]]))[0, :2]
 
 
 def outermost_edge():
-    """The outer edge of the outermost column's opening: its corners, from front to back."""
-    if OUTER_COLUMN:  # c0's runs straight back, as the outline does
-        edge = np.array([[main_opening.bounds[0], 0.0]])
-    else:  # c1's leans a little, as its keys do
-        corners = np.asarray(column_openings[OUTER_COL].exterior.coords)
-        a, b = corners[:-1], corners[1:]
-        is_side = (np.abs(b - a)[:, 1] > np.abs(b - a)[:, 0]) & (a[:, 0] < column_openings[OUTER_COL].centroid.x)
-        edge = np.vstack([a[is_side], b[is_side]])
+    """The outer edge of the outermost column's opening (c0's, or c1's without the outer column): its corners, from
+    front to back. It leans as the column's keys do (well.splay), so the lip beside every key of the column is on it,
+    not only beside the key that reaches farthest out.
+    """
+    corners = np.asarray(column_openings[OUTER_COL].exterior.coords)
+    a, b = corners[:-1], corners[1:]
+    is_side = (np.abs(b - a)[:, 1] > np.abs(b - a)[:, 0]) & (a[:, 0] < column_openings[OUTER_COL].centroid.x)
+    edge = np.vstack([a[is_side], b[is_side]])
     return edge[np.argsort(edge[:, 1])]
 
 
