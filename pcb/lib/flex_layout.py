@@ -233,6 +233,9 @@ def float_points(points):
 ELASTICA_STEPS = 16  # steps along a strip (Runge-Kutta): within 0.0003 rad/mm of a fine solution
 ELASTICA_GRID = 12  # lengths tried at once, in each narrower round
 LEAST_BEND_CLOSE = 2e-5  # rad/mm: least_bend narrows until the best length's neighbours bend within this of it
+# mm: or until they are this close to it. Then a neighbour that still bends otherwise has a shape of its own: the
+# strip's shape jumps to another there, and the best is the least of its own shape
+LEAST_BEND_SPAN = 1e-6
 LEAST_BEND_ROUNDS = 24
 BEAM_TURN = 0.35  # rad: the most that a strip's ends turn from the line between them as a slightly bent beam's do
 STRAIGHT = 1e-6  # rad/mm: a strip that would bend less than this as a slightly bent beam is straight
@@ -305,7 +308,8 @@ def least_bend(end, turn):
     shape; then narrower around the best, each from the shape at the nearest length tried, until the best's neighbours
     bend within LEAST_BEND_CLOSE of it. A strip may take more than one shape: the one that bends the least counts. The
     best must lie inside the lengths tried, else they reach further. A length beside the best that finds no shape lies
-    inside them: the lengths narrow around the best, so that those near it start from its shape.
+    inside them: the lengths narrow around the best, so that those near it start from its shape. Where the shape jumps
+    to another beside the best, they narrow until they are LEAST_BEND_SPAN apart.
     """
     end = np.asarray(end, float)
     straight = float(np.hypot(*end))
@@ -324,8 +328,12 @@ def least_bend(end, turn):
             low, high = straight + (lengths[best] - straight) / 16, lengths[min(best + 1, last)]
         elif best == last:  # reach further
             low, high = lengths[max(best - 1, 0)], straight + 4 * (lengths[best] - straight)
-        # its neighbours bend within LEAST_BEND_CLOSE of it: one neighbour where it is the straight line
-        elif tightest[max(best - 1, 0) : best + 2].max() - tightest[best] < LEAST_BEND_CLOSE:
+        # its neighbours bend within LEAST_BEND_CLOSE of it, or lie within LEAST_BEND_SPAN of it: one neighbour where it
+        # is the straight line
+        elif (
+            tightest[max(best - 1, 0) : best + 2].max() - tightest[best] < LEAST_BEND_CLOSE
+            or lengths[best + 1] - lengths[max(best - 1, 0)] < LEAST_BEND_SPAN
+        ):
             break
         else:
             low, high = lengths[max(best - 1, 0)], lengths[best + 1]
