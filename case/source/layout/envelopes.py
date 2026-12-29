@@ -148,6 +148,16 @@ def well_cap(key):
     return real_cap(int(key[3]), width=key_width(key))
 
 
+def well_keytop(key):
+    """The top of a well key's real cap, not pressed, in the key's axes: how high above the plate it reaches, and how
+    far each side of the top is from the middle (the profile's top, as wide as the cap).
+    """
+    row, width = int(key[3]), key_width(key)
+    top = keycaps.PROFILES[WELL_PROFILE]['rows'][keycaps.PROFILES[WELL_PROFILE]['well_rows'][row]]['top']
+    height = keycaps.cap_points(WELL_PROFILE, row, width=width)[:, 2].max()
+    return float(height), top[0] + keycaps.half_extra(width)
+
+
 def well_key(key, frame):
     """The solids of a key of the well, by its name, with its real cap."""
     return KeySolids(frame, cap=well_cap(key), width=key_width(key))

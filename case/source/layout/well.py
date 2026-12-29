@@ -3,7 +3,11 @@
 Every column is built on its own, from its home key (the A row):
 - The home key turns by splay about the desk's z (above 0: the column's back end toward the pinky), then by roll about
   its own y, front to back (above 0: the column's thumb side higher), then by tilt about its own x, across (above 0:
-  its top faces toward you). Its seat is offset back and height up from ORIGIN, in the case's axes.
+  its top faces toward you). Then two points of its keytop place it (keytop): its middle is offset back from ORIGIN,
+  and the middle of its side toward the E column height up from it, in the case's axes. Both lie on the key's x axis
+  through the keytop: tilt turns about that axis and splay leaves its slope, so tilt and splay turn the key about the
+  middle of its keytop, roll about that side (the E column's: about the middle), and none of them changes offset or
+  height.
 - The other keys stand square on one circle about the home key's x axis, its centre on the home key's normal: each key
   turned curve degrees from its neighbour, the seats of neighbours one chord apart. The inner column is flat: its keys
   lie on the straight line along its home key's y, all turned alike.
@@ -52,11 +56,14 @@ HOME = 2  # the A row
 BOTTOM = len(geom.ROW_NAMES) - 1  # the bottom row
 MIDDLE = 3  # the E column: it stands where its offset and height put it
 INNER = 6  # the flat column
-# mm, in the layout's axes (z = FLOOR_Z of case/source/holders/holders.py is the case's floor): where the E column's
-# home seat is at offset 0 and height 0. With the default [well], it puts the R column beside the thumb keys (thumbs.py
-# BASE), and the lowest switch no lower than the thumb keys and the palm rest are built for (holders.key_lift)
-ORIGIN = (0.891, 31.318, 10.543)
-SPACING = (12.0, 30.0)  # mm: neighbouring seats, and neighbouring columns, are looked for this far apart
+# mm, in the layout's axes (z = FLOOR_Z of case/source/holders/holders.py is the case's floor): where the middle of
+# the E column's home keytop is at offset 0 and height 0. With the default [well], it puts the R column beside the
+# thumb keys (thumbs.py BASE), and the lowest switch no lower than the thumb keys and the palm rest are built for
+# (holders.key_lift)
+ORIGIN = (-3.191, 31.224, 24.774)
+# mm: neighbouring seats of a column, and the middles of neighbouring columns' home keytops, are looked for this far
+# apart
+SPACING = (12.0, 30.0)
 NEAR = 40.0  # mm: keys whose seats are further apart than this can't touch (a cap is less than 20 mm across)
 SOLVED_TO = 1e-4  # mm: how closely a chord or a column's place is found, far finer than a print shows
 
@@ -76,14 +83,31 @@ ROW_GAP = settings('WELL_ROW_GAP', COLUMNS)
 COLUMN_GAP = settings('WELL_COLUMN_GAP', COLUMNS)
 
 
-def home_frame(column):
-    """The column's home key, with its seat at x = 0: splay, then roll, then tilt (the module's docstring), from the E
-    column's home seat at offset 0 and height 0.
+def keytop(column):
+    """Two points of the column's home key, in its axes: the middle of its keytop (on the switch's axis, as high as the
+    real cap reaches, not pressed) and the middle of the keytop's side toward the E column, as high (the E column's:
+    the middle). Both lie on the key's x axis through the keytop.
     """
-    frame = shift(0.0, OFFSET[column], HEIGHT[column])
+    height, half = envelopes.well_keytop(geom.key_id(column, HOME))
+    return np.array([0.0, 0.0, height]), np.array([np.sign(MIDDLE - column) * half, 0.0, height])
+
+
+def home_frame(column):
+    """The column's home key, its keytop's middle at x = 0: turned by splay, roll and tilt (the module's docstring),
+    then moved until its keytop's middle is OFFSET back and its side toward the E column HEIGHT up, from where the E
+    column's keytop is at offset 0 and height 0.
+    """
     turn = (SPLAY[column], -ROLL[column], TILT[column])  # roll turns about y, the thumb side (+x) up
-    frame[:3, :3] = Rotation.from_euler('ZYX', turn, degrees=True).as_matrix()
+    rotation = Rotation.from_euler('ZYX', turn, degrees=True).as_matrix()
+    middle, side = (rotation @ point for point in keytop(column))
+    frame = shift(-middle[0], OFFSET[column] - middle[1], HEIGHT[column] - side[2])
+    frame[:3, :3] = rotation
     return frame
+
+
+def keytop_x(column, frames):
+    """How far across the desk the middle of a column's home keytop is."""
+    return (frames[HOME][:3, :3] @ keytop(column)[0] + frames[HOME][:3, 3])[0]
 
 
 def column_frames(column, chord):
@@ -133,11 +157,11 @@ def moved(frames, offset):
 
 def column_x(column, frames, before, frames_before):
     """Where a column built at x = 0 (frames) stands across the desk: its caps COLUMN_GAP from those of its neighbour
-    toward the E column (before, placed), its home seat SPACING from that neighbour's. Stops, naming both columns, if
-    no place there gives that gap.
+    toward the E column (before, placed), the middle of its home keytop SPACING from that neighbour's. Stops, naming
+    both columns, if no place there gives that gap.
     """
     side = np.sign(column - before)
-    near, far = (frames_before[HOME][0, 3] + side * spacing for spacing in SPACING)
+    near, far = (keytop_x(before, frames_before) + side * spacing for spacing in SPACING)
 
     def short(x):
         return columns_gap(column, moved(frames, (x, 0, 0)), before, frames_before) - COLUMN_GAP[column]
