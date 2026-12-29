@@ -22,12 +22,12 @@ the bottom keys of c1 to c4 to the strip. In the case the strip is a flat piece 
 that plate bends the least (case/generator/strip_place.py). A notch on each side of the spine keeps the loops out of
 the key well's floor, and a slot toward c4 lets that loop bend over its whole length.
 
-To find the flat shape, the islands are unfolded one after the other, starting from c5r3. A neck gets the length that
-bends it the least (flex_layout.least_bend): the switches hold both its ends flat, and a neck a little longer bows, one
-a little shorter pulls straight. Its bend is the tightest along that curve. Where a key lies below the plane of its
-neighbour in the column, the curve bends both ways, an S-neck. At the other joints one island may end up higher than
-the other, so the joint bends into an S. The layout file has each strip's curve (its `strip`), for the case and the 3D
-model.
+To find the flat shape, the islands are unfolded one after the other, starting from c5r3. A neck or a bridge is free
+from the first pads that hold it flat at each end (bare_depth), and gets the length between them that bends it the least
+(flex_layout.least_bend): a strip a little longer bows, one a little shorter pulls straight. Its bend is the tightest
+along that curve. Where a key lies below the plane of its neighbour in the column, the curve bends both ways, an S-neck.
+At the other joints one island may end up higher than the other, so the joint bends into an S. The layout file has
+each strip's curve (its `strip`), for the case and the 3D model.
 
 Flat coordinates, in mm: x to the right, y to the back ("north"), seen from the keycaps. KiCad's y
 is the other way round.
@@ -144,7 +144,7 @@ LOOPS = {
 LOOP_BACK = 5.5  # from the islands to the middle of every loop's back, so that the loop starts close to them
 LOOP_WIDTH = BRIDGE_WIDTH  # of a loop's bars: as wide as a bridge
 
-RELIEF_DEPTH = 1.6  # of the slots beside the end of a bridge (bridge_root): the most of it that is free there
+RELIEF_DEPTH = 1.6  # of the slots beside the end of a bridge (bridge_root): the most of a joint that is free there
 EDGE_GAP = 0.3  # from a pad to the board's edge: the boards' min_copper_edge_clearance (gen_well.py), as DRC checks
 CAP_PAD_REACH = 0.9  # from the middle of the 100 nF 1206 to the ends of its pads, across it
 
@@ -340,11 +340,12 @@ class KeyTree:
         return unfolded
 
     def add_neck(self, a, b):
-        """Lay key b flat beside a, so far that the neck between them has the length that bends it the least."""
+        """Lay key b flat beside a, so far that the neck between them has the length that bends it the least, between
+        the pads that hold its ends (neck_ends)."""
         frame_a, frame_b = self.frames[a], self.frames[b]
-        bend, a_frame = neck_bend(frame_a, frame_b)
-        north = 1.0 if position_in(frame_a, frame_b)[1] > 0 else -1.0
-        y_a, y_b = (ISLAND_NORTH, ISLAND_SOUTH) if north > 0 else (ISLAND_SOUTH, ISLAND_NORTH)
+        bend, a_frame = neck_bend(self.side, frame_a, frame_b)
+        back, front = neck_ends(self.side)
+        y_a, y_b = (back, front) if position_in(frame_a, frame_b)[1] > 0 else (front, back)
         unfolded = self.lay_apart(a, b, (0.0, y_a), (0.0, y_b), bend.length)
         info = {
             'h': float(unfolded[2, 3]),
@@ -355,8 +356,7 @@ class KeyTree:
             'bend_kappa': bend.kappa,
             'wid': NECK_WIDTH,
         }
-        front = a if np.array_equal(a_frame, np.eye(4)) else b  # neck_bend measures from the front key
-        info['strip'] = strip_record(bend, front, (0.0, ISLAND_NORTH), (0.0, 1.0))
+        info['strip'] = strip_record(bend, a if np.array_equal(a_frame, np.eye(4)) else b, (0.0, back), (0.0, 1.0))
         self.joints.append(Joint('neck', a, b, info))
 
     def add_column(self, column, start_row):
@@ -394,16 +394,15 @@ class KeyTree:
         return sign, y_a, across(y_a), np.linalg.inv(self.frames[a]) @ self.frames[b]
 
     def add_bridge(self, a, b, y_a, width):
-        """Add a bridge from the side of key a, at y_a, to key b (bridge_ends). Its length on the flat board is
-        that of a bridge free SPACING_FREE into both islands; how it bends, for the checks, the case and the 3D model,
-        is measured with what is free of it at each end.
+        """Add a bridge from the side of key a, at y_a, to key b (bridge_ends). It is free as far into both islands as
+        the pads that hold it leave (bridge_free); between those, the flat board gives it the length that bends it the
+        least, and that is how it bends, for the checks, the case and the 3D model.
         """
         sign, y_a, y_b, relative = self.bridge_ends(a, b, y_a, width)
-        spaced = bridge_bend(relative, sign, y_a, y_b, width, SPACING_FREE)
         free = bridge_free(self.side, sign, y_a, y_b, width)
         bend = bridge_bend(relative, sign, y_a, y_b, width, free)
-        edge_a, edge_b = (island_edge(sign), y_a), (island_edge(-sign), y_b)
-        unfolded = self.lay_apart(a, b, edge_a, edge_b, spaced.length - sum(SPACING_FREE))
+        held_a, held_b = bridge_held(sign, y_a, y_b, free)
+        unfolded = self.lay_apart(a, b, held_a, held_b, bend.length)
         info = {
             'h': float(unfolded[2, 3]),
             'dihedral': dihedral(self.frames[a], self.frames[b]),
@@ -416,7 +415,7 @@ class KeyTree:
             'bend_kappa': bend.kappa,
             'twist': math.degrees(bend.twist),
             'free': free,  # of its length, in a's island and in b's
-            'strip': strip_record(bend, a, (island_edge(sign) - sign * free[0], y_a), (sign, 0.0)),
+            'strip': strip_record(bend, a, held_a, (sign, 0.0)),
         }
         self.joints.append(Joint('bridge', a, b, info))
 
@@ -459,26 +458,30 @@ NECK_BENDS = {}  # neck_bend by where the back key is from the front one: the bo
 # necks again, and a column that moves as a whole keeps its necks
 
 
-def neck_bend(frame_a, frame_b):
-    """How the neck between two keys of a column bends (flex_layout.strip_bend), and a's frame in the axes of the
-    neck's front key: (StripBend, frame). Measured from the front key, with where the back key is from it rounded to
-    DIGITS, so that either key's view, and the same place, always give the same bend to the last digit: the layout's
-    limits and the checks agree.
+@functools.cache
+def neck_ends(side):
+    """Where a neck is held at its ends on that side's board, in the keys' y: at the back of the front key's island and
+    at the front of the back key's, as far in as the first pads within its width (bare_depth)."""
+    copper, half = board_copper(side), NECK_WIDTH / 2
+    return ISLAND_NORTH - bare_depth(copper, 1, -half, half, 1), ISLAND_SOUTH + bare_depth(copper, -1, -half, half, 1)
+
+
+def neck_bend(side, frame_a, frame_b):
+    """How the neck between two keys of a column bends on that side's board, between the pads that hold its ends
+    (neck_ends, flex_layout.strip_bend), and a's frame in the axes of the neck's front key: (StripBend, frame).
+    Measured from the front key, with where the back key is from it rounded to DIGITS, so that either key's view, and
+    the same place, always give the same bend to the last digit: the layout's limits and the checks agree.
     """
     relative = np.linalg.inv(np.asarray(frame_a, float)) @ np.asarray(frame_b, float)
     a_in_front = relative[1, 3] > 0
     back = np.round(relative if a_in_front else np.linalg.inv(relative), DIGITS)
-    key = back.tobytes()
+    ends = neck_ends(side)
+    key = back.tobytes(), ends
     if key not in NECK_BENDS:
         if len(NECK_BENDS) >= BENDS_KEPT:
             NECK_BENDS.clear()
-        NECK_BENDS[key] = strip_bend(back, (0.0, ISLAND_NORTH), (0.0, ISLAND_SOUTH), (0.0, 1.0), NECK_WIDTH)
+        NECK_BENDS[key] = strip_bend(back, (0.0, ends[0]), (0.0, ends[1]), (0.0, 1.0), NECK_WIDTH)
     return NECK_BENDS[key], (np.eye(4) if a_in_front else back)
-
-
-# how far into both islands a bridge is taken as free for its length on the flat board (add_bridge): as far as the
-# slots beside its ends reach
-SPACING_FREE = (RELIEF_DEPTH, RELIEF_DEPTH)
 
 
 BRIDGE_BENDS = {}  # bridge_bend by all that it depends on, as NECK_BENDS
@@ -489,8 +492,7 @@ def bridge_bend(relative, sign, y_a, y_b, width, free):
     in a's axes, rounded to DIGITS as neck_bend does; free: how far into a's island and into b's it bends
     (flex_layout.strip_bend).
     """
-    start = (island_edge(sign) - sign * free[0], round(y_a, DIGITS))
-    end = (island_edge(-sign) + sign * free[1], round(y_b, DIGITS))
+    start, end = bridge_held(sign, round(y_a, DIGITS), round(y_b, DIGITS), free)
     relative = np.round(relative, DIGITS)
     key = relative.tobytes(), sign, start, end, width
     if key not in BRIDGE_BENDS:
@@ -498,6 +500,12 @@ def bridge_bend(relative, sign, y_a, y_b, width, free):
             BRIDGE_BENDS.clear()
         BRIDGE_BENDS[key] = strip_bend(relative, start, end, (sign, 0.0), width)
     return BRIDGE_BENDS[key]
+
+
+def bridge_held(sign, y_a, y_b, free):
+    """Where a bridge from key a's side (x sign `sign`, at y_a) to key b's (at y_b) is held, each in its key's axes, as
+    far into the islands as `free` says (bridge_free)."""
+    return (island_edge(sign) - sign * free[0], y_a), (island_edge(-sign) + sign * free[1], y_b)
 
 
 def bridge_free(side, sign, y_a, y_b, width):
@@ -601,12 +609,12 @@ def layout_pairs(layout):
     return [tuple(pair) for pair in layout.get('bridges', BRIDGES)]
 
 
-def neck_kappa(frame_a, frame_b):
-    """How tightly the neck between two keys of a column bends (rad/mm), with its twist (StripBend.surface_kappa), at
-    the length the board gives it. The board (add_neck), the layout's limit and the settings' check all take it from
-    here.
+def neck_kappa(side, frame_a, frame_b):
+    """How tightly the neck between two keys of a column bends on that side's board (rad/mm), with its twist
+    (StripBend.surface_kappa), at the length the board gives it. The board (add_neck), the layout's limit and the
+    settings' check all take it from here.
     """
-    return neck_bend(frame_a, frame_b)[0].surface_kappa()
+    return neck_bend(side, frame_a, frame_b)[0].surface_kappa()
 
 
 def joint_kappa(a, b, plate_a, plate_b, pairs):
@@ -619,7 +627,7 @@ def joint_kappa(a, b, plate_a, plate_b, pairs):
     same_column, rows_apart = a[1] == b[1], abs(int(a[3]) - int(b[3]))
     bridge = [pair for pair in ((a, b), (b, a)) if pair in pairs]
     if same_column and rows_apart == 1:
-        kappa = max(neck_kappa(pcb_frame(plate_a, side), pcb_frame(plate_b, side)) for side in 'LR')
+        kappa = max(neck_kappa(side, pcb_frame(plate_a, side), pcb_frame(plate_b, side)) for side in 'LR')
     elif bridge:
         plates = {a: plate_a, b: plate_b}
         width = bridge_width(*bridge[0])
@@ -825,18 +833,25 @@ def shape_neck(tree, joint):
         pose_a([(-half, y_a + inwards), (half, y_a + inwards)]),
         pose_b([(half, y_b - inwards), (-half, y_b - inwards)]),
     ]
-    joint.info['gap'] = float(np.linalg.norm(pose_a([(0, y_a)])[0] - pose_b([(0, y_b)])[0]))  # its bend: neck_kappa
+    back, front = neck_ends(tree.side)
+    held_a, held_b = (front, back) if b_is_south else (back, front)
+    joint.info['gap'] = float(np.linalg.norm(pose_a([(0, held_a)])[0] - pose_b([(0, held_b)])[0]))  # what of it bends
     joint.shape = Polygon(points).convex_hull
 
 
-def bare_depth(copper, sign, south, north):
-    """How far in from an island's side, between two y, the board can bend: to the first pad of the key's parts, which
-    hold it flat (copper: board_copper), at most RELIEF_DEPTH.
+def bare_depth(copper, sign, low, high, axis=0):
+    """How far in from an island's edge, between two places along it, the board bends with a joint that leaves it
+    there: to the first pad of the key's parts, which holds it flat (copper: board_copper), at most RELIEF_DEPTH; below
+    0 where a pad reaches past the edge, as the socket's pad in the ear does past the island's side. axis 0: the side
+    toward x sign `sign`, low and high in y; axis 1: the back end (sign 1) or the front end, low and high in x. Necks
+    and bridges are both free as far as this says (neck_ends, bridge_root).
     """
-    edge = island_edge(sign)
-    x0, x1 = sorted((edge, edge - RELIEF_DEPTH * sign))
-    held = copper.intersection(shapely.box(x0, south, x1, north))
-    return RELIEF_DEPTH if held.is_empty else min(abs(edge - held.bounds[0]), abs(edge - held.bounds[2]))
+    edge = island_edge(sign) if axis == 0 else (ISLAND_NORTH if sign > 0 else ISLAND_SOUTH)
+    inner, outer = sorted((edge - RELIEF_DEPTH * sign, edge + RELIEF_DEPTH * sign))
+    box = shapely.box(inner, low, outer, high) if axis == 0 else shapely.box(low, inner, high, outer)
+    held = copper.intersection(box)
+    reach = held.bounds[2 + axis] if sign > 0 else held.bounds[axis]  # the pad that reaches furthest out
+    return RELIEF_DEPTH if held.is_empty else sign * (edge - reach)
 
 
 def bridge_root(side, sign, bridge_y, half_width):
@@ -881,8 +896,8 @@ def shape_bridge(tree, joint):
     ]
     joint.shape = Polygon(points).convex_hull
 
-    gap = float(np.linalg.norm(pose_a([(edge_a, y_a)])[0] - pose_b([(edge_b, y_b)])[0]))
-    info['gap'] = gap + sum(info['free'])  # what of it bends (bridge_free)
+    held_a, held_b = bridge_held(sign, y_a, y_b, info['free'])
+    info['gap'] = float(np.linalg.norm(pose_a([held_a])[0] - pose_b([held_b])[0]))  # what of it bends (bridge_free)
     ends = (pose_a, sign, y_a), (pose_b, -sign, y_b)
     return [pose.place(slot) for pose, s, y in ends for slot in bridge_root(tree.side, s, y, half)[0]]
 
@@ -1599,7 +1614,7 @@ def build(side):
     tree = KeyTree(side, made_plates(), made_pairs(), cut_rectangles(cuts, side))
     for joint in tree.joints:  # for the report: how much the case and the board may be off by at each neck
         if joint.kind == 'neck':
-            joint.info['fit'] = neck_bend(tree.frames[joint.a], tree.frames[joint.b])[0].fit_range(BEND_MAX)
+            joint.info['fit'] = neck_bend(side, tree.frames[joint.a], tree.frames[joint.b])[0].fit_range(BEND_MAX)
     document, strip, outline = checked_board(tree, made_strip_turns()[side], [*cut_problems, *check_bends(tree)])
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)

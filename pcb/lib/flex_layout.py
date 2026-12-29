@@ -442,14 +442,16 @@ def strip_bend(relative, point_a, point_b, along, width, along_b=None):
     point_b: where it leaves each island (x, y in its key's axes); along: the way it runs on the flat board, a unit
     (x, y) in a's axes, and along_b in b's (if not the same). It bends in the plane of `along` and a's z: from point_a,
     heading along it, to point_b, heading along b's (least_bend); it twists about itself by the angle between the
-    islands about it. width: the strip's, for its twist. Returns a StripBend.
+    islands about it. width: the strip's, for its twist. It spans the whole distance between its ends in a's plane, also
+    what the end lies to the side of `along`: the board does not bend in its own plane, so that is length it must have.
+    Returns a StripBend.
     """
     along_b = along if along_b is None else along_b
     along3, along3_b = np.array([along[0], along[1], 0.0]), np.array([along_b[0], along_b[1], 0.0])
     side3, side3_b = np.array([-along[1], along[0], 0.0]), np.array([-along_b[1], along_b[0], 0.0])
     start = np.array([point_a[0], point_a[1], 0.0])
     end = (relative @ np.array([point_b[0], point_b[1], 0.0, 1.0]))[:3] - start
-    target = (float(end @ along3), float(end[2]))
+    target = (float(math.hypot(end @ along3, end @ side3)), float(end[2]))
     heading = relative[:3, :3] @ along3_b
     turn = math.atan2(heading[2], heading @ along3)
     side = relative[:3, :3] @ side3_b
