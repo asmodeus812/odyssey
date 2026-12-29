@@ -1,8 +1,8 @@
 """Where the strip with the well board's connectors lies in the case, and how the board in front of the bottom row
 bends.
 
-The strip only has to be flat. It joins the bottom keys of the Q, W, E and R columns, which lie at different heights
-and tilts: so it lies where that bends the board the least and pulls it the least longer or shorter, a little nearer the
+The strip only has to be flat. It joins the bottom keys of the W, E and R columns, which lie at different heights and
+tilts: so it lies where that bends the board the least and pulls it the least longer or shorter, a little nearer the
 top of the case, whose clips hold it, than that. The board between those keys and the strip is one loose piece: it
 takes the shape that bends it the least (board_layouts.BentBoard).
 """
@@ -27,12 +27,10 @@ SLOT_END = SLOT / 2 + BEND_SPAN / 2  # mm: the half-round of a slot's end, and h
 
 
 def front_piece(layout):
-    """The part of a well layout that the strip moves: the strip, the keys that it joins (through the loops and the
-    spine's branch), and the board between."""
+    """The part of a well layout that the strip moves: the strip, the keys that it joins, and the board between."""
     parent = layout['strip']['parent']
-    ends = [(joint['A'], joint['B']) for joint in layout['joints'] if joint['kind'] == 'loop']
-    ends.append((parent, layout['strip']['branch']['key']))
-    keys = {key: layout['keys'][key] for end in ends for key in end}
+    ends = [joint for joint in layout['joints'] if joint['kind'] == 'loop']
+    keys = {key: layout['keys'][key] for joint in ends for key in (joint['A'], joint['B'])}
 
     def island(key):
         return on_flat(key['pose'], shapely.Polygon(key.get('island', layout['island'])))
@@ -144,19 +142,17 @@ def plate_bends(board):
 
 def front_bend(layout, most):
     """How the board bends in front of the bottom row, as one piece, away from the slots' ends and the inner corners
-    (plate_bends): the tightest, rad/mm; that of each loop (a, b) and of the spine's branch (its key, STRIP), over the
-    points within its width of its middle line, {(a, b): rad/mm}; and those (a, b) that hold a point which bends more
-    than `most`.
+    (plate_bends): the tightest, rad/mm; each loop's tightest, over the points within its width of its middle line,
+    {(a, b): rad/mm}; and the loops (a, b) that hold a point which bends more than `most`.
     """
     nodes, bends = plate_bends(bent_front(layout))
     points = shapely.points(nodes)
-    branch = layout['strip']['branch']
-    pieces = [((joint['A'], joint['B']), joint) for joint in layout['joints'] if joint['kind'] == 'loop']
-    pieces.append(((branch['key'], STRIP), branch))
-    kappas, tight = {}, []
-    for piece, shape in pieces:
-        held = shapely.dwithin(shapely.LineString(shape['path']), points, shape['wid'] / 2)
-        kappas[piece] = float(bends[held].max(initial=0.0))
-        if kappas[piece] > most:
-            tight.append(piece)
-    return float(bends.max(initial=0.0)), kappas, tight
+    loops, tight = {}, []
+    for joint in layout['joints']:
+        if joint['kind'] == 'loop':
+            loop = joint['A'], joint['B']
+            held = shapely.dwithin(shapely.LineString(joint['path']), points, joint['wid'] / 2)
+            loops[loop] = float(bends[held].max(initial=0.0))
+            if loops[loop] > most:
+                tight.append(loop)
+    return float(bends.max(initial=0.0)), loops, tight
