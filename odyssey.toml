@@ -50,8 +50,9 @@ upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front
 # Then the columns stand side by side, column_gap apart, each moving only across the desk. Last, tent tilts the whole
 # well: offset and height are measured before it. The gaps are between the real keycaps (well_keycap_profile), pressed
 # or not, from 0.3 mm up. These settings don't move the thumb keys or the palm rest, unless a column comes so close to
-# the thumb keys that they must move away. If two keys would touch, or the key-well board can't be made for them (it
-# would bend too tightly, or its parts would come too close), inputs stops and names them.
+# the thumb keys that they must move away. If two keys would touch, the parts under a key would come within 1 mm of the
+# bottom cover, or the key-well board can't be made for them (it would bend too tightly, or its parts would come too
+# close), inputs stops and names them.
 #
 # tent is one value; every table has all seven columns. Two values are checked but not used: the inner column's curve
 # (it is flat) and the E column's column_gap (it stays, and the others stand out from it).
@@ -85,12 +86,12 @@ column_gap = { outer = 1.2, q = 1.8, w = 1.4, e = 1, r = 1.3, t = 0.9, inner = 1
 # -- columns
 outer_column = true       # the outer column: the keys outside the Q column, in every row (Tab, Shift). false leaves it
                           #      out: the Q column is then the outermost, and the same outer side stands beside it, so
-                          #      the case is narrower. The other keys no longer make room for it: run inputs (see
-                          #      [layout]), then `build pcb` makes the key-well board without it too
+                          #      the case is narrower. Run inputs (see [layout]), then `build pcb` makes the
+                          #      key-well board without it too
 inner_column = false      # the inner column: the 3 keys beside 5, T and G. false leaves it out: the shelf behind the
                           #      thumbs sits lower and slopes less, and the case is lower at its back inner corner.
-                          #      The other keys no longer make room for it: run inputs (see [layout]), then
-                          #      `build pcb` makes the key-well board without it too
+                          #      Run inputs (see [layout]), then `build pcb` makes the key-well board without it
+                          #      too
 board_bend = "tight"      # how tightly the boards may bend between two keys: "tight" to a radius of 9.5 mm, which a
                           #      printed board takes; "safe" to 16.7 mm, to be cautious. The default layout needs
                           #      "tight". inputs and build pcb name the tightest strip, and stop if one bends tighter

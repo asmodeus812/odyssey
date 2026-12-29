@@ -20,7 +20,7 @@ So roll is how a column leans against the others, and offset and height are meas
 A seat is the top of the plate on the switch's axis. Gaps are between the real caps of well_keycap_profile, along the
 whole press (envelopes.well_cap). So a setting moves its own column, and through the gaps the columns beyond it, only
 across the desk. The thumb keys are laid out from a place of their own (thumbs.py BASE), and the palm rest from them:
-no [well] setting moves them.
+no [well] setting moves them, unless a column comes so close to the thumb keys that they must move away (thumbs.py 3).
 
 Stops, naming the keys, if the caps of two keys would be closer than the profile's least gap or the parts below their
 plates closer than envelopes.MIN_SOCKET_GAP, or if the parts under a key would come lower than the bottom cover leaves

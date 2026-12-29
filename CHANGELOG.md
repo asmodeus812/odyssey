@@ -18,7 +18,8 @@ The key well is set column by column. The keys move: you need new key-well board
   the arm to the inner column is checked too.
 - `inputs` checks the whole key-well board, as `build pcb` does: also the board in front of the bottom row, and parts of
   the board that would come too close.
-- The thumb keys and the palm rest stay where 1.4.2 has them: the `[well]` settings don't move them.
+- The thumb keys and the palm rest stay where 1.4.2 has them. The `[well]` settings don't move them, unless a column
+  comes so close to the thumb keys that they must move away.
 - The gaps are always between the real keycaps of `well_keycap_profile`, from its least gap up.
 
 ### Removed

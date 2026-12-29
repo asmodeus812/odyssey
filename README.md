@@ -157,8 +157,9 @@ so none of them changes `offset` or `height`. Then the columns stand side by sid
 Last, `tent` tilts the whole well: `roll` is how a column leans against the others, and `offset` and `height` are
 measured before the tent. The gaps are between the real keycaps of `well_keycap_profile`, pressed or not. These settings
 don't move the thumb keys or the palm rest, unless a column comes so close to the thumb keys that they must move away.
-If two keys would touch, or the key-well board can't be made for them (it would bend too tightly, or its parts would
-come too close), `inputs` stops, names the keys and says what to change.
+If two keys would touch, the parts under a key would come within 1 mm of the bottom cover, or the key-well board can't
+be made for them (it would bend too tightly, or its parts would come too close), `inputs` stops, names the keys and says
+what to change.
 
 | Setting      | Default: outer, q, w, e, r, t, inner           | Range     | What it does                                                                                                                                                                                  | Usage                                                                            |
 | ------------ | ---------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -242,8 +243,8 @@ and `board_bend` only how tightly the boards may bend. Lengths are in mm.
 
 | Setting        | Default | Range             | What it does                                                                                                                                                                                                                                                                            | Usage                                                            |
 | -------------- | ------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
-| `outer_column` | true    | true or false     | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The other keys no longer make room for them, and the key-well board is made without them: run `inputs`, then `build pcb`                             | Hands that never use the outer column                            |
-| `inner_column` | false   | true or false     | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The other keys make room for them, and the key-well board is made with them: run `inputs`, then `build pcb`                                                                           | More keys for the index finger                                   |
+| `outer_column` | true    | true or false     | The keys outside the Q column (Tab, Shift). `false` leaves them out: the Q column is then the outermost, and the case is narrower. The key-well board is made without them: run `inputs`, then `build pcb`                                                                              | Hands that never use the outer column                            |
+| `inner_column` | false   | true or false     | The three keys beside 5, T and G. `true` adds them, and the case behind the thumb keys is higher. The key-well board is made with them: run `inputs`, then `build pcb`                                                                                                                  | More keys for the index finger                                   |
 | `board_bend`   | "tight" | "safe" or "tight" | How tightly the boards may bend between two keys. "tight": to a radius of 9.5 mm, which a printed board takes. "safe": to 16.7 mm. The default layout needs "tight". `inputs` and `build pcb` name the tightest strip, and stop if one bends tighter than this allows. It moves no keys | "safe": to be cautious, with a layout that bends the boards less |
 
 #### Palm rest

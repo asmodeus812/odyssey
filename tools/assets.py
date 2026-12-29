@@ -3,7 +3,8 @@
     python tools/assets.py inputs [--config FILE] [--low-memory]
 
   inputs  the key layout, from [layout] and [well] in odyssey.toml, and what follows from it, in case/generator/data/
-          and pcb/lib/. Run it after you move keys. Stops first if the key-well board cannot bend to the layout.
+          and pcb/lib/. Run it after you move keys. Stops first, naming the keys, if two keys would touch or the
+          key-well board can't be made for the layout.
 """
 import argparse
 import json

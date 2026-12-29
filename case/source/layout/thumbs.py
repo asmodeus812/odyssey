@@ -6,7 +6,7 @@ Their caps are the real caps of the case (envelopes.thumb_key): neighbouring cap
 thumb_spacing) apart where they come closest, in 3D, at any travel, as the keys end up: curved, levelled and tilted.
 
 The cluster is laid out from the base key, a 1u key at BASE: not one of the key well, so that the [well] settings
-never move the thumb keys, nor the palm rest that is built from them. The key well's keys count only in 3.
+move the thumb keys, and the palm rest that is built from them, only in 3.
 
 1. Solve: place them as close as the clearances allow, plus THUMB_DISTANCE (environment) to the base key. T3 is on its
    inner plate edge, the holders of T2 and N each ANCHOR_HOLDER_GAP from the one before: that puts N, the anchor, at any
