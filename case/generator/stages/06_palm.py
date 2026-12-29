@@ -10,7 +10,9 @@ the palm, that extra height fades out toward the front. With default settings th
 height settings then move the apex, the front and the front pinky corner up or down from there, and
 the slope setting tilts the inner side.
 
-The deck is the surface around the thumb keys: the higher of shelf and palm, blended.
+The deck is the surface around the thumb keys: the higher of shelf and palm, blended. The palm's own rules take the
+shelf where the default case has it, and the back of the palm from fixed places, so that the key well never moves the
+palm.
 
 The rim is the edge of the main well and the thumb opening together. It takes the height of the lip
 (stage 05) along the main well. In front of the thumbs it stands rim_thumb above their plates, behind
@@ -111,9 +113,8 @@ palm_depth = CREST_Y - anchor_y
 anchor_z = FRONT_PINKY_Z + EDGE_ROLL_DROP * (1 - 3 / EDGE_ROLL_WIDTH) ** 2  # without the roll at the edge
 # The main well's lip faces the palm in front of this y: at least its frontmost part does
 FACING_Y = max(CREST_Y + 2, main_opening.bounds[1] + 1)
-well_front_x = max(min(p[0] for p, *_ in main_corners if p[1] < FACING_Y and p[0] < APEX_X), PALM_WELL_X)
-# slope of that line after KNEE_X
-knee_rise = (APEX_Z - (PINKY_BACK_Z + BACK_RISE * (KNEE_X - well_front_x))) / (APEX_X - KNEE_X)
+# slope of the line across the palm's back after KNEE_X
+knee_rise = (APEX_Z - (PINKY_BACK_Z + BACK_RISE * (KNEE_X - PALM_WELL_X))) / (APEX_X - KNEE_X)
 front_rise = (RIDGE_FRONT_Z - anchor_z) / (APEX_X - anchor_x)
 
 
@@ -143,7 +144,7 @@ def palm_triangle(x, y):
     crown = RIDGE_CROWN * 4 * forward * (1 - forward)
     back_line = (
         PINKY_BACK_Z
-        + BACK_RISE * (x - well_front_x)
+        + BACK_RISE * (x - PALM_WELL_X)
         + (knee_rise - BACK_RISE) * hinge(x - KNEE_X, KNEE_ROUND / 2)
     )
     front_line = anchor_z + (RIDGE_FRONT_Z - anchor_z) * (x - anchor_x) / (APEX_X - anchor_x)
@@ -213,13 +214,20 @@ def palm_height(x, y, plain=False):
     return z.reshape(shape)
 
 
+def higher_blended(a, b):
+    """The higher of two heights, blended."""
+    top = np.maximum(a, b)
+    return top + DECK_BLEND * np.log(np.exp((a - top) / DECK_BLEND) + np.exp((b - top) / DECK_BLEND))
+
+
 def deck(x, y):
     """The height of the surface around the thumbs: the higher of shelf and palm, blended."""
-    a, b = shelf(x, y), palm_triangle(x, y)
-    top = np.maximum(a, b)
-    return top + DECK_BLEND * np.log(
-        np.exp((a - top) / DECK_BLEND) + np.exp((b - top) / DECK_BLEND)
-    )
+    return higher_blended(shelf(x, y), palm_triangle(x, y))
+
+
+def palm_deck(x, y):
+    """The deck as the palm's own rules take it: on the palm's shelf (palm_shelf), not the key well's."""
+    return higher_blended(palm_shelf(x, y), palm_triangle(x, y))
 
 
 # ---------------------------------------------------------------- the thumbs' edge
@@ -280,13 +288,14 @@ def thumb_cap_limit(points):
     return np.array(plates) + CAP_SKIRT - DECK_SKIRT_GAP
 
 
-def thumb_edge_height(points, least, plate=thumb_plate):
+def thumb_edge_height(points, least, plate=thumb_plate, surface=deck):
     """The thumbs' edge: least above the nearest thumb plate, or the deck where that is higher, as far as the deck goes
     below the keycaps (thumb_cap_limit). The edge is the opening's, outside each cap's outline by key_clearance
     (case_keys.cap_outline), so a cap never comes down on it, at any height: least always holds. plate: the thumb
-    plates under the edge, the palm's (thumb_plate) or the rim's (rim_thumb_plate).
+    plates under the edge, the palm's (thumb_plate) or the rim's (rim_thumb_plate); surface: the deck, or the palm's
+    (palm_deck).
     """
-    z = np.minimum(deck(points[:, 0], points[:, 1]), thumb_cap_limit(points))
+    z = np.minimum(surface(points[:, 0], points[:, 1]), thumb_cap_limit(points))
     return np.maximum(z, plate(points) + least)
 
 
@@ -342,6 +351,18 @@ def shelf_from_flank():
     ]
     slope = max(slopes)
     return np.array([front_z - SHELF_SLOPE_X * flank_back_x - slope * front_y, SHELF_SLOPE_X, slope])
+
+
+# The palm's own rules take the shelf where the default case has it: through the flank's top at its back, as
+# shelf_from_flank lays it, rising PALM_SHELF_SLOPE toward the back. Only the thumbs place it, so neither the [well]
+# settings nor the inner column move the palm.
+PALM_SHELF_SLOPE = 0.193526917
+
+
+def palm_shelf(x, y):
+    """The shelf's height as the palm takes it."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    return back_cap_limit - FLANK_CAP_GAP + SHELF_SLOPE_X * (x - flank_back_x) + PALM_SHELF_SLOPE * (y - flank_back_y)
 
 
 if not INNER_COLUMN:
@@ -579,7 +600,7 @@ rim_z_by_rule[dipped] -= dip_share[dipped] * dip[dipped]
 # the thumbs' edge that faces the palm, as the palm takes it (PALM_THUMB_EDGE), for thumb_rim_excess
 faces_palm = (on_thumb_edge | on_new_edge) & (rim_points[:, 1] < -28)
 front_rim = rim_points[faces_palm][::10]
-front_rim_z = thumb_edge_height(front_rim, PALM_THUMB_EDGE)
+front_rim_z = thumb_edge_height(front_rim, PALM_THUMB_EDGE, surface=palm_deck)
 
 # ---------------------------------------------------------------- the palm's heights
 # The settings are the heights of the finished palm. The hill above doesn't have those heights: the thumbs' edge raises
@@ -625,7 +646,7 @@ def palm_change(x, y):
     def across(a, b):
         return smoothstep(np.clip((np.asarray(x, float) - a) / (b - a), 0, 1))
 
-    at_crest = apex_change * across(well_front_x, APEX_X) * (1 - across(APEX_X, thumb_opening.bounds[2]))
+    at_crest = apex_change * across(PALM_WELL_X, APEX_X) * (1 - across(APEX_X, thumb_opening.bounds[2]))
     at_front = pinky_change + (front_change - pinky_change) * across(pinky_spot[0], APEX_X)
     return at_crest + (at_front - at_crest) * forward_share(y) - slope_change(x, y)
 
@@ -660,7 +681,8 @@ def apex_height():
     Higher than the thumbs' keycaps begin, the apex would be in the thumb's way: it stops there, and says so.
     """
     edge = rim_points[rim_tree.query([APEX_X, CREST_Y])[1]][None]
-    low = np.ceil(round((thumb_edge_height(edge, PALM_THUMB_EDGE)[0] - KEY_LIFT) * 10, 6)) / 10  # to 0.1 mm, without the lift
+    edge_z = thumb_edge_height(edge, PALM_THUMB_EDGE, surface=palm_deck)[0]
+    low = np.ceil(round((edge_z - KEY_LIFT) * 10, 6)) / 10  # to 0.1 mm, without the lift
     high = max(np.floor(round((thumb_cap_limit(edge)[0] - KEY_LIFT) * 10, 6)) / 10, low)
     wanted = round(low + APEX_ABOVE_EDGE, 6)
     if wanted > high:
