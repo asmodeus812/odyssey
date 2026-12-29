@@ -138,35 +138,39 @@ To leave out the outer column or add the inner one, see [Columns](#columns) in t
 #### Key well
 
 **The default key well is the Advantage 360's, measured: a start, to tune to your hand.** One thing differs: the inner
-column is flat, its keycaps 1 mm from the T column's, as the switch holders below them need. Each setting of `[well]`
-has one value per column: `outer` (the column outside Q: Tab, Shift), `q`, `w`, `e`, `r`, `t` and `inner` (the keys
-beside 5, T and G). A column left out keeps its default. Each value says where the column is, not how far it moves. Two
-values are checked but not used: the inner column's `curve` (it is flat) and the E column's `column_gap` (it stays):
+column is flat, its keycaps 1 mm from the T column's, as the switch holders below them need. `tent` is one value for the
+whole well. Each other setting of `[well]` has one value per column: `outer` (the column outside Q: Tab, Shift), `q`,
+`w`, `e`, `r`, `t` and `inner` (the keys beside 5, T and G). A column left out keeps its default. Each value says where
+the column is, not how far it moves. Two values are checked but not used: the inner column's `curve` (it is flat) and
+the E column's `column_gap` (it stays):
 
 ```toml
 [well]
-roll = { r = 25, t = 30 }
+tent = 20
+roll = { t = 15 }
 ```
 
 A column is a circle. Its home key, in the A row, is placed by `tilt`, `roll`, `splay`, `offset` and `height`; the other
 keys stand square on the circle, each turned by `curve` from the one before. Each setting changes one thing: `tilt` and
 `splay` turn the home key about the middle of its keycap's top, `roll` about the side of that top towards the E column,
-so none of them changes `offset` or `height`. Then the columns stand side by side, each moving only across the desk. The
-gaps are between the real keycaps of `well_keycap_profile`, pressed or not. These settings don't move the thumb keys or
-the palm rest, unless a column comes so close to the thumb keys that they must move away. If two keys would touch, or
-the key-well board can't be made for them (it would bend too tightly, or its parts would come too close), `inputs`
-stops, names the keys and says what to change.
+so none of them changes `offset` or `height`. Then the columns stand side by side, each moving only across the desk.
+Last, `tent` tilts the whole well: `roll` is how a column leans against the others, and `offset` and `height` are
+measured before the tent. The gaps are between the real keycaps of `well_keycap_profile`, pressed or not. These settings
+don't move the thumb keys or the palm rest, unless a column comes so close to the thumb keys that they must move away.
+If two keys would touch, or the key-well board can't be made for them (it would bend too tightly, or its parts would
+come too close), `inputs` stops, names the keys and says what to change.
 
-| Setting      | Default: outer, q, w, e, r, t, inner   | Range     | What it does                                                                                                                                                                                    | Usage                                                                |
-| ------------ | -------------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `curve`      | 13, 10.5, 13.5, 16.5, 13, 11.5, 0      | 0 to 25   | How far each key turns from the one before, down the column                                                                                                                                     | Fingers that curl more (higher), or that press flatter (lower)       |
-| `tilt`       | -0.5, -1.5, 1, 0.5, 1, 2.5, 10         | -25 to 25 | How far the home key leans its top towards you (below 0: away), about the middle of its keycap's top                                                                                            | A column that faces the finger better                                |
-| `roll`       | 7.5, 11, 10.5, 16, 23.5, 35.5, 26.5    | -20 to 60 | How far the column tilts sideways, its thumb side up, about the side of its home keycap's top towards the E column (the E column: about the middle). Together they are the tent of the key well | A steeper tent (higher), or a flatter one                            |
-| `splay`      | -1.5, -0.5, -0.5, -0.5, -0.5, -2, -2.5 | -25 to 25 | How far the column turns, seen from above, its back end towards the pinky (below 0: towards the thumb), about the middle of its home keycap's top                                               | Fingers that spread out                                              |
-| `offset`     | -3.7, -7.2, -0.3, 0, -1.3, -3.2, -5.8  | -30 to 30 | How far back the middle of the home keycap's top is against the other columns' (below 0: forward)                                                                                               | Short fingers (forward), or long ones (back)                         |
-| `height`     | -1.4, 2.2, 0.4, 0, 8.3, 16.7, 29       | -30 to 60 | How high the side of the home keycap's top towards the E column is (the E column: the middle) against the other columns'                                                                        | Short fingers (higher), or long ones (lower)                         |
-| `row_gap`    | 1, 1, 1.3, 1.6, 1.3, 1.3, 1.5          | 0.3 to 4  | The least gap between two keycaps of the column. Larger spreads the keys along the circle                                                                                                       | Short fingers (rows closer), or fingertips that catch the next row   |
-| `column_gap` | 1.2, 1.8, 1.4, 1, 1.3, 0.9, 1          | 0.3 to 6  | The least gap between the keycaps of the column and those of its neighbour towards the E column. A larger gap needs a larger `key_clearance`; the build says the least                          | Narrow hands (columns closer), or fingers that catch the next column |
+| Setting      | Default: outer, q, w, e, r, t, inner           | Range     | What it does                                                                                                                                                                                  | Usage                                                                            |
+| ------------ | ---------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `tent`       | 16                                             | 0 to 30   | How far the whole key well tilts sideways, its thumb side up, about the middle of the E column's home keycap's top. It turns every column alike                                               | A steeper tent (higher), or a flatter one                                        |
+| `curve`      | 13, 10.5, 13.5, 16.5, 13, 11.5, 0              | 0 to 25   | How far each key turns from the one before, down the column                                                                                                                                   | Fingers that curl more (higher), or that press flatter (lower)                   |
+| `tilt`       | -0.92, -1.64, 0.86, 0.36, 0.86, 1.92, 9.3      | -25 to 25 | How far the home key leans its top towards you (below 0: away), about the middle of its keycap's top                                                                                          | A column that faces the finger better                                            |
+| `roll`       | -8.49, -5, -5.5, 0, 7.5, 19.51, 10.51          | -20 to 60 | How far the column leans sideways against the others, its thumb side up, about the side of its home keycap's top towards the E column (the E column: about the middle). The tent comes on top | A column that leans more towards the thumb (higher) than its neighbours, or less |
+| `splay`      | -1.5, -0.49, -0.49, -0.48, -0.46, -1.73, -2.28 | -25 to 25 | How far the column turns, seen from above, its back end towards the pinky (below 0: towards the thumb), about the middle of its home keycap's top                                             | Fingers that spread out                                                          |
+| `offset`     | -3.71, -7.22, -0.3, 0, -1.3, -3.19, -5.73      | -30 to 30 | How far back the middle of the home keycap's top is against the other columns' (below 0: forward)                                                                                             | Short fingers (forward), or long ones (back)                                     |
+| `height`     | 13.76, 11.79, 4.32, 0, 4.77, 8.29, 15.28       | -30 to 60 | How high the side of the home keycap's top towards the E column is (the E column: the middle) against the other columns'                                                                      | Short fingers (higher), or long ones (lower)                                     |
+| `row_gap`    | 1, 1, 1.3, 1.6, 1.3, 1.3, 1.5                  | 0.3 to 4  | The least gap between two keycaps of the column. Larger spreads the keys along the circle                                                                                                     | Short fingers (rows closer), or fingertips that catch the next row               |
+| `column_gap` | 1.2, 1.8, 1.4, 1, 1.3, 0.9, 1                  | 0.3 to 6  | The least gap between the keycaps of the column and those of its neighbour towards the E column. A larger gap needs a larger `key_clearance`; the build says the least                        | Narrow hands (columns closer), or fingers that catch the next column             |
 
 #### Thumb keys
 
