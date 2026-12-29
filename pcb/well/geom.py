@@ -120,7 +120,7 @@ BRIDGE_C4_C5_WIDTH = 12.5  # carries the c5 / c6 nets to the c3 strip
 # (layout_pairs).
 BRIDGES = {
     ('c5r3', 'c4r3'): BRIDGE_C4_C5_WIDTH,
-    ('c1r4', 'c0r4'): BRIDGE_WIDTH,
+    ('c1r2', 'c0r2'): BRIDGE_WIDTH,
 }
 BRIDGE_PLACES = 0.5  # mm between the places along a key's side that a bridge may leave it at (bridge_places)
 ARM_WIDTH = 3.8  # for 8 tracks, as the thumb board's arm: narrow bends and twists easily
