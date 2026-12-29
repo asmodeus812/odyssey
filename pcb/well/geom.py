@@ -8,7 +8,7 @@ bending:
 
   neck     between two keys in a column; an S-neck where one key lies below the other's plane
   bridge   a short link between two columns at nearly the same height: c0 to c1, c4 to c5
-  loop     a U in front of the bottom row, from c3r4 to c1, c2 and c4 (LOOPS)
+  loop     a U in front of the bottom row, from c3r4 to c1 and c4 (LOOPS)
   arm      an L from c6 to c5
 
 The outer column (c0) and the inner column (c6) can be left out, as in the case: OUTER=0 and INNER=1 in the environment
@@ -16,8 +16,9 @@ are odyssey.toml's outer_column = false and inner_column = true. The board then 
 of it, and what is on the connectors' pins, stays the same.
 
 In front of c2 and c3 is a strip for the connectors J1 and J2. On the flat board it is straight in front of the island
-of c3r4, and a piece called the spine connects them. The loops and the spine are one plate in front of the bottom row,
-which joins the bottom keys of c1 to c4 to the strip. In the case the strip is a flat piece of its own, which lies where
+of c3r4, and a piece called the spine connects them. c2r4 stands beside c3r4, its front close to the strip: a branch of
+the spine joins it straight to the strip. The loops and the spine are one plate in front of the bottom row, which joins
+the bottom keys of c1 to c4 to the strip. In the case the strip is a flat piece of its own, which lies where
 that plate bends the least (case/generator/strip_place.py). A notch on each side of the spine keeps the loops out of
 the key well's floor, and a slot toward c4 lets that loop bend over its whole length.
 
@@ -138,7 +139,6 @@ class Loop(NamedTuple):
 # The loops, from key a, which the board has placed already, to key b, in the order the board unfolds them
 LOOPS = {
     ('c4r4', 'c3r4'): Loop(8.5, 2.5, 2.5),  # c4's leg close in, as the case's wall is near
-    ('c3r4', 'c2r4'): Loop(8.0, 2.5, 5.5),  # c2's at the far side: a longer c2-c3 bar
     ('c3r4', 'c1r4'): Loop(8.0, 2.5, -5.5),  # c1's toward c3: it passes in front of c2, between c2 and the strip
 }
 LOOP_BACK = 5.5  # from the islands to the middle of every loop's back, so that the loop starts close to them
@@ -176,6 +176,10 @@ SPINE_X = 6.0
 SPINE_SLOT_END = -21.0
 NOTCH_X = 13.0
 NOTCH_END = {'c2r4': -16.5, 'c4r4': -18.5}
+# The spine's branch to the key beside c3r4 toward c2: straight from the front of its island to the strip, along c3r4's
+# y, its side toward c3 at NOTCH_X, so that it passes beside the case's wall, as close to c3 as that allows
+BRANCH_KEY = 'c2r4'
+BRANCH_WIDTH = BRIDGE_WIDTH  # as wide as a bridge or a loop's bar: it carries a column's tracks as they do
 
 LIP_CLEARANCE = 0.5  # gap from a lip to anything else
 
@@ -294,6 +298,9 @@ class KeyTree:
         for a, b in LOOPS:
             self.add_loop(a, b)
             self.add_column(int(b[1]), int(b[3]))
+        # the spine's branch holds BRANCH_KEY (make_strip): it is laid flat beside c3r4, as a loop's key is
+        self.attach(STRIP_KEY, BRANCH_KEY, self.midpoint(STRIP_KEY, BRANCH_KEY))
+        self.add_column(int(BRANCH_KEY[1]), int(BRANCH_KEY[3]))
         if self.rows[0]:
             self.join_column(1, 0)
         if self.rows[6]:
@@ -701,17 +708,24 @@ def check_bends(tree):
 FRONT_BEND_MAX = BOARD_BENDS['tight']  # the tightest the board in front of the bottom row may bend, rad/mm
 
 
-def check_front_bend(kappa, loops):
-    """The board in front of the bottom row, its loops and the spine as one piece, which has no curve of its own,
-    bends no tighter than FRONT_BEND_MAX away from the slots' ends and the inner corners. kappa: its tightest bend
-    (rad/mm); loops: those (a, b) that hold a part of it which bends more (strip_place.front_bend). The stop names them,
-    by the bottom keys that they join to the strip's key, or else the spine.
+def check_front_bend(kappa, pieces):
+    """The board in front of the bottom row, its loops and the spine with its branch as one piece, which has no curve
+    of its own, bends no tighter than FRONT_BEND_MAX away from the slots' ends and the inner corners. kappa: its
+    tightest bend (rad/mm); pieces: the loops (a, b) and the spine's branch (BRANCH_KEY, STRIP) that hold a part of it
+    which bends more (strip_place.front_bend). The stop names them, by the bottom keys that they join, or else the spine.
     """
     if kappa > FRONT_BEND_MAX:
-        keys = sorted((next(key for key in loop if key != STRIP_KEY) for loop in loops), key=lambda key: key[1])
-        if keys:
-            ends = f"from {listed([key_name(key) for key in keys], 'and')} to {key_name(STRIP_KEY)}"
-            where = f'in the loop {ends}' if len(keys) == 1 else f'where the loops {ends} meet'
+        keys = sorted(
+            (next(key for key in piece if key not in (STRIP_KEY, STRIP)) for piece in pieces), key=lambda key: key[1]
+        )
+        names = [
+            f'the branch of the spine from {key_name(key)}'
+            if key == BRANCH_KEY
+            else f'the loop from {key_name(key)} to {key_name(STRIP_KEY)}'
+            for key in keys
+        ]
+        if names:
+            where = f'in {names[0]}' if len(names) == 1 else f"where {listed(names, 'and')} meet"
         else:
             where = f'in the spine between {key_name(STRIP_KEY)} and the connector strip'
         yield (
@@ -938,8 +952,10 @@ class Strip:
     c4_end: float
     outline: list  # in the axes of c3r4
     spine_outline: list
+    branch_outline: list  # the spine's branch to BRANCH_KEY, in the axes of c3r4
+    branch_path: list  # its middle line on the flat board, from the key's island to the strip
     shape: object  # on the flat board
-    spine: object
+    spine: object  # with its branch
     turn: np.ndarray  # its frame in the case, in the axes of c3r4
 
     @property
@@ -1004,9 +1020,27 @@ def make_strip(tree, keep_clear, turn):
         (SPINE_STRIP_HALF_WIDTH, north - OVERLAP),
         (-SPINE_STRIP_HALF_WIDTH, north - OVERLAP),
     ]
+    branch_outline = spine_branch(tree, north)
+    (x0, top0), (_, bottom), (x1, _), (_, top1) = branch_outline
     pose = tree.poses[STRIP_KEY]
-    shape, spine = Polygon(pose(outline)), Polygon(pose(spine_outline))
-    return Strip(c4_sign, c2_end, c4_end, outline, spine_outline, shape, spine, turn)
+    branch_path = pose([((x0 + x1) / 2, (top0 + top1) / 2), ((x0 + x1) / 2, bottom)]).tolist()
+    shape = Polygon(pose(outline))
+    spine = Polygon(pose(spine_outline)).union(Polygon(pose(branch_outline)))
+    return Strip(c4_sign, c2_end, c4_end, outline, spine_outline, branch_outline, branch_path, shape, spine, turn)
+
+
+def spine_branch(tree, north):
+    """The spine's branch to BRANCH_KEY, in the axes of c3r4: from NOTCH_X out by BRANCH_WIDTH, from the front edge of
+    the key's island to the strip's back edge (north), OVERLAP into both.
+    """
+    toward = tree.x_sign(STRIP_KEY, BRANCH_KEY)
+    outline = []
+    for x in (toward * NOTCH_X, toward * (NOTCH_X + BRANCH_WIDTH)):
+        # the key's y along the line x of c3r4 is linear in c3r4's y: where it is the island's front, OVERLAP into it
+        y_key = tree.poses[BRANCH_KEY].inv(tree.poses[STRIP_KEY]([(x, 0.0), (x, 1.0)]))[:, 1]
+        top = (ISLAND_SOUTH + OVERLAP - y_key[0]) / (y_key[1] - y_key[0])
+        outline += [(x, float(top)), (x, north - OVERLAP)]
+    return [outline[0], outline[1], outline[3], outline[2]]
 
 
 def strip_end_cut(tree, keep_clear, c4_sign):
@@ -1359,11 +1393,18 @@ def check_strip(tree, islands, strip):
         if key != STRIP_KEY:
             for name, shape in (('the connector strip', strip.shape), (spine, strip.spine)):
                 distance = shape.distance(island)
-                if too_close(distance):
+                if too_close(distance) and not (shape is strip.spine and key == BRANCH_KEY):
                     yield (
                         f'{name} comes within {distance:.2f} mm of the island of {key_name(key)}:'
                         f' {columns_hint(STRIP_KEY, key)}'
                     )
+    # the spine's branch starts on the front edge of its key's island
+    top = tree.poses[BRANCH_KEY].inv(tree.poses[STRIP_KEY]([strip.branch_outline[0], strip.branch_outline[3]]))[:, 0]
+    if top.min() < ISLAND_WEST or top.max() > ISLAND_EAST:
+        yield (
+            f'the branch of the spine misses the front of the island of {key_name(BRANCH_KEY)}:'
+            f' {columns_hint(STRIP_KEY, BRANCH_KEY)}'
+        )
     # the strip may touch the loops only through the spine
     off_spine = strip.off_spine()
     for joint in tree.joints:
@@ -1419,6 +1460,7 @@ def strip_document(strip):
         'yn': STRIP_NORTH,
         'd': STRIP_DEPTH,
         'spine': [list(point) for point in strip.spine_outline],
+        'branch': {'key': BRANCH_KEY, 'path': strip.branch_path, 'wid': BRANCH_WIDTH},  # path: on the flat board
     }
 
 
@@ -1498,6 +1540,8 @@ def print_report(document, tree, strip, outline):
         if joint['kind'] == 'loop':
             kappa = joint['kappa']
             print(f"  loop {joint['A']}-{joint['B']}: kappa {kappa:.4f} (radius {1 / max(kappa, 1e-9):.1f} mm)")
+    kappa = document['strip']['branch']['kappa']
+    print(f'  spine branch {BRANCH_KEY}-{STRIP}: kappa {kappa:.4f} (radius {1 / max(kappa, 1e-9):.1f} mm)')
     for problem in document['problems']:
         print('  PROBLEM', problem)
 
@@ -1537,11 +1581,12 @@ def checked_board(tree, turn, found=()):
         *check_outline(outline),
     ]
     document = layout_document(tree.side, tree, strip, lips, outline_rings, problems)
-    document['front_kappa'], loop_kappas, loops = case_module('strip_place').front_bend(document, FRONT_BEND_MAX)
+    document['front_kappa'], kappas, pieces = case_module('strip_place').front_bend(document, FRONT_BEND_MAX)
     for joint in document['joints']:
         if joint['kind'] == 'loop':
-            joint['kappa'] = loop_kappas[joint['A'], joint['B']]
-    document['problems'].extend(check_front_bend(document['front_kappa'], loops))
+            joint['kappa'] = kappas[joint['A'], joint['B']]
+    document['strip']['branch']['kappa'] = kappas[BRANCH_KEY, STRIP]
+    document['problems'].extend(check_front_bend(document['front_kappa'], pieces))
     return document, strip, outline
 
 
