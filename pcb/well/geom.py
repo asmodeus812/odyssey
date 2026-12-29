@@ -745,6 +745,34 @@ def check_front_bend(kappa, pieces):
         )
 
 
+def arm_bend(layout):
+    """How tightly the arm to the inner column bends (rad/mm), as the board in front of the bottom row is measured
+    (strip_place.plate_bends): the arm is loose, as the case has it (board_layouts.BentBoard), and takes the shape that
+    bends it the least between the islands that hold it; its tightest bend over the points within its width of its
+    middle line. None for a board without the inner column. layout: the board's (layout_document).
+    """
+    arm = next((joint for joint in layout['joints'] if joint['kind'] == 'arm'), None)
+    kappa = None
+    if arm is not None:
+        boards, place = case_module('board_layouts'), case_module('strip_place')
+        frames = {key: np.asarray(entry['M'], float) for key, entry in layout['keys'].items()}
+        nodes, bends = place.plate_bends(boards.BentBoard(layout, frames, place.GRID))
+        held = shapely.dwithin(LineString(arm['path']), shapely.points(nodes), arm['wid'] / 2)
+        kappa = float(bends[held].max(initial=0.0))
+    return kappa
+
+
+def check_arm_bend(layout):
+    """The arm to the inner column, if it bends more than BEND_MAX (arm_bend): its kappa is in the layout."""
+    for joint in layout['joints']:
+        if joint['kind'] == 'arm' and joint['kappa'] > BEND_MAX:
+            where = f"in the arm from {key_name(joint['A'])} to {key_name(joint['B'])}"
+            yield (
+                f"{too_tight(joint['kappa'], where, BEND_MAX)}{bend_setting(BOARD_BEND)}:"
+                f" {columns_hint(joint['A'], joint['B'])}"
+            )
+
+
 def tightest_bend(tree):
     """The neck or bridge that bends the most: (kappa, a, b)."""
     return max((joint.info['kappa'], joint.a, joint.b) for joint in tree.joints if 'kappa' in joint.info)
@@ -1560,6 +1588,10 @@ def print_report(document, tree, strip, outline):
             print(f"  loop {joint['A']}-{joint['B']}: kappa {kappa:.4f} (radius {1 / max(kappa, 1e-9):.1f} mm)")
     kappa = document['strip']['branch']['kappa']
     print(f'  spine branch {BRANCH_KEY}-{STRIP}: kappa {kappa:.4f} (radius {1 / max(kappa, 1e-9):.1f} mm)')
+    for joint in document['joints']:
+        if joint['kind'] == 'arm':
+            kappa = joint['kappa']
+            print(f"arm    {joint['A']}-{joint['B']}: kappa {kappa:.4f} (radius {1 / max(kappa, 1e-9):.1f} mm)")
     for problem in document['problems']:
         print('  PROBLEM', problem)
 
@@ -1605,6 +1637,11 @@ def checked_board(tree, turn, found=()):
             joint['kappa'] = kappas[joint['A'], joint['B']]
     document['strip']['branch']['kappa'] = kappas[BRANCH_KEY, STRIP]
     document['problems'].extend(check_front_bend(document['front_kappa'], pieces))
+    arm = arm_bend(document)
+    for joint in document['joints']:
+        if joint['kind'] == 'arm':
+            joint['kappa'] = arm
+    document['problems'].extend(check_arm_bend(document))
     return document, strip, outline
 
 
