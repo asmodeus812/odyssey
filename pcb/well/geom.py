@@ -301,13 +301,14 @@ class KeyTree:
         # the spine's branch holds BRANCH_KEY (make_strip): it is laid flat beside c3r4, as a loop's key is
         self.attach(STRIP_KEY, BRANCH_KEY, self.midpoint(STRIP_KEY, BRANCH_KEY))
         self.add_column(int(BRANCH_KEY[1]), int(BRANCH_KEY[3]))
+        self.move_out(1, BRANCH_KEY)  # c1 unfolds beside c2, which its loop passes in front of
         if self.rows[0]:
             self.join_column(1, 0)
         if self.rows[6]:
             # c6 is placed beside c5r1, the key nearest to it; the arm that holds it can bend to suit
             self.attach('c5r1', 'c6r1', self.midpoint('c5r1', 'c6r1'))
             self.add_column(6, 1)
-            self.place_c6()
+            self.move_out(6, 'c5r1')
             turn = dihedral(self.frames['c5r3'], self.frames['c6r2'])
             self.joints.append(Joint('arm', 'c5r3', 'c6r2', {'h': 0.0, 'dihedral': turn}))
 
@@ -419,32 +420,35 @@ class KeyTree:
         }
         self.joints.append(Joint('bridge', a, b, info))
 
-    def c6_gap(self, offset=0.0):
-        """How far c6's islands are from c5's, with c6 moved out by offset (mm) along c5r1's x."""
-        pose = self.poses['c5r1']
-        outwards = (pose([(1.0, 0)])[0] - pose([(0.0, 0)])[0]) * self.x_sign('c5r1', 'c6r1')
-        c5 = unary_union([self.island(key_id(5, row)) for row in self.rows[5]])
+    def gap(self, column, beside, offset=0.0):
+        """How far a column's islands are from those of the column of key `beside`, with the column moved out by offset
+        (mm) along beside's x.
+        """
+        pose = self.poses[beside]
+        outwards = (pose([(1.0, 0)])[0] - pose([(0.0, 0)])[0]) * self.x_sign(beside, key_id(column, self.rows[column][0]))
+        others = unary_union([self.island(key_id(int(beside[1]), row)) for row in self.rows[int(beside[1])]])
         return min(
-            c5.distance(shapely.affinity.translate(self.island(key_id(6, row)), *(offset * outwards)))
-            for row in self.rows[6]
+            others.distance(shapely.affinity.translate(self.island(key_id(column, row)), *(offset * outwards)))
+            for row in self.rows[column]
         )
 
-    def place_c6(self):
-        """c6 lies where it unfolds beside c5r1, but at least SLOT from c5's islands: moved out along c5r1's x by
-        the least offset that leaves SLOT between them (a slot is cut there). The arm from c5r3 bends to suit.
+    def move_out(self, column, beside):
+        """A column that unfolds beside the column of key `beside` lies where it unfolds, but at least SLOT from that
+        column's islands: moved out along beside's x by the least offset that leaves SLOT between them (a slot is cut
+        there). What joins it bends to suit.
         """
         least, most = 0.0, 0.0
-        if self.c6_gap() < SLOT:
+        if self.gap(column, beside) < SLOT:
             most = SLOT
-            while self.c6_gap(most) < SLOT:
+            while self.gap(column, beside, most) < SLOT:
                 least, most = most, 2 * most
             while most - least > 1e-6:
                 middle = (least + most) / 2
-                least, most = (middle, most) if self.c6_gap(middle) < SLOT else (least, middle)
-        pose = self.poses['c5r1']
-        outwards = (pose([(1.0, 0)])[0] - pose([(0.0, 0)])[0]) * self.x_sign('c5r1', 'c6r1')
-        for row in self.rows[6]:
-            key_pose = self.poses[key_id(6, row)]
+                least, most = (middle, most) if self.gap(column, beside, middle) < SLOT else (least, middle)
+        pose = self.poses[beside]
+        outwards = (pose([(1.0, 0)])[0] - pose([(0.0, 0)])[0]) * self.x_sign(beside, key_id(column, self.rows[column][0]))
+        for row in self.rows[column]:
+            key_pose = self.poses[key_id(column, row)]
             key_pose.offset = key_pose.offset + most * outwards
 
 
