@@ -114,15 +114,15 @@ NECK_WIDTH = 12.0  # wide, for many tracks; that makes it no harder to bend
 BRIDGE_WIDTH = 8.0
 BRIDGE_OVERHANG = 0.12  # share of a bridge's width that may stick out past the side of an island
 BRIDGE_C4_C5_WIDTH = 12.5  # carries the c5 / c6 nets to the c3 strip
-# From key a to key b: the bridge's width. These are the usual keys: where a bridge bends clearly less between two other
-# keys of these columns, it joins those (better_pair). The key layout chooses, and names the pairs in its file
-# (keyframes.json, `bridges`): the board and all that is made from it take them from there (layout_pairs).
+# From key a to key b: the bridge's width. These are the usual keys: a bridge joins them, unless it bends more than
+# BEND_MAX there or has no room; only then two other keys of these columns (better_pair). The key layout chooses, and
+# names the pairs in its file (keyframes.json, `bridges`): the board and all that is made from it take them from there
+# (layout_pairs).
 BRIDGES = {
     ('c5r3', 'c4r3'): BRIDGE_C4_C5_WIDTH,
-    ('c1r2', 'c0r2'): BRIDGE_WIDTH,
+    ('c1r4', 'c0r4'): BRIDGE_WIDTH,
 }
 BRIDGE_PLACES = 0.5  # mm between the places along a key's side that a bridge may leave it at (bridge_places)
-BRIDGE_GAIN = 0.02  # rad/mm: how much less a bridge must bend between other keys than between the usual ones
 ARM_WIDTH = 3.8  # for 8 tracks, as the thumb board's arm: narrow bends and twists easily
 # The arm leaves c5r3 as near its front as the ear allows: a slot between them
 ARM_Y = EAR_NORTH + SLOT_BUFFER + ARM_WIDTH / 2
@@ -552,26 +552,24 @@ def bridge_places(plates, a, b):
     return sorted(places)
 
 
-def bridge_place(side, plates, a, b, most=np.inf):
-    """Where the bridge from key a to key b bends least on that side's board, of its bridge_places, and how tightly
-    (rad/mm); (None, inf) if it bends more than `most` at all of them. A place counts as the tightest of itself and of
-    those BRIDGE_PLACES to both sides of it: a pad beside a bridge's end can hold it, so that half a millimetre along
-    the key changes its bend a lot.
+def bridge_place(side, plates, a, b):
+    """Where the bridge from key a to key b leaves a on that side's board, of its bridge_places, and how tightly it
+    bends there (rad/mm): the place nearest the middle of a's side, unless it bends more than BEND_MAX there; only then
+    where it bends least. A place counts as the tightest of itself and of those BRIDGE_PLACES to both sides of it: a pad
+    beside a bridge's end can hold it, so that half a millimetre along the key changes its bend a lot.
     """
     frames, width = plates_on(side, plates, a, b), bridge_width(a, b)
 
     @functools.cache
     def kappa(place):
-        return bridge_kappa(side, frames, a, b, place, width)
+        return max(bridge_kappa(side, frames, a, b, place + step * BRIDGE_PLACES, width) for step in (-1, 0, 1))
 
-    best, least = None, most
     # none left if the keys moved past each other since the pair was chosen: bridge_ends keeps the bridge on b then
-    for i, place in enumerate(bridge_places(plates, a, b) or [0.0]):
-        steps = sorted((-1, 0, 1), key=lambda step: (i + step) % 3)  # one bend too tight rules out three places at once
-        around = [place + step * BRIDGE_PLACES for step in steps]
-        if all(kappa(near) <= least for near in around):
-            best, least = place, max(kappa(near) for near in around)
-    return best, least if best is not None else np.inf
+    places = bridge_places(plates, a, b) or [0.0]
+    place = min(places, key=abs)
+    if kappa(place) > BEND_MAX:
+        place = min(places, key=kappa)
+    return place, kappa(place)
 
 
 def plates_on(side, plates, *keys):
@@ -579,29 +577,30 @@ def plates_on(side, plates, *keys):
     return {key: pcb_frame(plates[key], side) for key in keys}
 
 
-def pair_kappa(plates, pair, most=np.inf):
-    """How tightly a bridge between these two keys bends, on the board where it bends more, each at its bridge_place;
-    inf if it bends more than `most`."""
-    left = bridge_place('L', plates, *pair, most)[1]
-    return max(left, bridge_place('R', plates, *pair, most)[1]) if left <= most else np.inf
+def pair_kappa(plates, pair):
+    """How tightly a bridge between these two keys bends, on the board where it bends more, each at its
+    bridge_place."""
+    return max(bridge_place(side, plates, *pair)[1] for side in 'LR')
 
 
 def better_pair(plates, pairs, now):
-    """The two keys that the bridge between the keys `now` had better join: others of the same columns, if it bends
-    less between those, by at least BRIDGE_GAIN, and has room there on both boards (board_room). Else `now`. plates:
-    the well keys' frames; pairs: what the bridges join.
+    """The two keys that the bridge between the keys `now` (its usual ones, BRIDGES) joins: those, unless it bends more
+    than BEND_MAX between them or has no room there on both boards (board_room); only then, of those and the others of
+    the same columns, the two between which it bends least and has room. So the bridge, and the board with it, moves
+    only where it must. plates: the well keys' frames; pairs: what the bridges join.
     """
-    most = pair_kappa(plates, now) - BRIDGE_GAIN
-    others = []
-    if most > 0:
-        columns = [[key for key in plates if key[1] == end[1]] for end in now]
-        reached = [pair for pair in itertools.product(*columns) if pair != now and bridge_places(plates, *pair)]
-        others = [(pair_kappa(plates, pair, most), pair) for pair in reached]
-    for _, pair in sorted(other for other in others if other[0] < np.inf):
+
+    def has_room(pair):
         room = board_room(plates, [pair if joined == now else joined for joined in pairs])
-        if min(value for (part, _), value in room.items() if part == joint_name('bridge', *pair)) >= 0:
-            return pair
-    return now
+        return min(value for (part, _), value in room.items() if part == joint_name('bridge', *pair)) >= 0
+
+    found = now
+    if pair_kappa(plates, now) > BEND_MAX or not has_room(now):
+        columns = [[key for key in plates if key[1] == end[1]] for end in now]
+        reached = [pair for pair in itertools.product(*columns) if pair == now or bridge_places(plates, *pair)]
+        ranked = (pair for _, pair in sorted((pair_kappa(plates, pair), pair) for pair in reached))
+        found = next((pair for pair in ranked if has_room(pair)), now)
+    return found
 
 
 def layout_pairs(layout):
