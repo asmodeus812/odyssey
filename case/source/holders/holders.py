@@ -4,12 +4,12 @@ Holders are the frames in the case that the switches clip into. holder.step is t
 the top of the plate at z = 0. For a longer key, a block is added at both ends.
 -> OUT_DIR/holders_L.step, and OUT_DIR/holders_L.meta.json, from which the boards get the keys' places.
 
-The keys are lifted so that the lowest part under any key board (a socket, a switch pin, a peg) stays
-PART_ROOM above the bottom cover. The cover's thickness comes from the environment variable COVER_T.
+The keys are lifted by the same for every layout (key_lift): so that a part under a key board (a socket, a switch pin,
+a peg) at LOWEST_PART stays PART_ROOM above the bottom cover. The cover's thickness comes from the environment variable
+COVER_T.
 """
 
 import json
-import math
 import os
 import sys
 
@@ -28,6 +28,10 @@ PIN_POINTS = ((-3.81, 2.54, -8.3), (2.54, 5.08, -8.3))  # the tips of the switch
 PEG_POINTS = ((-5.08, 0.0, -8.3), (5.08, 0.0, -8.3))  # the tips of a 5-pin switch's pegs (as long as the pins)
 PIN_R, PEG_R = 0.8, 0.85
 PART_ROOM = 1.0  # least room between the cover's top and those parts
+# The lowest that those parts may be, above the case's z = 0 before the lift, mm. The thumb keys and the palm rest stand
+# where the lift from it puts them, so it is fixed: no [well] setting moves them up or down. case/source/layout/well.py
+# stops where the parts under a key-well key would come lower.
+LOWEST_PART = 2.04
 
 
 def part_points():
@@ -53,10 +57,9 @@ def lowest_part_z(frames):
     return min(float((points @ np.asarray(frame, float)[2]).min()) for frame in frames) - FLOOR_Z
 
 
-def key_lift(frames, cover_t):
-    """How much the keys go up so that the lowest part is PART_ROOM above the cover, in steps of 0.01 mm."""
-    missing = max(0.0, cover_t + PART_ROOM - lowest_part_z(frames))
-    return math.ceil(round(missing * 100, 6)) / 100
+def key_lift(cover_t):
+    """How much the keys go up: so that a part at LOWEST_PART is PART_ROOM above the cover."""
+    return round(cover_t + PART_ROOM - LOWEST_PART, 6)
 
 
 def switch_frame(frame, units):
@@ -95,7 +98,7 @@ def main():
         keys = json.load(f)['keys']
     frames = [holder_frame(key) for key in keys]
     cover_t = float(os.environ.get('COVER_T', '3.0'))
-    lift = key_lift(frames, cover_t)
+    lift = key_lift(cover_t)
     print('keys lifted %.2f mm for a %g mm cover (lowest part %.3f mm)' % (lift, cover_t, lowest_part_z(frames)))
     sizes = {key['size'] for key in keys}
     shapes = {size: make_holder(float(size.rstrip('u'))) for size in sizes}

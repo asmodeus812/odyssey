@@ -107,7 +107,7 @@ def holder_solid(size):
 def case_frames(keys, cover_t):
     """Each key's holder frame in the case's axes (z = 0 the desk), and the lift (holders.py does the same)."""
     frames = [holders.holder_frame(key) for key in keys]
-    lift = holders.key_lift(frames, cover_t)
+    lift = holders.key_lift(cover_t)
     placed = []
     for frame in frames:
         frame = frame.copy()

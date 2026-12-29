@@ -23,7 +23,8 @@ across the desk. The thumb keys are laid out from a place of their own (thumbs.p
 no [well] setting moves them.
 
 Stops, naming the keys, if the caps of two keys would be closer than the profile's least gap or the parts below their
-plates closer than envelopes.MIN_SOCKET_GAP. odyssey.py checks the key-well board on the keys placed here.
+plates closer than envelopes.MIN_SOCKET_GAP, or if the parts under a key would come lower than the bottom cover leaves
+them room for (holders.LOWEST_PART). odyssey.py checks the key-well board on the keys placed here.
 
 Environment (odyssey.py layout_env): for each setting a comma list, by column from the outer column to the inner one:
   WELL_TENT         degrees, one value for the whole well
@@ -49,8 +50,10 @@ from scipy.spatial.transform import Rotation
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pcb', 'well'))
+sys.path.insert(0, os.path.join(HERE, '..', 'holders'))
 import envelopes  # noqa: E402  the real caps and the gaps between them
 import geom  # noqa: E402  the key-well board: the columns left out, its bridges, how keys are named
+import holders  # noqa: E402  the parts under a key, and how low they may be
 from frames import shift, turn_x, turn_y  # noqa: E402
 
 COLUMNS = geom.COLUMNS  # outer, Q, W, E, R, T, inner
@@ -61,8 +64,8 @@ MIDDLE = 3  # the E column: it stands where its offset and height put it
 INNER = 6  # the flat column
 # mm, in the layout's axes (z = FLOOR_Z of case/source/holders/holders.py is the case's floor): where the middle of
 # the E column's home keytop is at offset 0 and height 0, and what the well tents about. With the default [well], it
-# puts the R column beside the thumb keys (thumbs.py BASE), and the lowest switch no lower than the thumb keys and the
-# palm rest are built for (holders.key_lift)
+# puts the R column beside the thumb keys (thumbs.py BASE), and the parts under every key no lower than
+# holders.LOWEST_PART
 ORIGIN = (-3.053, 31.227, 24.293)
 # mm: neighbouring seats of a column, and the middles of neighbouring columns' home keytops, are looked for this far
 # apart
@@ -289,6 +292,26 @@ def check_touching(frames):
         sys.exit('layout: ' + '\n'.join(problems))
 
 
+def check_cover(frames):
+    """Stop if the parts under a key of the columns that are built would come lower than holders.LOWEST_PART: closer to
+    the bottom cover than holders.PART_ROOM. Names the lowest key of each such column, and about how much higher its
+    well.height must be (a height is measured before the tent). A key-well key is 1u: its holder sits as the key.
+    """
+    problems = []
+    for column in sorted(set(COLUMNS) - set(geom.LEFT_OUT)):
+        low, key = min((holders.lowest_part_z([frames[geom.key_id(column, row)]]), geom.key_id(column, row))
+                       for row in range(ROWS[column]))
+        if low < holders.LOWEST_PART:
+            missing = (holders.LOWEST_PART - low) / math.cos(math.radians(TENT))
+            problems.append(
+                'the parts under %s would come closer to the bottom cover than %g mm: raise the well.height of the %s'
+                ' by about %.1f' % (geom.key_name(key), holders.PART_ROOM, geom.COLUMN_NAMES[column],
+                                   math.ceil(missing * 10 - 1e-6) / 10)
+            )
+    if problems:
+        sys.exit('layout: ' + '\n'.join(problems))
+
+
 def bridges(frames):
     """The keys that the board's bridges between columns join: the usual ones, unless the board bends too tightly or
     has no room there (geom.better_pair)."""
@@ -312,6 +335,7 @@ def main():
     target = sys.argv[1]
     frames = placed_columns()
     check_touching(frames)
+    check_cover(frames)
     keys = []
     for key in sorted(frames, key=board_order):
         entry = {'id': key, 'group': 'well', 'row': int(key[3]), 'size': '1u', 'matrix': frames[key].tolist()}

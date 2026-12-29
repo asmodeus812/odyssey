@@ -56,8 +56,8 @@ Provides: setting(name, default)       a setting as a number
                                        the space of a key's cap: its corners, its sides as planes, points on it
           SKIRT_CLEAR, SKIRT_DEPTH, skirt_corners
                                        a pressed cap's skirt, as the case keeps clear of it: its corners
-          KEY_LIFT                     how much the keys are lifted so that the parts under them clear
-                                       the bottom cover (case/source/holders)
+          KEY_LIFT                     how much the keys are lifted, the same for every layout, so that
+                                       the parts under them clear the bottom cover (case/source/holders)
           COVER_T                      the bottom cover's thickness, that the keys were placed for
           key_to_world, cap_half_size  a key: its points in the world; half sizes of its cap with
                                        clearance, where it is widest
