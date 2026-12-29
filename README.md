@@ -360,8 +360,9 @@ Upload each of the six zip files in `bin/pcb/` to JLCPCB as its own design, with
 | Controller board (L, R) | 32.1 x 70.7 mm   | FR4, 2 layers, 1.6 mm  |
 
 - Change the thickness to 0.6 mm for the key-well and thumb boards. They are standard FR4, not flex boards. Slots cut
-  each board into one island per key, joined by narrow bridges, so it bends to follow the curved key well. Which keys
-  the bridges between the columns join depends on the layout: those where the board bends least.
+  each board into one island per key, joined by narrow bridges, so it bends to follow the curved key well. Each bridge
+  between two columns joins the same two keys, unless the layout would bend the board too tightly or leave no room
+  there.
 - Any surface finish (lead-free HASL or ENIG) and any colour.
 - JLCPCB's minimum of 5 boards per design leaves you spares.
 

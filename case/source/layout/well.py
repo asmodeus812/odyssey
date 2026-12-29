@@ -290,7 +290,8 @@ def check_touching(frames):
 
 
 def bridges(frames):
-    """The keys that the board's bridges between columns join: those it bends least between (geom.better_pair)."""
+    """The keys that the board's bridges between columns join: the usual ones, unless the board bends too tightly or
+    has no room there (geom.better_pair)."""
     plates = {key: frame for key, frame in frames.items() if int(key[1]) not in geom.LEFT_OUT}
     pairs = list(geom.BRIDGES)
     for i, usual in enumerate(pairs):

@@ -13,6 +13,9 @@ The key well is set column by column. The keys move: you need new key-well board
 - The key-well board joins the bottom keys of the Q and R columns with loops in front of the bottom row, which meet the
   connector strip in front of the E column. The bottom key of the W column joins the strip straight. Bridges join only
   the columns that stand at nearly the same height: the outer column to the Q column, and the R column to the T column.
+  A bridge keeps to the same two keys and the same place, unless the board would bend too tightly or have no room there.
+- The key-well board is measured from the parts that hold it flat, at the length each neck and bridge really gets, and
+  the arm to the inner column is checked too.
 - `inputs` checks the whole key-well board, as `build pcb` does: also the board in front of the bottom row, and parts of
   the board that would come too close.
 - The thumb keys and the palm rest stay where 1.4.2 has them: the `[well]` settings don't move them.
