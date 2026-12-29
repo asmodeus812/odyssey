@@ -1,11 +1,13 @@
 """The slope of the case between the upper thumb keys and B (c5r3). Its top edge runs along U2's inner plate edge; from
 there it falls in x to the line where it lands on B's plate, just outside B's opening. Stage 03 moves U2 next to B for
-it, stage 07 builds it, and odyssey.py refuses settings for which it would not fall toward B: all through these
-functions.
+it, stage 07 builds it, and odyssey.py and stage 07 refuse settings for which it would not fall toward B (too_high): all
+through these functions.
 
 Frames are 4 x 4 key-to-world matrices (z = 0 is the top of the plate). Heights are in the case's axes
 (case_keys.load_keys).
 """
+
+import math
 
 import numpy as np
 from shapely.geometry.polygon import orient
@@ -78,3 +80,15 @@ def rise_at_u2(edge, landing, b, u2):
     y = to_world(u2, np.array([[-9.0, 9.0, 0.0]]))[:, 1]
     dx, x0, dz, z0 = edge
     return float(dz * y[0] + z0 - plate_z(b, np.polyval(landing, y[0]), y[0])), float(gradient(y, edge, landing, b)[0])
+
+
+def too_high(rise):
+    """Why the slope does not fall toward B, and what to set, in plain words. rise: from rise_at_u2. B stands where the
+    T column's [well] settings put it; the thumb options move the upper thumb keys instead.
+    """
+    return (
+        'the B key stands too high beside the upper thumb keys (the case between them would come down onto B\'s'
+        ' board): lower the well.height of the T column, or set a larger well.tilt or a smaller well.roll of it, or'
+        ' raise layout.upper_thumb_height%s or set a larger upper_thumb_tilt'
+        % (' by at least %.2f' % (math.ceil(-rise * 100) / 100) if rise < 0 else '')
+    )

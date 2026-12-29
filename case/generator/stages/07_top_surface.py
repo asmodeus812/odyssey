@@ -161,11 +161,9 @@ def slope_plane(Q):
     return SLOPE_EDGE_DZ * y + SLOPE_EDGE_Z0 + gradient * (Q[:, 0] - edge_x), gradient
 
 
-if thumb_slope.rise_at_u2(SLOPE_EDGE, landing_line, KEY['c5r3']['M'], SLOPE_U2['M'])[1] < 0:  # odyssey.py: check_slope
-    sys.exit(
-        'the upper thumb keys are too low beside the key well: raise layout.upper_thumb_height or'
-        ' upper_thumb_tilt, or lower well.roll of the T column'
-    )
+slope_rise, slope_gradient = thumb_slope.rise_at_u2(SLOPE_EDGE, landing_line, KEY['c5r3']['M'], SLOPE_U2['M'])
+if slope_gradient < 0:  # odyssey.py: check_slope
+    sys.exit(thumb_slope.too_high(slope_rise))
 
 
 # ---------------------------------------------------------------- the rim along c6's inner side

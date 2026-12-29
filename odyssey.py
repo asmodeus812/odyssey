@@ -524,8 +524,9 @@ def layout_keys(bld, target, log, env):
 
 
 def check_slope(v):
-    """Refuse upper thumb keys so low beside B that the slope from them would not fall toward B: the case there would
-    come down onto the end of B's board. Stage 07 stops there too, by the same rule (case/generator/thumb_slope.py).
+    """Refuse a B key so high beside the upper thumb keys that the slope from them would not fall toward B: the case
+    there would come down onto the end of B's board. Stage 07 stops there too, by the same rule and with the same words
+    (case/generator/thumb_slope.py).
     """
     slope = generator_module('thumb_slope')
     keys = {key['id']: key for key in case_keys()}
@@ -535,12 +536,7 @@ def check_slope(v):
     landing = slope.landing_line(b, opening_outline(keys['c5r3'], v['CLR'], v['CAPZ']), v['BSF'])
     rise, gradient = slope.rise_at_u2(edge, landing, b, u2)
     if gradient < 0:
-        raise BuildError(
-            'the upper thumb keys are too low beside the key well (the case between them and B would come down onto'
-            ' B\'s board): raise layout.upper_thumb_height%s, or set a larger upper_thumb_tilt or a smaller well.roll of'
-            ' the T column'
-            % (' by at least %.2f' % (math.ceil(-rise * 100) / 100) if rise < 0 else '')
-        )
+        raise BuildError(slope.too_high(rise))
 
 
 def check_steps(v):
