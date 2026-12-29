@@ -361,9 +361,10 @@ def refuse(S, refused):
             'turn': 'a face that turns more than %g degrees every %g mm: change' % (case_steps.MAX_TURN,
                                                                                case_steps.TURN_LENGTH),
         }[refused]
+        apart = geom.COLUMN_NAMES[case_keys.gap_column(S['hi'], S['lo'])]
         sys.exit('the step from the %s down to the %s would leave %s the [well] settings of the two columns (a larger'
-                 ' well.column_gap moves them apart), as the %s\'s keycaps keep the step\'s face from going out'
-                 % (hi, lo, what, lo))
+                 ' well.column_gap of the %s moves them apart), as the %s\'s keycaps keep the step\'s face from going'
+                 ' out' % (hi, lo, what, apart, lo))
 
 
 def place_face(S, obstacles):

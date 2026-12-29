@@ -1832,7 +1832,8 @@ if top_short_by.max() > 0:
         'the board under %s comes %.2f mm closer to the case\'s top than case.skin_min and its clearance allow, at'
         ' (%.1f, %.1f), where the top\'s height is set by a lip, the palm or the shelf (settings that move it:'
         ' %s)'
-        % (worst_key, top_short_by.max(), *worst_xy, part_movers([worst_key]))
+        % (geom.key_name(worst_key) if worst_key[0] == 'c' else worst_key, top_short_by.max(), *worst_xy,
+           part_movers([worst_key]))
     )
 
 

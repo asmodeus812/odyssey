@@ -478,10 +478,12 @@ def check_openings(v):
                 least = middle
             else:
                 most = middle
-        names = (well_geom().COLUMN_NAMES[c] for c in (column, column + 1))
+        names = well_geom().COLUMN_NAMES
+        moving = generator_module('case_keys').gap_column(column, column + 1)
         raise BuildError(
-            'case.key_clearance is %g, but must be at least %.2f with this [well], or its column_gap smaller: the'
-            ' openings of the %s and the %s would not meet' % (v['CLR'], math.ceil(most * 100) / 100, *names)
+            'case.key_clearance is %g, but must be at least %.2f with this [well], or a smaller well.column_gap of the'
+            ' %s: the openings of the %s and the %s would not meet'
+            % (v['CLR'], math.ceil(most * 100) / 100, names[moving], names[column], names[column + 1])
         )
 
 
@@ -581,7 +583,8 @@ def check_steps(v):
         fits = [step for step in found if step[0] is not None]
         limit, c, what, S = min(fits) if len(fits) == len(found) else next(s for s in found if s[0] is None)
         high, low = geom.COLUMN_NAMES[S['hi']], geom.COLUMN_NAMES[S['lo']]
-        well = 'the [well] settings of the %s and the %s (a larger well.column_gap moves them apart)' % (high, low)
+        well = 'the [well] settings of the %s and the %s (a larger well.column_gap of the %s moves them apart)' % (
+            high, low, geom.COLUMN_NAMES[generator_module('case_keys').gap_column(S['hi'], S['lo'])])
         leaves = {
             'parts': 'the skin over the %s\'s board thinner than case.skin_min + case.board_clearance' % high,
             'rim': 'less than %g mm of case around the %s\'s switches' % (steps.MIN_WALL, high),

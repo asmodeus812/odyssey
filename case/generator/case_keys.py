@@ -20,6 +20,14 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import keycaps  # noqa: E402  the keycap profiles
 
 THUMB_IDS = {'T3', 'T2', 'N', 'U2', 'U3'}
+E_COLUMN = 3  # the key-well column that stands where it is: the others are placed outward from it (well.py)
+
+
+def gap_column(a, b):
+    """Of two neighbouring key-well columns, the one whose well.column_gap parts them: the one farther from the E
+    column.
+    """
+    return max(a, b, key=lambda column: abs(column - E_COLUMN))
 
 
 def key_of(key):

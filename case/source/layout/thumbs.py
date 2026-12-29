@@ -91,8 +91,11 @@ CAP_CLEARANCE = setting('CLR', 1.0)  # the case's key_clearance: around a key's 
 CAP_TOP = setting('CAPZ', 16.0)  # the case's keycap_height: how high a thumb key's cap reaches above its plate
 
 NO_PLACE = (
-    'The thumb keys find no place beside the key well: set the thumb options in [layout], or the [well] settings of'
-    ' the R, T and inner columns, nearer to their defaults.'
+    'The thumb keys find no place beside the key well: set the thumb options in [layout] nearer to their defaults.'
+)
+NO_ROOM = (
+    'The key well leaves the thumb keys no room beside it, even moved out: set the [well] settings of the R, T and'
+    ' inner columns nearer to their defaults.'
 )
 
 U_TOO_LOW = (
@@ -116,10 +119,10 @@ def drop(frame):
 
 
 # ---------------------------------------------------------------- searches
-def bisect(f, low, high, rounds=24):
-    """The smallest x with f(x) >= 0, for a rising f."""
+def bisect(f, low, high, rounds=24, failed=NO_PLACE):
+    """The smallest x with f(x) >= 0, for a rising f. Stops with failed if there is none."""
     if f(high) < 0:
-        sys.exit(NO_PLACE)
+        sys.exit(failed)
     for _ in range(rounds):
         middle = (low + high) / 2
         if f(middle) >= 0:
@@ -487,7 +490,7 @@ def main():
     distance = solve_t3(KeySolids(BASE)) + EXTRA_DISTANCE
     frames = solve(distance)
     if room(frames) < 0:
-        extra = bisect(lambda extra: room(moved_out(frames, distance, extra)), 0.0, 10.0, 14)
+        extra = bisect(lambda extra: room(moved_out(frames, distance, extra)), 0.0, 10.0, 14, NO_ROOM)
         frames = moved_out(frames, distance, extra)
     frames = level(frames)
     for key in THUMBS:
