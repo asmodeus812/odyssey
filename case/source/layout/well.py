@@ -4,16 +4,18 @@ Every column is built on its own, from its home key (the A row):
 - The home key turns by splay about the desk's z (above 0: the column's back end toward the pinky), then by roll about
   its own y, front to back (above 0: the column's thumb side higher), then by tilt about its own x, across (above 0:
   its top faces toward you). Then two points of its keytop place it (keytop): its middle is offset back from ORIGIN,
-  and the middle of its side toward the E column height up from it, in the case's axes. Both lie on the key's x axis
-  through the keytop: tilt turns about that axis and splay leaves its slope, so tilt and splay turn the key about the
-  middle of its keytop, roll about that side (the E column's: about the middle), and none of them changes offset or
-  height.
+  and the middle of its side toward the E column height up from it, in the case's axes before the tent. Both lie on
+  the key's x axis through the keytop, as high as the rims of its sides: tilt turns about that axis and splay leaves
+  its slope, so tilt and splay turn the key about the middle of its keytop, roll about that side (the E column's:
+  about the middle), and none of them changes offset or height.
 - The other keys stand square on one circle about the home key's x axis, its centre on the home key's normal: each key
   turned curve degrees from its neighbour, the seats of neighbours one chord apart. The inner column is flat: its keys
   lie on the straight line along its home key's y, all turned alike.
 - The chord is the one that makes the least gap between the caps of two neighbouring keys of the column its row_gap.
 Then the columns are placed side by side: the E column where it stands, each other column moved only across the desk
 (along x) until its least cap gap to its neighbour on the E column's side is its column_gap.
+Last, the whole well turns by tent about the desk's y, front to back, through ORIGIN (above 0: the thumb side higher).
+So roll is how a column leans against the others, and offset and height are measured in the well before it tents.
 
 A seat is the top of the plate on the switch's axis. Gaps are between the real caps of well_keycap_profile, along the
 whole press (envelopes.well_cap). So a setting moves its own column, and through the gaps the columns beyond it, only
@@ -24,6 +26,7 @@ Stops, naming the keys, if the caps of two keys would be closer than the profile
 plates closer than envelopes.MIN_SOCKET_GAP. odyssey.py checks the key-well board on the keys placed here.
 
 Environment (odyssey.py layout_env): for each setting a comma list, by column from the outer column to the inner one:
+  WELL_TENT         degrees, one value for the whole well
   WELL_CURVE        degrees, all 7 columns (the inner column's is not used: it is flat)
   WELL_TILT, WELL_ROLL, WELL_SPLAY   degrees, all 7 columns
   WELL_OFFSET, WELL_HEIGHT           mm, all 7 columns
@@ -48,7 +51,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(HERE, '..', '..', '..', 'pcb', 'well'))
 import envelopes  # noqa: E402  the real caps and the gaps between them
 import geom  # noqa: E402  the key-well board: the columns left out, its bridges, how keys are named
-from frames import shift, turn_x  # noqa: E402
+from frames import shift, turn_x, turn_y  # noqa: E402
 
 COLUMNS = geom.COLUMNS  # outer, Q, W, E, R, T, inner
 ROWS = tuple(len(names) for names in geom.KEY_NAMES)  # keys of each column, from the number row down
@@ -57,10 +60,10 @@ BOTTOM = len(geom.ROW_NAMES) - 1  # the bottom row
 MIDDLE = 3  # the E column: it stands where its offset and height put it
 INNER = 6  # the flat column
 # mm, in the layout's axes (z = FLOOR_Z of case/source/holders/holders.py is the case's floor): where the middle of
-# the E column's home keytop is at offset 0 and height 0. With the default [well], it puts the R column beside the
-# thumb keys (thumbs.py BASE), and the lowest switch no lower than the thumb keys and the palm rest are built for
-# (holders.key_lift)
-ORIGIN = (-3.191, 31.224, 24.774)
+# the E column's home keytop is at offset 0 and height 0, and what the well tents about. With the default [well], it
+# puts the R column beside the thumb keys (thumbs.py BASE), and the lowest switch no lower than the thumb keys and the
+# palm rest are built for (holders.key_lift)
+ORIGIN = (-3.053, 31.227, 24.293)
 # mm: neighbouring seats of a column, and the middles of neighbouring columns' home keytops, are looked for this far
 # apart
 SPACING = (12.0, 30.0)
@@ -76,6 +79,7 @@ def settings(variable, columns):
     return dict(zip(columns, values))
 
 
+TENT = float(os.environ['WELL_TENT'])
 CURVE = settings('WELL_CURVE', COLUMNS) | {INNER: 0.0}
 TILT, ROLL, SPLAY = (settings(variable, COLUMNS) for variable in ('WELL_TILT', 'WELL_ROLL', 'WELL_SPLAY'))
 OFFSET, HEIGHT = (settings(variable, COLUMNS) for variable in ('WELL_OFFSET', 'WELL_HEIGHT'))
@@ -85,8 +89,8 @@ COLUMN_GAP = settings('WELL_COLUMN_GAP', COLUMNS)
 
 def keytop(column):
     """Two points of the column's home key, in its axes: the middle of its keytop (on the switch's axis, as high as the
-    real cap reaches, not pressed) and the middle of the keytop's side toward the E column, as high (the E column's:
-    the middle). Both lie on the key's x axis through the keytop.
+    rims of the real cap's sides, not pressed) and the middle of the keytop's side toward the E column, as high (the E
+    column's: the middle). Both lie on the key's x axis through the keytop.
     """
     height, half = envelopes.well_keytop(geom.key_id(column, HOME))
     return np.array([0.0, 0.0, height]), np.array([np.sign(MIDDLE - column) * half, 0.0, height])
@@ -183,7 +187,7 @@ def column_x(column, frames, before, frames_before):
 
 def placed_columns():
     """Every column's frames in the layout's axes, the columns side by side at their column gaps: outward from the E
-    column, then all moved to ORIGIN.
+    column, then all tented about the E column's place at offset 0 and height 0 and moved there, to ORIGIN.
     """
     columns = {column: built_column(column) for column in COLUMNS}
     for outward in (range(MIDDLE + 1, len(COLUMNS)), range(MIDDLE - 1, -1, -1)):
@@ -191,10 +195,11 @@ def placed_columns():
             before = column - 1 if column > MIDDLE else column + 1
             x = column_x(column, columns[column], before, columns[before])
             columns[column] = moved(columns[column], (x, 0, 0))
+    tent = shift(*ORIGIN) @ turn_y(-TENT)  # turn_y turns +x down
     return {
-        geom.key_id(column, row): frame
+        geom.key_id(column, row): tent @ frame
         for column, frames in columns.items()
-        for row, frame in enumerate(moved(frames, ORIGIN))
+        for row, frame in enumerate(frames)
     }
 
 

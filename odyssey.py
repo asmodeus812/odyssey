@@ -177,11 +177,12 @@ LAYOUT = {
     'thumb_turn': ('THUMB_TURN', 3.0, (-8, 15)),
 }
 # [well]: its name -> the environment variable of case/source/layout/well.py, the default of each of its columns (from
-# the outer column to the inner one, the order well.py reads them in), and the range of each. Every table has all seven
-# columns; the inner column's curve and the E column's column_gap are checked but not used: the inner column is flat,
-# and the E column stands where it is while the others are placed outward from it. None: the profile's least_gap
-# (keycaps.py)
+# the outer column to the inner one, the order well.py reads them in), and the range of each; tent is one value for the
+# whole well. Every table has all seven columns; the inner column's curve and the E column's column_gap are checked but
+# not used: the inner column is flat, and the E column stands where it is while the others are placed outward from it.
+# None: the profile's least_gap (keycaps.py)
 WELL = {
+    'tent': ('WELL_TENT', 16, (0, 30)),
     'curve': (
         'WELL_CURVE',
         {'outer': 13, 'q': 10.5, 'w': 13.5, 'e': 16.5, 'r': 13, 't': 11.5, 'inner': 0},
@@ -189,27 +190,27 @@ WELL = {
     ),
     'tilt': (
         'WELL_TILT',
-        {'outer': -0.5, 'q': -1.5, 'w': 1, 'e': 0.5, 'r': 1, 't': 2.5, 'inner': 10},
+        {'outer': -0.92, 'q': -1.64, 'w': 0.86, 'e': 0.36, 'r': 0.86, 't': 1.92, 'inner': 9.3},
         (-25, 25),
     ),
     'roll': (
         'WELL_ROLL',
-        {'outer': 7.5, 'q': 11, 'w': 10.5, 'e': 16, 'r': 23.5, 't': 35.5, 'inner': 26.5},
+        {'outer': -8.49, 'q': -5, 'w': -5.5, 'e': 0, 'r': 7.5, 't': 19.51, 'inner': 10.51},
         (-20, 60),
     ),
     'splay': (
         'WELL_SPLAY',
-        {'outer': -1.5, 'q': -0.5, 'w': -0.5, 'e': -0.5, 'r': -0.5, 't': -2, 'inner': -2.5},
+        {'outer': -1.5, 'q': -0.49, 'w': -0.49, 'e': -0.48, 'r': -0.46, 't': -1.73, 'inner': -2.28},
         (-25, 25),
     ),
     'offset': (
         'WELL_OFFSET',
-        {'outer': -3.7, 'q': -7.2, 'w': -0.3, 'e': 0, 'r': -1.3, 't': -3.2, 'inner': -5.8},
+        {'outer': -3.71, 'q': -7.22, 'w': -0.3, 'e': 0, 'r': -1.3, 't': -3.19, 'inner': -5.73},
         (-30, 30),
     ),
     'height': (
         'WELL_HEIGHT',
-        {'outer': -1.4, 'q': 2.2, 'w': 0.4, 'e': 0, 'r': 8.3, 't': 16.7, 'inner': 29},
+        {'outer': 13.76, 'q': 11.79, 'w': 4.32, 'e': 0, 'r': 4.77, 't': 8.29, 'inner': 15.28},
         (-30, 60),
     ),
     'row_gap': (
@@ -286,18 +287,22 @@ def number_in_range(name, value, limits):
 
 def well_setting(name, value, least):
     """A [well] setting, a table by column, as well.py reads it: its numbers in the order of its defaults, a column
-    left out of the table at its default. least: the profile's least_gap, the lower end of the gaps.
+    left out of the table at its default; tent, one number. least: the profile's least_gap, the lower end of the gaps.
     """
     _, default, (low, high) = WELL[name]
-    if not isinstance(value, dict):
-        shown = ', '.join('%s = %g' % pair for pair in default.items())
-        raise BuildError('well.%s must be a table of its columns, as { %s }' % (name, shown))
-    unknown = sorted(set(value) - set(default))
-    if unknown:
-        raise BuildError('well.%s has no column %s: its columns are %s' % (name, unknown[0], ', '.join(default)))
-    limits = (least if low is None else low, high)
-    numbers = [number_in_range('well.%s.%s' % (name, c), value.get(c, default[c]), limits) for c in default]
-    return ','.join(map(repr, numbers))
+    if isinstance(default, dict):
+        if not isinstance(value, dict):
+            shown = ', '.join('%s = %g' % pair for pair in default.items())
+            raise BuildError('well.%s must be a table of its columns, as { %s }' % (name, shown))
+        unknown = sorted(set(value) - set(default))
+        if unknown:
+            raise BuildError('well.%s has no column %s: its columns are %s' % (name, unknown[0], ', '.join(default)))
+        limits = (least if low is None else low, high)
+        numbers = [number_in_range('well.%s.%s' % (name, c), value.get(c, default[c]), limits) for c in default]
+        found = ','.join(map(repr, numbers))
+    else:
+        found = repr(number_in_range('well.' + name, value, (low, high)))
+    return found
 
 
 def load_config(path):

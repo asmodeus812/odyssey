@@ -18,6 +18,7 @@ import os
 import keycaps
 import manifold3d as m3
 import numpy as np
+from scipy.spatial import ConvexHull
 
 UNIT = 19.05  # mm: distance between two keys
 HALF_1U = 9.0
@@ -148,13 +149,17 @@ def well_cap(key):
     return real_cap(int(key[3]), width=key_width(key))
 
 
+@functools.cache
 def well_keytop(key):
-    """The top of a well key's real cap, not pressed, in the key's axes: how high above the plate it reaches, and how
-    far each side of the top is from the middle (the profile's top, as wide as the cap).
+    """The top of a well key's real cap, not pressed, in the key's axes: how high above the plate its middle is, where
+    a straight edge laid across the top rests on the rims of its sides (the top of the cap's hull on the switch's axis,
+    above the dish), and how far each side of the top is from the middle (the profile's top, as wide as the cap).
     """
     row, width = int(key[3]), key_width(key)
     top = keycaps.PROFILES[WELL_PROFILE]['rows'][keycaps.PROFILES[WELL_PROFILE]['well_rows'][row]]['top']
-    height = keycaps.cap_points(WELL_PROFILE, row, width=width)[:, 2].max()
+    faces = ConvexHull(keycaps.cap_points(WELL_PROFILE, row, width=width)).equations  # outward normal, offset
+    upward = faces[faces[:, 2] > 0]
+    height = np.min(-upward[:, 3] / upward[:, 2])  # where the axis leaves the hull through its top
     return float(height), top[0] + keycaps.half_extra(width)
 
 

@@ -45,32 +45,36 @@ upper_thumb_height = 3.0  # mm   how much higher they are than the keys in front
 # new boards: apply a change as one in [layout].
 # A column is a circle. Its home key (the A row) is placed by tilt, roll, splay, offset and height; the other keys stand
 # square on the circle, each turned by curve from the one before, their keycaps row_gap apart where they come closest.
-# Each setting changes one thing: tilt and splay turn the home key about the middle of its keycap's top, roll about the
-# side of that top towards the E column, so none of them changes offset or height. Then the columns stand side by side,
-# column_gap apart, each moving only across the desk. The gaps are between the real keycaps (well_keycap_profile),
-# pressed or not, from 0.3 mm up. These settings don't move the thumb keys or the palm rest, unless a column comes so
-# close to the thumb keys that they must move away. If two keys would touch, or the key-well board can't be made for
-# them (it would bend too tightly, or its parts would come too close), inputs stops and names them.
+# Each setting changes one thing: tilt and splay turn the home key about the middle of its keycap's top (level with the
+# rims of its sides), roll about the side of that top towards the E column, so none of them changes offset or height.
+# Then the columns stand side by side, column_gap apart, each moving only across the desk. Last, tent tilts the whole
+# well: offset and height are measured before it. The gaps are between the real keycaps (well_keycap_profile), pressed
+# or not, from 0.3 mm up. These settings don't move the thumb keys or the palm rest, unless a column comes so close to
+# the thumb keys that they must move away. If two keys would touch, or the key-well board can't be made for them (it
+# would bend too tightly, or its parts would come too close), inputs stops and names them.
 #
-# Every table has all seven columns. Two values are checked but not used: the inner column's curve (it is flat) and the
-# E column's column_gap (it stays, and the others stand out from it).
+# tent is one value; every table has all seven columns. Two values are checked but not used: the inner column's curve
+# (it is flat) and the E column's column_gap (it stays, and the others stand out from it).
 #
+# deg  how far the whole key well tilts sideways, its thumb side up, about the middle of the E column's home keycap's
+#      top: 0 to 30. It turns every column alike, after they stand side by side
+tent = 16
 # deg  how far each key turns from the one before, down the column: 0 (flat) to 25
 curve = { outer = 13, q = 10.5, w = 13.5, e = 16.5, r = 13, t = 11.5, inner = 0 }
 # deg  how far the home key leans its top towards you (below 0: away), about the middle of its keycap's top:
 #      -25 to 25
-tilt = { outer = -0.5, q = -1.5, w = 1, e = 0.5, r = 1, t = 2.5, inner = 10 }
-# deg  how far the column tilts sideways, its thumb side up, about the side of its home keycap's top towards the E
-#      column (the E column: about the middle): -20 to 60. Together these are the tent of the key well
-roll = { outer = 7.5, q = 11, w = 10.5, e = 16, r = 23.5, t = 35.5, inner = 26.5 }
+tilt = { outer = -0.92, q = -1.64, w = 0.86, e = 0.36, r = 0.86, t = 1.92, inner = 9.3 }
+# deg  how far the column leans sideways against the others, its thumb side up, about the side of its home keycap's
+#      top towards the E column (the E column: about the middle): -20 to 60. The tent comes on top
+roll = { outer = -8.49, q = -5, w = -5.5, e = 0, r = 7.5, t = 19.51, inner = 10.51 }
 # deg  how far the column turns, seen from above, its back end towards the pinky (below 0: towards the thumb), about
 #      the middle of its home keycap's top: -25 to 25
-splay = { outer = -1.5, q = -0.5, w = -0.5, e = -0.5, r = -0.5, t = -2, inner = -2.5 }
+splay = { outer = -1.5, q = -0.49, w = -0.49, e = -0.48, r = -0.46, t = -1.73, inner = -2.28 }
 # mm   how far back the middle of the home keycap's top is (below 0: forward), against the other columns': -30 to 30
-offset = { outer = -3.7, q = -7.2, w = -0.3, e = 0, r = -1.3, t = -3.2, inner = -5.8 }
+offset = { outer = -3.71, q = -7.22, w = -0.3, e = 0, r = -1.3, t = -3.19, inner = -5.73 }
 # mm   how high the side of the home keycap's top towards the E column is (the E column: the middle), against the
 #      other columns': -30 to 60
-height = { outer = -1.4, q = 2.2, w = 0.4, e = 0, r = 8.3, t = 16.7, inner = 29 }
+height = { outer = 13.76, q = 11.79, w = 4.32, e = 0, r = 4.77, t = 8.29, inner = 15.28 }
 # mm   the least gap between two keycaps of the column: 0.3 to 4. Larger spreads the keys along the circle
 row_gap = { outer = 1, q = 1, w = 1.3, e = 1.6, r = 1.3, t = 1.3, inner = 1.5 }
 # mm   the least gap between the keycaps of the column and those of its neighbour towards the E column: 0.3 to 6. More
