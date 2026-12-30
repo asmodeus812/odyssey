@@ -601,8 +601,11 @@ def carry_dip_onto_ramps(dip, dip_share):
 dip_share = ramp_down((np.maximum(to_well, to_hull) - DIP_HOLD) / DIP_RAMP)
 dipped = dip_share > 0
 dip = np.zeros(len(rim_points))
-dip[dipped] = rim_z_by_rule[dipped] - (key_plane(rim_points[dipped]) + RIM_THUMBS)
+dip_target = key_plane(rim_points[dipped]) + RIM_THUMBS
+thumb_lip = thumb_plate(rim_points[dipped]) + RIM_THUMBS
+dip[dipped] = rim_z_by_rule[dipped] - np.minimum(dip_target, np.maximum(rim_z_by_rule[dipped], thumb_lip))
 carry_dip_onto_ramps(dip, dip_share)
+dip[dipped] = np.maximum(dip[dipped], np.minimum(0.0, rim_z_by_rule[dipped] - thumb_lip))
 rim_z_by_rule[dipped] -= dip_share[dipped] * dip[dipped]
 
 # the thumbs' edge that faces the palm, as the palm takes it (PALM_THUMB_EDGE), for thumb_rim_excess
@@ -1312,14 +1315,22 @@ def raised_front(z):
             'rim_front is %g, but with these [well] settings and thumb options in [layout] the main well\'s front'
             ' does not reach the thumbs: it can be at most %g' % (RIM_FRONT, FRONT_RULE)
         )
+    def capped_rise(points, base_z):
+        """FRONT_RISE, capped smoothly so it only lifts a lip up toward the palm rest, never further above it."""
+        hw = min(0.5, 0.5 * FRONT_RISE)
+        room = palm_height(*points.T) - base_z
+        return FRONT_RISE - hinge(FRONT_RISE - hinge(room, hw), hw)
+
     rise = np.zeros(n)
-    rise[on_pinky_lip] = FRONT_RISE * (1 - front_lift_share(rim_points[on_pinky_lip, 1]))
+    corner_rise = float(capped_rise(rim_points[corner], z[corner]))
+    rise[on_pinky_lip] = corner_rise * (1 - front_lift_share(rim_points[on_pinky_lip, 1]))
     front = np.array(front + [i])
     along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(rim_points[front], axis=0), axis=1))]
     rule = z[front]
     meets = int(np.argmax(rule >= z[i]))  # where the front meets the thumbs' lip
     slopes = np.gradient(rule, along)
-    raised, raised_slope = rule + FRONT_RISE, slopes
+    raised = rule + capped_rise(rim_points[front], rule)
+    raised_slope = np.gradient(raised, along)
     end_z, end_slope = rule[meets], slopes[meets]
     start = 0
     for k in range(meets - 1, -1, -1):

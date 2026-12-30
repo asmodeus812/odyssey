@@ -662,14 +662,22 @@ def climb_to_lip(x):
 
 def find_front_crest():
     """How far in front of the edge the highest line is: as near as CREST_SLOPE allows at every point of it,
-    whether the lip sits below the palm (climbing up to it) or above it (falling smoothly down to slope_end_y).
+    whether the lip sits below the palm (climbing up to it) or above it (falling smoothly down to the palm).
+    When the front edge lies behind CREST_Y, the palm already crests at CREST_Y and needs no extra push forward.
     """
     x = np.linspace(front_x0, front_x1, 50)
+    front_y = np.polyval(front_line, x)
+    intrude = smoothstep(np.clip((CREST_Y - front_y) / (CREST_ROUND / 2), 0, 1))
     start, climb, room = climb_to_lip(x)
     lip = np.polyval(front_lip, x)
     least_up = (start + CLIMB_LEAST * climb * room - lip) / (CREST_SLOPE + CLIMB_LEAST * climb)
-    least_down = np.minimum((lip - start) / CREST_SLOPE, room)
-    return max(FRONT_CREST, float(least_up.max()), float(least_down.max()))
+    palm_at_lip = start + climb * room
+    # A smooth C1 transition of height h over width d starting tangent to the palm has peak extra slope ~1.5 * h / d;
+    # keep at least PALM_RAMP clear of slope_end_y so the palm rest (y < slope_end_y) is never moved.
+    max_down = np.maximum(room - PALM_RAMP + PALM_GRIP, FRONT_CREST)
+    least_down = np.minimum(1.5 * (lip - palm_at_lip) / np.maximum(CREST_SLOPE - climb, 0.1) + PALM_GRIP, max_down)
+    needed = FRONT_CREST + intrude * np.maximum(np.maximum(least_up, least_down) - FRONT_CREST, 0)
+    return float(needed.max())
 
 
 front_crest = find_front_crest()
@@ -678,15 +686,20 @@ front_crest = find_front_crest()
 def palm_to_lip(x, y):
     """The palm's height, with its climb levelled off toward the highest line in front of the pinky columns."""
     along = np.clip(x, front_x0, front_x1)
+    front_y = np.polyval(front_line, along)
     start, climb, room = climb_to_lip(along)
     length = np.maximum(room - front_crest, 1e-3)
+    lip = np.polyval(front_lip, along)
     # where the climb would end without its round, as a share of the way: as high as CREST_SLOPE allows
-    share = (np.polyval(front_lip, along) + CREST_SLOPE * front_crest - start) / (climb * length)
+    share = (lip + CREST_SLOPE * front_crest - start) / (climb * length)
     share = CLIMB_LEAST + hinge(CLIMB_MOST - CLIMB_LEAST - hinge(CLIMB_MOST - share, 0.1), 0.1)
     round_y = hinge(y - slope_end_y - share * length, np.minimum(share, 1 - share) * length)
     whole = palm_height(x, y)
-    fade = smoothstep(np.clip((x - front_x1) / CREST_FADE, 0, 1))
-    return palm_height(x, y - round_y) * (1 - fade) + whole * fade
+    # Only level off when the front edge protrudes into the palm (in front of CREST_Y) and its lip sits below the palm.
+    intrude = smoothstep(np.clip((CREST_Y - front_y) / (CREST_ROUND / 2), 0, 1))
+    below = smoothstep(np.clip((palm_height(along, front_y) - lip) / 1.5, 0, 1))
+    level_share = intrude * below * (1 - smoothstep(np.clip((x - front_x1) / CREST_FADE, 0, 1)))
+    return whole + level_share * (palm_height(x, y - round_y) - whole)
 
 
 def crest_band_width(run):
