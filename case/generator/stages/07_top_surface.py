@@ -1749,9 +1749,10 @@ def build_front_slope():
     used = inside | past_edge
     free = on_front_slope(xy) | (past_edge & ~in_main_pad)
     z = np.zeros(len(xy))
-    pinned_out = ~free & used & ~in_main_pad
-    z[pinned_out] = lip_rounded_top(xy[pinned_out]) + lip_round_on_slope(xy[pinned_out])
-    z[in_main_pad] = top_spline.ev(xy[in_main_pad, 1], xy[in_main_pad, 0])
+    # Pin both the outer collar and the pad inside main_opening with the exact lip-corrected top so they match lip_z at
+    # the edge; pinning the pad to raw top_spline leaves a tiny mismatch across sub-grid lip cells that EDGE_HOLD levers
+    # into a visible bump in front of the main well.
+    z[~free & used] = lip_rounded_top(xy[~free & used]) + lip_round_on_slope(xy[~free & used])
     bending = bends_between(across, back, used)
     # on the lip, and out from it by one step
     on_grid = rim_points @ axes
