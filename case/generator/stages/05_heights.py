@@ -289,6 +289,16 @@ def keys_beside(s, main):
         own = ['T']
         ids = sorted(THUMB_IDS)
     keys = [KEY[i] for i in ids if CAP_OUTLINES[i].distance(line) < BESIDE_DISTANCE]
+    if main and len(own) == 1:
+        # Along a single column's side edge, a curved and tented column can bow inward from its straight hull chord by
+        # more than BESIDE_DISTANCE. Every key of that column spanning the segment is beside it.
+        col_keys = COLUMN_IDS[own[0]]
+        col_x = unit(KEY[col_keys[len(col_keys) // 2]]['M'][:2, 0])
+        if abs(s['normal'] @ col_x) > 0.7:
+            for i in col_keys:
+                proj = (np.asarray(CAP_OUTLINES[i].exterior.coords) - s['start']) @ s['direction']
+                if proj.max() > -BESIDE_DISTANCE and proj.min() < s['length'] + BESIDE_DISTANCE and KEY[i] not in keys:
+                    keys.append(KEY[i])
     return keys or [nearest([KEY[i] for i in ids], middle)], own
 
 
