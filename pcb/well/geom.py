@@ -798,35 +798,82 @@ def layout_plates(keyframes, columns):
     return plates, layout_pairs(layout)
 
 
+def layout_thumbs(keyframes):
+    """From keyframes.json: the thumb key frames and sizes, for root placement clearance."""
+    with open(keyframes) as f:
+        layout = json.load(f)
+    return {
+        key['id']: {'M': np.array(key['matrix'], float), 'u': float(key.get('u', 1.0))}
+        for key in layout['keys']
+        if key['id'][0] != 'c'
+    }
+
+
+def holders_lift():
+    """Key lift from holders_L.meta.json (falls back to 5.47 mm before holders are built)."""
+    meta_path = os.path.join(CASE_DATA, 'holders_L.meta.json')
+    if os.path.exists(meta_path):
+        with open(meta_path) as f:
+            meta = json.load(f)
+        return float(-(meta['floorZ'] - meta['lift']))
+    return 5.47
+
+
+def _strip_display_name(a, b):
+    """Plain-English name for a neck or bridge, including the root carrier and R extension."""
+    names = {STRIP: 'the connector root', 'rtab': "the R column's root tab"}
+    if a in names or b in names:
+        na = names.get(a) or key_name(a)
+        nb = names.get(b) or key_name(b)
+        return f'between {na} and {nb}'
+    return strip_name(a, b)
+
+
 def layout_bend_problems(keyframes, columns, bend):
-    """For tools/assets.py inputs, in a few seconds, from keyframes.json: the necks and bridges of the key-well boards
-    that bend more than board_bend `bend` allows, and a line about the tightest of all, or None
-    (flex_layout.bend_note). columns: those the boards have (outer_column, inner_column).
+    """For tools/assets.py inputs: the necks and bridges of the key-well boards that bend more than board_bend `bend`
+    allows, using the redesigned solid root carrier + flexing R extension + direct `-key bridge, and a line about the
+    tightest of all, or None (flex_layout.bend_note).
     """
-    plates, pairs = layout_plates(keyframes, columns)
+    import root_row
+
+    plates, _ = layout_plates(keyframes, columns)
+    thumbs = layout_thumbs(keyframes)
+    root_info = root_row.solve_root_cached(plates, thumbs, holders_lift())
     kappa_max = BOARD_BENDS[bend]
     problems, tightest = [], (0.0, None, None)
-    for a, b in well_joints(plates, pairs):
-        kappa = joint_kappa(a, b, plates[a], plates[b], pairs)
-        tightest = max(tightest, (kappa, a, b))
-        if kappa > kappa_max:
-            problems.append(f'{too_tight(kappa, strip_name(a, b), kappa_max)}{bend_setting(bend)}: {bend_hint(a, b)}')
+    for side in 'LR':
+        doc, _ = root_row.build_layout(side, plates, root_info, bend_max=kappa_max)
+        for j in doc['joints']:
+            if 'kappa' in j:
+                k = float(j['kappa'])
+                tightest = max(tightest, (k, j['A'], j['B']))
+                if k > kappa_max:
+                    msg = f"{too_tight(k, _strip_display_name(j['A'], j['B']), kappa_max)}{bend_setting(bend)}"
+                    if msg not in problems:
+                        problems.append(msg)
     kappa, a, b = tightest
-    return problems, bend_note('key-well board', kappa, strip_name(a, b))
+    return problems, bend_note('key-well board', kappa, _strip_display_name(a, b))
 
 
 def layout_board_problems(keyframes, columns):
-    """For tools/assets.py inputs, from keyframes.json: all that keeps the key-well boards from being made but a neck
-    or bridge that bends too tightly (layout_bend_problems), on both boards, as build checks them (checked_board). The
-    islands are whole: build cuts some back beside the case's steps (island_cuts), for the applied layout only.
-    columns: those the boards have (outer_column, inner_column).
+    """For tools/assets.py inputs: all non-bend problems (flat overlaps, slot/lip/pad clearances, arm bend) on both
+    key-well boards, using the redesigned solid root carrier.
     """
-    plates, pairs = layout_plates(keyframes, columns)
-    turns = strip_turns(plates, pairs)
+    import root_row
+
+    plates, _ = layout_plates(keyframes, columns)
+    thumbs = layout_thumbs(keyframes)
+    root_info = root_row.solve_root_cached(plates, thumbs, holders_lift())
     problems = []
     for side in 'LR':
-        problems += checked_board(KeyTree(side, plates, pairs), turns[side])[0]['problems']
-    return list(dict.fromkeys(problems))  # once, where both boards have the same
+        doc, _ = root_row.build_layout(side, plates, root_info)
+        arm = arm_bend(doc)
+        for joint in doc['joints']:
+            if joint['kind'] == 'arm':
+                joint['kappa'] = arm
+        doc['problems'].extend(check_arm_bend(doc))
+        problems += [p for p in doc['problems'] if 'bends to R=' not in p]
+    return list(dict.fromkeys(problems))
 
 
 # ---------------------------------------------------------------- joint shapes
@@ -1598,16 +1645,32 @@ def checked_board(tree, turn, found=()):
 
 
 def build(side):
+    import root_row
+
     cuts, cut_problems = island_cuts()
-    tree = KeyTree(side, made_plates(), made_pairs(), cut_rectangles(cuts, side))
-    for joint in tree.joints:  # for the report: how much the case and the board may be off by at each neck
-        if joint.kind == 'neck':
-            joint.info['fit'] = neck_bend(side, tree.frames[joint.a], tree.frames[joint.b])[0].fit_range(BEND_MAX)
-    document, strip, outline = checked_board(tree, made_strip_turns()[side], [*cut_problems, *check_bends(tree)])
+    plates = made_plates()
+    thumbs = layout_thumbs(os.path.join(CASE_DATA, 'keyframes.json'))
+    root_info = root_row.solve_root_cached(plates, thumbs, holders_lift())
+    document, outline = root_row.build_layout(side, plates, root_info, cut=cut_rectangles(cuts, side))
+    document['problems'] = [*cut_problems, *document['problems']]
+    arm = arm_bend(document)
+    for joint in document['joints']:
+        if joint['kind'] == 'arm':
+            joint['kappa'] = arm
+    document['problems'].extend(check_arm_bend(document))
     with open(os.path.join(HERE, f'layout_{side}.json'), 'w') as f:
         json.dump(document, f, indent=1)
-    print_report(document, tree, strip, outline)
-    return document['problems'], tightest_bend(tree)
+    print(f"== {side}: outline {outline.bounds}, area {outline.area:.0f} mm2; solid root carrier + direct `-key bridge")
+    for j in document['joints']:
+        if 'kappa' in j:
+            print(
+                f"  {j['kind']:6s} {j['A']:5s}-{j['B']:5s}: L={j['L']:4.1f} mm, twist {j['twist']:+5.1f} deg,"
+                f" kappa {j['kappa']:.4f} (radius {1 / max(j['kappa'], 1e-9):.1f} mm)"
+            )
+    for problem in document['problems']:
+        print('  PROBLEM', problem)
+    tightest = max((j['kappa'], j['A'], j['B']) for j in document['joints'] if 'kappa' in j)
+    return document['problems'], tightest
 
 
 # ---------------------------------------------------------------- strip connectors
@@ -1620,8 +1683,10 @@ CONNECTOR_PADS = {'J1': (16.4, 3.4), 'J2': (19.48, 4.24)}  # the extent of their
 
 
 def strip_parts(layout):
-    """The middles of J1 and J2, in the axes of c3r4."""
+    """The middles of J1 and J2, in the axes of the strip (or c3r4 for legacy layouts)."""
     strip = layout['strip']
+    if 'parts' in strip:
+        return {name: tuple(pos) for name, pos in strip['parts'].items()}
     y = strip['yn'] - CONNECTOR_Y
     j1_inset = CONNECTOR_END_GAP + J1_LENGTH / 2
     j2_inset = CONNECTOR_END_GAP + J2_LENGTH / 2
@@ -1638,7 +1703,7 @@ if __name__ == '__main__':
         problems += side_problems
         tightest.append(side_tightest)
     kappa, a, b = max(tightest)
-    note = bend_note('key-well board', kappa, strip_name(a, b))
+    note = bend_note('key-well board', kappa, _strip_display_name(a, b))
     if note and not problems:
         print(note)
     if problems:

@@ -36,19 +36,25 @@ class FlatMap:
         self.y0 = MARGIN + max(ys)
         self.layout = layout
         self.keys = layout['keys']
+        self.pieces = dict(layout['keys'])
+        if 'strip' in layout and 'pose' in layout['strip']:
+            self.pieces['strip'] = {'pose': layout['strip']['pose']}
+        for extra in ('qtab', 'rtab'):
+            if extra in layout:
+                self.pieces[extra] = {'pose': layout[extra]['pose']}
 
     def point(self, x, y):
         return pcbnew.VECTOR2I(mm(float(self.x0 + x)), mm(float(self.y0 - y)))
 
     def pose(self, key):
-        return Pose(*self.keys[key]['pose'])
+        return Pose(*self.pieces[key]['pose'])
 
     def key_point(self, key, x, y):
         return self.point(*self.pose(key)([(x, y)])[0])
 
     def key_angle(self, key):
         """The angle of a key on the flat board, in degrees."""
-        return math.degrees(self.keys[key]['pose'][0])
+        return math.degrees(self.pieces[key]['pose'][0])
 
 
 def new_board(thickness):

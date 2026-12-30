@@ -332,7 +332,7 @@ def part_movers(kids):
     column's bottom key (geom.STRIP_KEY).
     """
     movers = ['case.skin_min']
-    for kid in (geom.STRIP_KEY if kid == STRIP else kid for kid in kids):
+    for kid in ('c4r4' if kid == 'rtab' else (geom.STRIP_KEY if kid == STRIP else kid) for kid in kids):
         found = THUMB_MOVERS if kid in THUMB_IDS else (column_movers(int(kid[1])),)
         movers += [name for name in found if name not in movers]
     return ', '.join(movers)
@@ -926,8 +926,14 @@ def moved_right_lips(layout):
     """The lips of a mirrored right board, moved to where their keys are on the left board."""
 
     def moved(lip):
-        kid = layout['strip']['parent'] if lip['key'] == STRIP else lip['key']
-        left, right = BOARD_KEYS[kid]['pose'], layout['keys'][kid]['pose']
+        k = lip['key']
+        if k == STRIP and 'pose' in layout.get('strip', {}):
+            left, right = BOARD_PIECES[STRIP]['pose'], layout['strip']['pose']
+        elif k in ('rtab', 'qtab') and k in layout:
+            left, right = BOARD_PIECES[k]['pose'], layout[k]['pose']
+        else:
+            kid = layout['strip']['parent'] if k == STRIP else k
+            left, right = BOARD_KEYS[kid]['pose'], layout['keys'][kid]['pose']
         return dict(lip, flat=local_to_flat(left, flat_to_local(right, lip['flat'])).tolist())
 
     return [moved(lip) for lip in layout['lips']]

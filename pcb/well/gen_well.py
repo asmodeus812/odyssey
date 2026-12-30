@@ -106,12 +106,17 @@ def add_keys(board, flat_map):
 
 
 # ---------------------------------------------------------------- connectors
+def strip_anchor(flat_map):
+    return geom.STRIP if 'pose' in flat_map.layout.get('strip', {}) else geom.STRIP_KEY
+
+
 def add_j1(board, flat_map, side):
+    anchor = strip_anchor(flat_map)
     x, y = geom.strip_parts(flat_map.layout)['J1']
-    position = flat_map.key_point(geom.STRIP_KEY, x, y)
+    position = flat_map.key_point(anchor, x, y)
     j1 = parts.load('cable_16', HERE)
     turn = 180 if side == 'L' else 0  # puts pin 1 at the outer end
-    fb.place(board, j1, 'J1', position, flat_map.key_angle(geom.STRIP_KEY) + turn)
+    fb.place(board, j1, 'J1', position, flat_map.key_angle(anchor) + turn)
     fb.set_nets(board, j1, pin_nets())
     return fb.pad_positions(j1)
 
@@ -132,6 +137,7 @@ def add_j2(board, flat_map, j1_pads):
     """Place J2, with its pins in the same direction as J1's, so that the tracks between them are
     parallel.
     """
+    anchor = strip_anchor(flat_map)
     x, y = geom.strip_parts(flat_map.layout)['J2']
     j1_along, j1_across = pin_directions(j1_pads)
 
@@ -142,8 +148,8 @@ def add_j2(board, flat_map, j1_pads):
     headers = []
     for turn in (0, 90, 180, 270):
         header = parts.load_header(PIN_COUNT)
-        position = flat_map.key_point(geom.STRIP_KEY, x, y)
-        fb.place(board, header, 'J2', position, flat_map.key_angle(geom.STRIP_KEY) + turn)
+        position = flat_map.key_point(anchor, x, y)
+        fb.place(board, header, 'J2', position, flat_map.key_angle(anchor) + turn)
         fb.centre_on_pins(header)
         headers.append(header)
     j2 = max(headers, key=agreement)
@@ -156,13 +162,20 @@ def add_j2(board, flat_map, j1_pads):
 
 # ---------------------------------------------------------------- notes
 def add_notes(board, flat_map, side):
-    """Print a note on the board, between the notch toward c2 and the slit in front of c2."""
-    toward_c2 = -1 if side == 'L' else 1
-    angle = flat_map.key_angle(geom.STRIP_KEY)
-    lines = [f'WELL {side}', 'pin 1 (outer end) to J3 pin 1 (back)', NOTE]
-    for i, line in enumerate(lines):
-        position = flat_map.key_point(geom.STRIP_KEY, 11.0 * toward_c2, geom.NOTCH_END['c2r4'] - 1.2 - 1.5 * i)
-        fb.add_silk_text(board, line, position, 1.0, angle)
+    """Print a note on the board on the solid root carrier (or legacy spine)."""
+    anchor = strip_anchor(flat_map)
+    angle = flat_map.key_angle(anchor)
+    if 'parts' in flat_map.layout.get('strip', {}):
+        parts_xy = flat_map.layout['strip']['parts']
+        cx = parts_xy['J1'][0]
+        cy = 0.5 * (parts_xy['J1'][1] + parts_xy['J2'][1])
+        fb.add_silk_text(board, f'WELL {side}  1-4 LED 5-16', flat_map.key_point(anchor, cx, cy), 0.85, angle)
+    else:
+        toward_c2 = -1 if side == 'L' else 1
+        lines = [f'WELL {side}', 'pin 1 (outer end) to J3 pin 1 (back)', NOTE]
+        for i, line in enumerate(lines):
+            position = flat_map.key_point(anchor, 11.0 * toward_c2, geom.NOTCH_END['c2r4'] - 1.2 - 1.5 * i)
+            fb.add_silk_text(board, line, position, 1.0, angle)
 
 
 def make_project():

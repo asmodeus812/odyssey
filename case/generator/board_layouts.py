@@ -56,7 +56,8 @@ def mirror_joint(joint, layout, left):
     mirrored = dict(joint)
     if 'strip' in joint:
         strip = joint['strip']
-        mirror = key_mirror(layout['keys'][strip['key']], left['keys'][strip['key']])
+        k = strip['key']
+        mirror = key_mirror(layout['keys'][k], left['keys'][k]) if k in layout['keys'] else np.diag([-1.0, 1.0])
         start, along = (np.asarray(strip[part], float) @ mirror.T for part in ('start', 'along'))
         mirrored['strip'] = dict(strip, start=start.tolist(), along=along.tolist(), twist=-strip['twist'])
     return mirrored
@@ -72,10 +73,27 @@ def mirror_layout(layout, left):
         mirrored['island'] = mirror_x(layout['island'])
     if 'strip' in layout:
         strip = layout['strip']
-        poly, spine = mirror_x(strip['poly']), mirror_x(strip['spine'])
+        poly, spine = mirror_x(strip['poly']), mirror_x(strip['spine']) if strip.get('spine') else []
         flip = np.diag([-1.0, 1.0, 1.0, 1.0])
         turn = (flip @ np.asarray(strip['turn'], float) @ flip).tolist()
-        mirrored['strip'] = dict(strip, poly=poly, spine=spine, turn=turn)
+        mirrored_strip = dict(strip, poly=poly, spine=spine, turn=turn)
+        if 'pose' in strip:
+            angle, tx, ty = strip['pose']
+            mirrored_strip['pose'] = [-angle, -tx, ty]
+        if 'parts' in strip:
+            mirrored_strip['parts'] = {k: [-pt[0], pt[1]] for k, pt in strip['parts'].items()}
+        mirrored['strip'] = mirrored_strip
+    for extra in ('qtab', 'rtab'):
+        if extra in layout:
+            tab = layout[extra]
+            flip = np.diag([-1.0, 1.0, 1.0, 1.0])
+            angle, tx, ty = tab['pose']
+            mirrored[extra] = dict(
+                tab,
+                poly=mirror_x(tab['poly']),
+                turn=(flip @ np.asarray(tab['turn'], float) @ flip).tolist(),
+                pose=[-angle, -tx, ty],
+            )
     if 'zone' in layout:
         mirrored['zone'] = dict(layout['zone'], poly=mirror_x(layout['zone']['poly']))
     if 'owner' in layout:
@@ -199,13 +217,24 @@ BEND_SPAN = 1.0  # mm over which BentBoard.bends measures the turn of the board'
 
 
 def strip_piece(layout, frames):
-    """The area with the connectors as a piece like a key's: its T, from the keys' (frames) and the layout's `turn`, and
-    its pose, which is that of the key it hangs on. Nothing for a board without one."""
+    """The area with the connectors (and optional Q-curve landing tab) as rigid pieces like a key's: T from parent
+    frame and `turn`, and own `pose` (or parent's pose for legacy layouts)."""
     piece = {}
     if 'strip' in layout:
-        parent = layout['strip']['parent']
-        piece[STRIP] = dict(T=frames[parent] @ np.asarray(layout['strip']['turn'], float),
-                            pose=layout['keys'][parent]['pose'])
+        strip = layout['strip']
+        parent = strip['parent']
+        piece[STRIP] = dict(
+            T=frames[parent] @ np.asarray(strip['turn'], float),
+            pose=strip.get('pose', layout['keys'][parent]['pose']),
+        )
+    for extra in ('qtab', 'rtab'):
+        if extra in layout:
+            tab = layout[extra]
+            parent = tab['parent']
+            piece[extra] = dict(
+                T=frames[parent] @ np.asarray(tab['turn'], float),
+                pose=tab['pose'],
+            )
     return piece
 
 
@@ -214,9 +243,14 @@ def held_areas(layout):
     the area with the connectors (STRIP), which their bodies keep flat. Of an island that a bridge's root
     reaches into, only what is behind the root: in front of it, the island's side bends along.
     """
-    keys = layout['keys']
+    keys = dict(layout['keys'])
+    if 'strip' in layout and 'pose' in layout['strip']:
+        keys[STRIP] = {'pose': layout['strip']['pose']}
+    for extra in ('qtab', 'rtab'):
+        if extra in layout:
+            keys[extra] = {'pose': layout[extra]['pose']}
     areas = []
-    for kid, key in keys.items():
+    for kid, key in layout['keys'].items():
         island = shapely.Polygon(key.get('island', layout.get('island')))
         for strip in read_strips(layout):
             if kid in (strip.key, strip.other):
@@ -226,10 +260,14 @@ def held_areas(layout):
         areas.append((kid, on_flat(key['pose'], island)))
     areas += [(lip['key'], shapely.Polygon(lip['flat'])) for lip in layout['lips']]
     if 'strip' in layout:
-        parent = layout['strip']['parent']
-        areas.append((STRIP, on_flat(keys[parent]['pose'], shapely.Polygon(layout['strip']['poly']))))
+        strip = layout['strip']
+        pose = strip.get('pose', layout['keys'][strip['parent']]['pose'])
+        areas.append((STRIP, on_flat(pose, shapely.Polygon(strip['poly']))))
+    for extra in ('qtab', 'rtab'):
+        if extra in layout:
+            areas.append((extra, on_flat(layout[extra]['pose'], shapely.Polygon(layout[extra]['poly']))))
     if 'zone' in layout:
-        areas.append(('U2', on_flat(keys['U2']['pose'], shapely.Polygon(layout['zone']['poly']))))
+        areas.append(('U2', on_flat(layout['keys']['U2']['pose'], shapely.Polygon(layout['zone']['poly']))))
     return areas
 
 
