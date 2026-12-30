@@ -47,8 +47,9 @@ Provides: rim_points, rim_z, rim_tree  the rim: points every rim_step, heights, 
           SHELF_PLANE                  the shelf's plane, raised beside high upper thumb keys, now with the tilt of the
                                        raised sides
           palm_spots                   x, y of the three points whose heights are settings
-          CREST_Y                      y of the palm's crest: the palm is in front of it
+          CREST_Y, crest_y_at(x)       y of the palm's crest (global / local ahead of protruding outer keys)
           FACING_Y                     the main well's lip faces the palm in front of this y
+          plate_edge_z(key, p)         height of the nearest point on a key's 18 x 18u switch plate
           slope_end_y                  y where the slope in front of the thumbs ends on the palm rest
           thumb_corner                 the thumbs' front corner outside N, before it is rounded
           corner_cap                   the outline of N's opening there (CORNER_KEY)
@@ -77,7 +78,8 @@ PALM_INNER_SLOPE = setting('PALM_IN', 8)  # degrees: how steeply it falls to the
 DEFAULT_APEX_OFFSET = -9.5
 APEX_OFFSET = setting('PALM_DX', DEFAULT_APEX_OFFSET)
 APEX_X = peak_x + APEX_OFFSET  # the apex: x,
-CREST_Y = peak_y  # y,
+CREST_Y = peak_y  # y, anchored to the thumbs
+CREST_TRANSITION = setting('PEXTW', 32.0)  # horizontal width over which local crest_y returns to peak_y
 APEX_Z = 30.0 + KEY_LIFT  # and height
 CREST_ROUND = setting('PALM_CRW', 8)  # length of the round where the level crest starts to fall
 RIDGE_CROWN = setting('PALM_CROWN', 0.5)  # how much the ridge bulges halfway down
@@ -111,8 +113,8 @@ past_palm_side = palm_side_x - pinky_side_x  # how much further out the case's s
 anchor_x, anchor_y = palm_side_x + 3, palm_front_y + 3
 palm_depth = CREST_Y - anchor_y
 anchor_z = FRONT_PINKY_Z + EDGE_ROLL_DROP * (1 - 3 / EDGE_ROLL_WIDTH) ** 2  # without the roll at the edge
-# The main well's lip faces the palm in front of this y: at least its frontmost part does
-FACING_Y = max(CREST_Y + 2, main_opening.bounds[1] + 1)
+# The main well's lip faces the palm in front of this y: anchored to peak_y so middle columns still face the palm
+FACING_Y = max(peak_y + 2, main_opening.bounds[1] + 1)
 # slope of the line across the palm's back after KNEE_X
 knee_rise = (APEX_Z - (PINKY_BACK_Z + BACK_RISE * (KNEE_X - PALM_WELL_X))) / (APEX_X - KNEE_X)
 front_rise = (RIDGE_FRONT_Z - anchor_z) / (APEX_X - anchor_x)
@@ -135,12 +137,25 @@ def soft_minimum(a, b, height):
     return a - hinge(a - b, height / 2)
 
 
+def crest_y_at(x):
+    """Y where the palm's level crest begins to fall: peak_y across middle columns and thumbs, smoothly advancing by
+    front_extend in front of protruding tall outer keys (x <= front_extend_x) so they keep a full rounded crest
+    without flattening the S-curve or moving the apex."""
+    x = np.asarray(x, float)
+    if front_extend <= 1e-6 or front_extend_x is None:
+        return np.full_like(x, CREST_Y, dtype=float)
+    width = max(min(CREST_TRANSITION, APEX_X - 6.0 - front_extend_x), 6.0)
+    share = 1.0 - smoothstep(np.clip((x - front_extend_x) / width, 0.0, 1.0))
+    return CREST_Y - front_extend * share
+
+
 # ---------------------------------------------------------------- palm and deck
 def palm_triangle(x, y):
     """Height of the palm's hill alone: the three slopes, without the rules at its edges."""
-    x = np.asarray(x, float)
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    cy = crest_y_at(x)
     # 0 at the crest, 1 at the front
-    forward = hinge(CREST_Y - np.asarray(y, float), CREST_ROUND / 2) / palm_depth
+    forward = hinge(cy - y, CREST_ROUND / 2) / (cy - anchor_y)
     crown = RIDGE_CROWN * 4 * forward * (1 - forward)
     back_line = (
         PINKY_BACK_Z
@@ -187,7 +202,7 @@ def edge_roll(x, y):
     """How far the palm rolls down at its front and sides."""
     distance = shapely.distance(case_outline.exterior, shapely.points(x, y))
     t = np.clip(1 - distance / EDGE_ROLL_WIDTH, 0, 1)
-    fade = smoothstep(np.clip((CREST_Y - y) / 6.0, 0, 1))
+    fade = smoothstep(np.clip((crest_y_at(x) - y) / 6.0, 0, 1))
     return EDGE_ROLL_DROP * t * t * fade
 
 
@@ -703,7 +718,7 @@ def apex_height():
     """The apex's height: APEX_ABOVE_EDGE above the thumbs' edge right behind it. Lower, that edge would be a ridge.
     Higher than the thumbs' keycaps begin, the apex would be in the thumb's way: it stops there, and says so.
     """
-    edge = rim_points[rim_tree.query([APEX_X, CREST_Y])[1]][None]
+    edge = rim_points[rim_tree.query([APEX_X, peak_y])[1]][None]
     edge_z = thumb_edge_height(edge, PALM_THUMB_EDGE, surface=palm_deck)[0]
     low = np.ceil(round((edge_z - KEY_LIFT) * 10, 6)) / 10  # to 0.1 mm, without the lift
     high = max(np.floor(round((thumb_cap_limit(edge)[0] - KEY_LIFT) * 10, 6)) / 10, low)
@@ -1076,7 +1091,7 @@ side_peak = int(np.argmax(side_above))
 
 
 def front_lift_share(y):
-    return ramp_up((np.asarray(y, float) - CREST_Y) / LIFT_FADE_FRONT)
+    return ramp_up((np.asarray(y, float) - peak_y) / LIFT_FADE_FRONT)
 
 
 # ---- beside the keys of the outer column
@@ -1239,10 +1254,14 @@ def rim_lift(points, old_z):
     from_slope = np.hypot(x - lift_slope_corner[0], y - lift_slope_corner[1])
     beside = ramp_up(from_slope / LIFT_FADE_SLOPE) * ramp_up((x - lift_slope_corner[0]) / 8)
     outer = thumb_side_share(points) * (y < thumb_opening.bounds[3])
+    # Beside the upper thumbs, side_lift(y) = side_slope_z(y) - outline_old_z(y) can shrink toward 0 whenever a high
+    # shelf raises outline_old_z above thumb_cap_limit; compare against old_z directly (capped at SIDE_RISE) so the
+    # rim behind U2/U3 still rises smoothly to meet the side slope and arch_behind_thumbs stays active.
+    rim_side_lift = np.maximum(side_lift(y), np.minimum(np.maximum(side_slope_z(y) - old_z, 0.0), SIDE_RISE))
     lift = np.where(
         y > side_y[side_peak],
         SIDE_RISE * ramp_up((shelf_level_y - y) / LIFT_FADE_BACK),
-        side_lift(y),
+        rim_side_lift,
     )
     lift = beside * lift * np.maximum(outer, front_lift_share(y))
     # along the rim, smoothed: the side's lift goes with y, and where the rim turns from the thumbs' front onto their
@@ -1326,8 +1345,40 @@ def palm_at_slope_end(x):
 MONOTONE_CUBIC = 3.0
 
 
+# When steeply pitched or tall bottom-row keys would push the front lip above the palm rest, the lip eases smoothly
+# down toward the palm (staying at least OPENING_ROUND + FRONT_MIN_WALL above the plates so switches stay covered and
+# the full opening round fits) and is smoothed along the front run so columns flow without sharp vertical steps.
+FRONT_MIN_WALL = setting('FMINW', 0.2)
+FRONT_PALM_MARGIN = setting('FPMARG', 1.2)
+FRONT_LIP_SMOOTH = setting('FLSM', 3.5)
+
+
+def plate_edge_z(key, p):
+    """Height of the nearest point on a key's actual 18 x 18u mm switch plate (without extrapolating a steep
+    plate plane into midair past the switch)."""
+    M = key['M']
+    pz = float(plate_z(key, p))
+    rel = np.array([p[0] - M[0, 3], p[1] - M[1, 3], pz - M[2, 3]])
+    lx = float(np.clip(rel @ M[:3, 0], -9.0, 9.0))
+    ly = float(np.clip(rel @ M[:3, 1], -9.0 * key['u'], 9.0 * key['u']))
+    return float(M[2, 3] + lx * M[2, 0] + ly * M[2, 1])
+
+
+def plate_edge_z_and_dist(key, p):
+    """Like plate_edge_z, also returning the in-plane distance (mm) outside the 18 x 18u mm switch plate."""
+    M = key['M']
+    pz = float(plate_z(key, p))
+    rel = np.array([p[0] - M[0, 3], p[1] - M[1, 3], pz - M[2, 3]])
+    raw_x, raw_y = float(rel @ M[:3, 0]), float(rel @ M[:3, 1])
+    lx = float(np.clip(raw_x, -9.0, 9.0))
+    ly = float(np.clip(raw_y, -9.0 * key['u'], 9.0 * key['u']))
+    return float(M[2, 3] + lx * M[2, 0] + ly * M[2, 1]), float(np.hypot(raw_x - lx, raw_y - ly))
+
+
 def raised_front(z):
-    """For each rim point, how much the raised front adds to these heights."""
+    """For each rim point, how much the front-lip rule changes these heights: adds FRONT_RISE where the lip sits below
+    the palm, eases overly tall front lips down toward the palm without violating Stage 05's plate/exposure floor, and
+    blends smoothly onto the thumbs' lip and pinky side."""
     n = len(rim_points)
     on_pinky_lip = on_pinky_side(*rim_points.T)
     pinky_lip = np.nonzero(on_pinky_lip)[0]
@@ -1343,32 +1394,100 @@ def raised_front(z):
             'rim_front is %g, but with these [well] settings and thumb options in [layout] the main well\'s front'
             ' does not reach the thumbs: it can be at most %g' % (RIM_FRONT, FRONT_RULE)
         )
-    def capped_rise(points, base_z):
-        """FRONT_RISE, capped smoothly so it only lifts a lip up toward the palm rest, never further above it."""
-        hw = min(0.5, 0.5 * FRONT_RISE)
-        room = palm_height(*points.T) - base_z
-        return FRONT_RISE - hinge(FRONT_RISE - hinge(room, hw), hw)
-
-    rise = np.zeros(n)
-    corner_rise = float(capped_rise(rim_points[corner], z[corner]))
-    rise[on_pinky_lip] = corner_rise * (1 - front_lift_share(rim_points[on_pinky_lip, 1]))
     front = np.array(front + [i])
-    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(rim_points[front], axis=0), axis=1))]
+    pts = rim_points[front]
+    along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
     rule = z[front]
-    meets = int(np.argmax(rule >= z[i]))  # where the front meets the thumbs' lip
+    palm_f = palm_height(*pts.T)
+    # Plate-cover floor along the front: take the lower of the clamped switch-plate edge (avoiding midair plane
+    # extrapolation on steeply pitched keys) and key_plane (which blends smoothly down toward the thumbs at the
+    # inner-front corner), keeping full opening round + FRONT_MIN_WALL away from the dip and never exceeding rule.
+    main_keys = [KEY[k] for k in MAIN_IDS]
+    own_plate = np.empty(len(pts))
+    phys_plate = np.full(len(pts), -1e9)
+    cover_h = (1.0 - dip_share[front]) * (OPENING_ROUND + FRONT_MIN_WALL)
+    for k, p in enumerate(pts):
+        pt = Point(p)
+        near = [key for key in main_keys if CAP_OUTLINES[key['id']].distance(pt) < BESIDE_DISTANCE]
+        if near:
+            pairs = [plate_edge_z_and_dist(key, p) for key in near]
+            own_plate[k] = max(z0 for z0, _ in pairs)
+            # Only require full switch-plate height directly beside the 18x18u plate; taper smoothly as the rim turns
+            # past the plate corner so the lip slants down into the thumbs without a bulbous nose.
+            phys_plate[k] = max(z0 - 0.55 * max(d0 - 1.2, 0.0) for z0, d0 in pairs)
+        else:
+            own_plate[k] = plate_edge_z(nearest(main_keys, p), p)
+    base_plate = np.minimum(own_plate, key_plane(pts))
+    min_cover = np.minimum(base_plate + cover_h, rule)
+
+    # Target: rule + FRONT_RISE, softly capped below palm_f - FRONT_PALM_MARGIN, never below min_cover.
+    target = rule + FRONT_RISE
+    ceiling = np.maximum(palm_f - FRONT_PALM_MARGIN, min_cover)
+    raised = np.maximum(soft_min(target, ceiling, 1.5), min_cover)
+    eased = (target - raised) > 1e-3
+    if eased.any():
+        # Smooth the eased regions directly (not just delta) so raw rule peaks/steps don't leak into rim_slope_bend.
+        eased_w = gaussian_filter1d(eased.astype(float), FRONT_LIP_SMOOTH / max(rim_step, 1e-6), mode='nearest')
+        eased_w = np.clip(eased_w * 2.0, 0.0, 1.0)
+        raised_sm = gaussian_filter1d(raised, FRONT_LIP_SMOOTH / max(rim_step, 1e-6), mode='nearest')
+        raised = np.maximum(raised + eased_w * (raised_sm - raised), min_cover)
+    # Round sharp concave V-troughs (e.g. steep column-to-column pitch reversals where valley_sm - raised > 1.0 mm)
+    # upward while leaving gentler corners like 1.4.2 strictly invariant.
+    v_sigma = setting('FLVSM', 3.0) / max(rim_step, 1e-6)
+    valley_sm = gaussian_filter1d(raised, v_sigma, mode='nearest')
+    sharp_v = smoothstep(np.clip((valley_sm - raised - 1.0) / 0.4, 0.0, 1.0))
+    if sharp_v.max() > 1e-3:
+        v_weight = np.clip(gaussian_filter1d(sharp_v, v_sigma, mode='nearest') * 2.5, 0.0, 1.0)
+        raised = np.maximum(raised, raised + v_weight * (np.minimum(valley_sm, ceiling) - raised))
+
+    # Find where the front meets the thumbs' lip from the thumb end backward (never stopping early on a tall middle key
+    # and never producing meets == 0 on a high-pinky/low-thumb well).
+    thumb_end = thumb_share[front] > 0
+    below_thumb = np.flatnonzero(~thumb_end | (rule < z[i]))
+    meets = int(below_thumb[-1]) + 1 if len(below_thumb) and below_thumb[-1] < len(front) - 1 else len(front) - 1
+
     slopes = np.gradient(rule, along)
-    raised = rule + capped_rise(rim_points[front], rule)
     raised_slope = np.gradient(raised, along)
     end_z, end_slope = rule[meets], slopes[meets]
-    start = 0
+    start = None
+    curve = None
     for k in range(meets - 1, -1, -1):
         mean = (end_z - raised[k]) / (along[meets] - along[k])
         if mean > 0 and np.hypot(raised_slope[k], end_slope) <= MONOTONE_CUBIC * mean:
-            start = k
-            break
-    curve = CubicHermiteSpline(along[[start, meets]], [raised[start], end_z], [raised_slope[start], end_slope])
-    lip = np.where(along < along[start], raised, np.where(along < along[meets], curve(along), rule))
+            cand = CubicHermiteSpline(along[[k, meets]], [raised[k], end_z], [raised_slope[k], end_slope])
+            if np.all(cand(along[k:meets]) >= min_cover[k:meets] - 1e-6):
+                start, curve = k, cand
+                break
+    if start is not None:
+        lip = np.where(along < along[start], raised, np.where(along < along[meets], curve(along), rule))
+    else:
+        s_end = smoothstep(np.clip((along - along[meets] + 2 * FRONT_LIP_SMOOTH) / (2 * FRONT_LIP_SMOOTH), 0, 1))
+        w_thumb = np.maximum(smoothstep(thumb_share[front]), s_end)
+        lip = raised + w_thumb * (rule - raised)
+
+    # Never let the front lip drop below an adjacent main key's physical switch plate (which would make the well floor
+    # poke up through the opening edge). Where a tall inner key exceeds the eased lip, raise lip with a smooth broad
+    # Gaussian upper envelope that fades cleanly into the thumbs' lip.
+    need_plate = np.maximum(phys_plate + FRONT_MIN_WALL - lip, 0.0)
+    if need_plate.max() > 1e-3:
+        nz = np.flatnonzero(need_plate > 1e-3)
+        sigma = setting('FPLW', 7.0)
+        d = along[:, None] - along[None, nz]
+        env = (need_plate[None, nz] * np.exp(-0.5 * (d / sigma) ** 2)).max(axis=1)
+        env = np.maximum(gaussian_filter1d(env, 1.5 / max(rim_step, 1e-6), mode='nearest'), need_plate)
+        span = max(along[-1] - along[nz[-1]], 1e-6)
+        env *= 1.0 - smoothstep(np.clip((along - along[nz[-1]]) / span, 0.0, 1.0))
+        lip = lip + env
+
+    rise = np.zeros(n)
     rise[front] = lip - rule
+    corner_rise = float(lip[0] - rule[0])
+    # pinky_front_lip pre-subtracted FRONT_RISE * (1 - front_lift_share): restore FRONT_RISE up the side, while blending
+    # cleanly to corner_rise right at the front pinky corner so there is no step or dip along the side lip.
+    pinky_y_pts = rim_points[on_pinky_lip, 1]
+    base_pinky = FRONT_RISE * (1 - front_lift_share(pinky_y_pts))
+    corner_fade = smoothstep(np.clip((pinky_y_pts - rim_points[corner, 1]) / 10.0, 0, 1))
+    rise[on_pinky_lip] = base_pinky + (1.0 - corner_fade) * (corner_rise - base_pinky)
     return rise
 
 
@@ -1389,11 +1508,14 @@ def arch_behind_thumbs(z):
     behind = np.array(behind[::-1])
     rule = z[behind]
     slopes = np.gradient(rule, rim_step)
-    # the rise ends where it is no steeper than the line from there to the edge's top
-    steepest = int(np.argmax(slopes))
-    top = steepest + int(np.argmax(rule[steepest:]))
-    k = np.arange(steepest, top + 1)
-    start = int(k[np.argmax(slopes[k] * (top - k) * rim_step <= rule[top] - rule[k])])
+    # Start the arch after any steep initial rise beside B (steeper than the secant to the edge's top); if B already
+    # sits near the thumbs' height, arch the full run from the start instead of skipping U2's corner.
+    top = int(np.argmax(rule))
+    k = np.arange(0, top + 1)
+    too_steep = slopes[k] * (top - k) * rim_step > rule[top] - rule[k]
+    start = int(k[too_steep][-1]) + 1 if too_steep.any() else 0
+    if start >= top:
+        start = 0
     behind, rule = behind[start:], rule[start:]
     # How far the arch is below the corner's tangent, t from there back: the turn at the corner, then the bend, in
     # shares that are never negative (nnls), so it bends one way. The start's height is asked for far more strongly than
@@ -1411,7 +1533,7 @@ def arch_behind_thumbs(z):
 SHELF_PLANE = SHELF_PLANE + np.array([SHELF_TILT * shelf_level_y, 0, -SHELF_TILT])
 thumb_corner_z, on_thumb_corner, thumb_corner_fall, thumb_round_share = thumb_corner_lip(rim_points, rim_z)
 rim_z = arch_behind_thumbs(rim_z + rim_lift(rim_points, rim_z))
-front_rise_z = raised_front(rim_z) if FRONT_RISE else np.zeros(len(rim_points))
+front_rise_z = raised_front(rim_z)
 rim_z = rim_z + front_rise_z
 outline_z = outline_z + outline_lift(outline_points)
 
@@ -1432,10 +1554,20 @@ def pinky_edge_line(z):
     keys_line = CubicSpline(*knots.T, bc_type=((1, tilt), (1, slope_at(y, old_z, knots[-1, 0]))))
     (key_y, key_z), end_z = knots[0], np.interp(slope_end_y, y, old_z)
     palm_slope = slope_at(y, old_z, slope_end_y - 1)
-    meet = (key_z - tilt * key_y - end_z + palm_slope * slope_end_y) / (palm_slope - tilt)
     beside_keys = np.where(y > key_y, keys_line(np.maximum(y, key_y)), key_z + tilt * (y - key_y))
     palm_edge = end_z + palm_slope * (y - slope_end_y)
-    turned = palm_edge - hinge(palm_edge - beside_keys, (meet - slope_end_y) * (palm_slope - tilt))
+    if palm_slope > tilt + 1e-6:
+        meet = (key_z - tilt * key_y - end_z + palm_slope * slope_end_y) / (palm_slope - tilt)
+        hw = (meet - slope_end_y) * (palm_slope - tilt)
+    else:
+        hw = -1.0
+    if hw > 0.5:
+        turned = palm_edge - hinge(palm_edge - beside_keys, hw)
+    elif key_y > slope_end_y + 1.0:
+        bridge = CubicHermiteSpline([slope_end_y, key_y], [end_z, key_z], [palm_slope, tilt])
+        turned = np.where(y < key_y, bridge(np.clip(y, slope_end_y, key_y)), beside_keys)
+    else:
+        turned = beside_keys
     own = (y > slope_end_y) & (y < knots[-1, 0])
     turned_z, sharp_z = z.copy(), z.copy()
     turned_z[side[own]], sharp_z[side[own]] = turned[own], np.minimum(palm_edge, beside_keys)[own]

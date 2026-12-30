@@ -23,6 +23,8 @@ Takes:    the openings; the keys; the controller's box; the boards' rooms (03).
 Provides: case_outline                       the outline
           sharp_outline                      the same with sharp corners
           pinky_side_x, palm_front_y         x of the pinky side; y of the front
+          front_extend, front_extend_x       extra front length (mm) for tall protruding front keys, and its
+                                             rightmost x; 0 when none protrudes
           SPLIT_OFFSET, split_y              the distance from the openings forward to the cut; y of the cut
                                              between the case and the palm rest; y of the cut there
           WELL_WALL                          least material kept around the openings
@@ -381,16 +383,72 @@ else:
         % THUMB_MARGIN
     )
 PALM_LENGTH = setting('PALM', 85)
+# When a well puts tall bottom-row keys in front of the thumb-anchored palm crest (peak_y), the palm slope has already
+# fallen by the time it reaches them, reducing or erasing the rounded crest in front of those keys. Extending
+# palm_front_y forward by front_extend keeps the full palm rest length and lets stage 06/07 advance the local crest
+# line in front of those protruding keys while leaving middle columns, the S-curve, and the thumbs unmoved (0 mm on
+# 1.4.2 and default 360).
+MAX_FRONT_EXTEND = setting('PEXTMAX', 9.0)
+MIN_CREST_DROP = setting('PCRDROP', 1.4)
+
+
+def _key_plate_z(key, x, y):
+    m = key['M']
+    n = m[:3, 2]
+    return float(m[2, 3] - (n[0] * (x - m[0, 3]) + n[1] * (y - m[1, 3])) / n[2])
+
+
+def adaptive_front_extend():
+    """Extra front length (mm) and rightmost protruding x needed so tall protruding bottom-row keys keep a rounded
+    crest above their lips. Derived directly from the [palm] settings and T3's plate height."""
+    pk_id = SETTINGS.get('PKKEY', 'T3')
+    pk_x = float(KEY[pk_id]['M'][0, 3])
+    apex_x = pk_x + setting('PALM_DX', -9.5)
+    pk_line = LineString([(pk_x, -1e3), (pk_x, 1e3)]).intersection(thumb_opening.exterior)
+    pk_y = float(min(point.y for point in getattr(pk_line, 'geoms', [pk_line])))
+    front_crest_target = setting('FCREST', 5.0)
+    # Approximate stage 06's un-fallen pinky-side palm height and front slope directly from the [palm] settings.
+    t3_edge_z = _key_plate_z(KEY[pk_id], pk_x, pk_y) + 6.5 - setting('DECKCAP', 1.0)
+    tri_t3 = (30.0 + KEY_LIFT) - np.tan(np.radians(10.0)) * abs(setting('PALM_DX', -9.5)) - 2.0
+    excess_t3 = max(t3_edge_z - tri_t3, 0.0)
+    excess_fall = np.tan(np.radians(setting('PTSL', 4.5)))
+    pinky_back_z = setting('PALM_ZB0', 27.4) + KEY_LIFT
+    back_rise = np.tan(np.radians(setting('PALM_SXB', 1.5)))
+    pinky_front_z = setting('PALM_ZLOW', 20.4) + KEY_LIFT
+    need, extend_x = 0.0, -1e9
+    for kid in FRONT_IDS:
+        k = KEY[kid]
+        edges = key_to_world(k, np.array([[-9.0, -9.0 * k['u'], 0.0], [0.0, -9.0 * k['u'], 0.0], [9.0, -9.0 * k['u'], 0.0]]))
+        fy = float(edges[:, 1].min())
+        fx, max_pz = float(edges[1, 0]), float(edges[:, 2].max())
+        right_x = float(edges[:, 0].max())
+        if fy >= pk_y or right_x >= apex_x - 12.0:
+            continue
+        palm_crest_z = pinky_back_z + back_rise * (fx - (-74.57)) + max(excess_t3 - excess_fall * abs(pk_x - fx), 0.0)
+        palm_slope_y = max((palm_crest_z - pinky_front_z) / max(PALM_LENGTH, 1.0), 0.05)
+        fallen = max(pk_y - (fy - front_crest_target), 0.0) * palm_slope_y
+        shortfall = (max_pz + OPENING_ROUND + 0.2 + MIN_CREST_DROP) - (palm_crest_z - fallen)
+        if shortfall > 0:
+            useful = max(pk_y - (fy - front_crest_target), 0.0)
+            need = max(need, min(shortfall / palm_slope_y, useful))
+            extend_x = max(extend_x, float(edges[:, 0].max()))
+    ext = float(min(need, MAX_FRONT_EXTEND))
+    return ext, (float(extend_x) if ext > 0.05 else None)
+
+
+front_extend, front_extend_x = adaptive_front_extend()
+if front_extend > 0.05:
+    print('tall protruding front keys: extending the palm front %.1f mm for a fuller crest' % front_extend)
 # The palm rest is cut off the case along a straight line across, SPLIT_OFFSET in front of the openings: always there,
 # whatever stands beside it. Nothing else is measured from the cut: the case and the palm rest together keep their
 # shape, and the cut only says which of the two a part of it belongs to.
 SPLIT_OFFSET = setting('SPL_OFF', 8.0)
 split_y = joined_opening.bounds[1] - SPLIT_OFFSET
 # The palm rest's front is measured from the thumb keys, as the palm's crest (stage 05) is: the keys of the
-# main well can stand closer to the palm without moving it. It moves forward or back with the thumbs' front, as far as
-# the turn moves that.
-front_shift = thumb_opening_points[:, 1].min() - unturned(thumb_opening_points)[:, 1].min()
-palm_front_y = unturned([KEY[i]['M'][:2, 3] for i in THUMB_IDS])[:, 1].min() - PALM_LENGTH + front_shift
+# main well can stand closer to the palm without moving it. It moves forward or back with the thumbs' front (as far as
+# the turn moves that), and forward if the main well itself reaches past the thumbs' front or needs crest room.
+front_shift = min(thumb_opening_points[:, 1].min(), main_opening.bounds[1]) - unturned(thumb_opening_points)[:, 1].min()
+palm_front_y = unturned([KEY[i]['M'][:2, 3] for i in THUMB_IDS])[:, 1].min() - PALM_LENGTH + front_shift - front_extend
 palm_front_inner_x = thumb_side_x(palm_front_y)
 FRONT_CORNERS = [
     (inner_side_x, bend_y),

@@ -695,10 +695,13 @@ def palm_to_lip(x, y):
     share = CLIMB_LEAST + hinge(CLIMB_MOST - CLIMB_LEAST - hinge(CLIMB_MOST - share, 0.1), 0.1)
     round_y = hinge(y - slope_end_y - share * length, np.minimum(share, 1 - share) * length)
     whole = palm_height(x, y)
-    # Only level off when the front edge protrudes into the palm (in front of CREST_Y) and its lip sits below the palm.
-    intrude = smoothstep(np.clip((CREST_Y - front_y) / (CREST_ROUND / 2), 0, 1))
+    # Only level off when the front edge protrudes in front of its local crest_y and its lip sits below the palm,
+    # fading smoothly on both ends of the front edge so recessed outer columns are never extrapolated over.
+    intrude = smoothstep(np.clip((crest_y_at(along) - front_y) / (CREST_ROUND / 2), 0, 1))
     below = smoothstep(np.clip((palm_height(along, front_y) - lip) / 1.5, 0, 1))
-    level_share = intrude * below * (1 - smoothstep(np.clip((x - front_x1) / CREST_FADE, 0, 1)))
+    right_fade = 1 - smoothstep(np.clip((x - front_x1) / CREST_FADE, 0, 1))
+    left_fade = 1 - smoothstep(np.clip((front_x0 - x) / CREST_FADE, 0, 1))
+    level_share = intrude * below * right_fade * left_fade
     return whole + level_share * (palm_height(x, y - round_y) - whole)
 
 
@@ -707,7 +710,7 @@ def crest_band_width(run):
     points = rim_points[run]
     smooth = smooth_along(points)
     smooth_xy = smooth(points)
-    smooth_z_base = smooth((rim_z - front_rise_z)[run])
+    smooth_z_base = smooth((rim_z - np.maximum(front_rise_z, 0.0))[run])
     smooth_z_full = smooth(rim_z[run])
     tangents = np.gradient(smooth_xy, axis=0)
     outward = right_of(tangents) / np.linalg.norm(tangents, axis=1)[:, None]
@@ -715,12 +718,15 @@ def crest_band_width(run):
     palm_at = palm_height(*(smooth_xy + WELL_BAND * outward).T)
     step = np.maximum(palm_at - smooth_z_base, smooth_z_full - palm_at)
     width = smooth(np.clip(np.sqrt(6 * CREST_RADIUS * np.maximum(step, 0)), WELL_BAND, MAX_WELL_BAND))
-    # From the front edge up the well's sides, the band widens as the rim goes back: so its edge leaves the highest
-    # line as one curve.
+    # When the front edge protrudes in front of CREST_Y, lock its band to front_crest so the crest runs parallel to it;
+    # when it sits behind CREST_Y, keep the curvature-based width instead of crushing it to FRONT_CREST.
     ends = np.flatnonzero(np.isin(run, front_run))
-    if len(ends):
+    front_mid_y = float(np.polyval(front_line, 0.5 * (front_x0 + front_x1)))
+    front_intrude = float(smoothstep(np.clip((CREST_Y - front_mid_y) / (CREST_ROUND / 2), 0, 1)))
+    if len(ends) and front_intrude > 0:
         beside = np.maximum(np.maximum(ends[0] - np.arange(len(run)), np.arange(len(run)) - ends[-1]), 0) * rim_step
-        width = np.where(beside > 0, np.minimum(width, front_crest - PALM_GRIP + beside), front_crest - PALM_GRIP)
+        locked = np.where(beside > 0, np.minimum(width, front_crest - PALM_GRIP + beside), front_crest - PALM_GRIP)
+        width = width + front_intrude * (locked - width)
     return width
 
 
@@ -734,7 +740,19 @@ def palm_free_band():
             Point(p).buffer(w, quad_segs=32)
             for p, w in zip(rim_points[run][every_other], width[every_other])
         ]
-    return unary_union(discs)
+    band = unary_union(discs)
+    # When the outer two columns sit at slightly different front offsets, bridge the crest band across both at the
+    # frontmost (lowest y) of the pair — just as the middle columns share one clean line — avoiding a fussy double-jog.
+    if OUTER_COLUMN:
+        outer_x1 = float(column_openings[1].bounds[2])
+        outer_band = band.intersection(shapely.box(-1e3, -1e3, outer_x1, CREST_Y + MAX_WELL_BAND))
+        if not outer_band.is_empty:
+            front_y = outer_band.bounds[1]
+            if front_y < CREST_Y - 0.2:
+                r = min(WELL_BAND, 0.5 * (CREST_Y - front_y))
+                bridge = shapely.box(pinky_side_x - 2.0, front_y + r, outer_x1 - r, CREST_Y).buffer(r, quad_segs=32)
+                band = unary_union([band, bridge.intersection(shapely.box(-1e3, -1e3, 1e3, CREST_Y))])
+    return band
 
 
 # Where the pinky side's edge is below the palm's (stage 06's pinky_edge_line), the top needs more room to come down.
@@ -742,13 +760,14 @@ EDGE_FALL = setting('EFALL', 0.5)  # how steeply it may, on average
 
 
 def find_pinky_edge_band():
-    """The free band beside that edge: up to the outer end of the front edge, so that the lip in front of the pinky
-    columns stays straight."""
+    """The free band beside the pinky edge: up to the outer edge of the main well, regardless of which column sits
+    frontmost, so a recessed outer column never lets this band cut diagonally across the palm."""
     x, y = outline_points.T
     beside = np.flatnonzero((x < pinky_side_x + 0.01) & (y > slope_end_y) & (y < CREST_Y + MAX_WELL_BAND))
     below = palm_height(x[beside], y[beside], plain=True) - outline_z[beside]
     below -= below[np.argmin(y[beside])]
-    width = np.clip(OUTLINE_BAND + below / EDGE_FALL, OUTLINE_BAND, front_x0 - pinky_side_x)
+    max_width = max(main_opening.bounds[0] - pinky_side_x, OUTLINE_BAND)
+    width = np.clip(OUTLINE_BAND + below / EDGE_FALL, OUTLINE_BAND, max_width)
     return unary_union([Point(p).buffer(w, quad_segs=32) for p, w in zip(outline_points[beside], width)])
 
 
@@ -824,13 +843,15 @@ def fall_to_thumbs():
     x, y = rim_points[lip].T
     ahead = (grid_y[front] - y) / COARSE_STEP
     carried_on = np.interp(x, grid_x[columns], first) - ahead * np.interp(x, grid_x[columns], second - first)
-    lift = (rim_z[lip] - carried_on) / np.interp(x, grid_x[columns], shelf_share.reshape(row_nodes.shape)[front, columns])
+    raw_drop = rim_z[lip] - carried_on
+    lip_share = np.interp(x, grid_x[columns], shelf_share.reshape(row_nodes.shape)[front, columns])
+    lift = raw_drop / np.maximum(lip_share, 1e-3)
     which = np.flatnonzero(on_bevel | on_shelf)
     lip_tree = cKDTree(rim_points[lip])
     out, nearest = lip_tree.query(nodes[which])
     used = np.zeros(len(lip), bool)
     used[nearest] = True
-    max_drop = float(np.max(np.maximum(-lift[used], 0.0)))
+    max_drop = float(np.max(np.maximum(-raw_drop[used], 0.0)))
     width = float(np.clip(max(base_width, max_drop / THUMB_FALL_SLOPE), base_width, THUMB_FALL_MAX_WIDTH))
     if HAS_DISPLAY:
         win_x0 = display_window_edge_x() - WINDOW_CLEARANCE - 2.0
@@ -935,8 +956,16 @@ def soften_bevel_ends():
 # much of its round as its height above the level of the keys around it (stage 06's key_plane, the level the rim
 # between the openings dips to) allows.
 def find_lip_share():
-    """How much of the round fits on the lip at each rim point: 0 to 1."""
-    lip = rim_z - key_plane(rim_points)
+    """How much of the round fits on the lip at each rim point: 0 to 1. Along the front of the main well, compare
+    against the clamped switch-plate edge so steeply pitched bottom keys keep a uniform opening round."""
+    base = key_plane(rim_points)
+    front_main = on_main_edge & (rim_points[:, 1] < FACING_Y) & (thumb_share < 0.5)
+    if front_main.any():
+        main_keys = [KEY[k] for k in MAIN_IDS]
+        clamped = np.array([plate_edge_z(nearest(main_keys, p), p) for p in rim_points[front_main]])
+        base = base.copy()
+        base[front_main] = np.minimum(base[front_main], clamped)
+    lip = rim_z - base
     return np.clip(lip / max(OPENING_ROUND, 1e-6), 0, 1)
 
 
@@ -1716,10 +1745,13 @@ def build_front_slope():
     inside = shapely.contains_xy(case_outline.difference(joined_opening), xy[:, 0], xy[:, 1])
     edges = shapely.union(joined_opening.exterior, case_outline.exterior)
     past_edge = ~inside & (shapely.distance(edges, points) <= margin)
+    in_main_pad = past_edge & shapely.contains_xy(main_opening, xy[:, 0], xy[:, 1])
     used = inside | past_edge
-    free = on_front_slope(xy) | past_edge
+    free = on_front_slope(xy) | (past_edge & ~in_main_pad)
     z = np.zeros(len(xy))
-    z[~free & used] = lip_rounded_top(xy[~free & used]) + lip_round_on_slope(xy[~free & used])
+    pinned_out = ~free & used & ~in_main_pad
+    z[pinned_out] = lip_rounded_top(xy[pinned_out]) + lip_round_on_slope(xy[pinned_out])
+    z[in_main_pad] = top_spline.ev(xy[in_main_pad, 1], xy[in_main_pad, 0])
     bending = bends_between(across, back, used)
     # on the lip, and out from it by one step
     on_grid = rim_points @ axes
@@ -1730,7 +1762,9 @@ def build_front_slope():
     lip_z = (rim_z - OPENING_ROUND * rim_lip_share * (1 - thumb_round_share))[lip]
     level = np.tan(np.radians(LIP_FALL))
     most = level + np.maximum(thumb_corner_fall[lip] - level, 0) * np.maximum(-(outward @ thumb_side_dir), 0)
-    may_tip = on_front_slope(rim_points[lip] + SLOPE_STEP * outward)
+    # Only hold the thumbs' own lip against tipping (not a tall main-well key or its corner turning into T3, which
+    # naturally slants down onto the palm instead of bulging upward).
+    may_tip = on_front_slope(rim_points[lip] + SLOPE_STEP * outward) & (thumb_share[lip] > 0.95)
     # on the outline's height at the case's side
     side = outline_points[within(outline_points @ axes, across, back)]
     at_edges = sparse.vstack([at_lip, read_grid(across, back, *(side @ axes).T)])
