@@ -10,8 +10,9 @@ The key well is set column by column. The keys move: you need new key-well board
   `splay`, `offset`, `height`, `row_gap` and `column_gap`. `roll` is how a column leans against the others; `tent` tilts
   them all alike. Each value says where the column is. The defaults are the key well of the Advantage 360, measured. One
   thing differs: the inner column is flat, its keycaps 1 mm from the T column's, as the switch holders below them need.
-- A bridge of the key-well board keeps to the same two keys and the same place, unless the board would bend too
-  tightly or have no room there. The board is joined as in 1.4.2.
+- The key-well board replaces the old front loops, floating connector strip, and `Q`–`W` bridge with a solid flat root
+  carrier below the W and E columns (holding stacked `J1` and `J2` connectors), a flexing R-column landing tab, and a
+  direct straight bridge off the `` ` `` key aligned with the root and held high by front clips.
 - The key-well board is measured from the parts that hold it flat, at the length each neck and bridge really gets, and
   the arm to the inner column is checked too.
 - `inputs` checks the whole key-well board, as `build pcb` does: also the board in front of the bottom row, and parts of
