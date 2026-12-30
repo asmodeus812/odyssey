@@ -341,30 +341,42 @@ back_cap_limit = float(edge_cap_limit[np.argmax(edge_points[:, 1])])
 # [well] settings nor the inner column move the palm.
 PALM_SHELF_SLOPE = 0.193526917
 G_PLATE_CLIMB = setting('TCLIMB', 16.346)  # pre-tilt shelf height above G's inner plate edge (1.4.2's)
-MIN_SHELF_SLOPE = np.tan(np.radians(setting('SHMIN', 6.0)))  # gentlest shelf slope when 5 sits low
+MIN_SHELF_SLOPE = np.tan(np.radians(setting('SHMIN', 9.5)))  # gentlest pre-tilt shelf slope (~7.6 deg post-tilt)
+SHELF_COL_SHARE = setting('SHCOL', 0.65)  # share of the T column (vs the thumbs' flank) in placing the shelf height
+SHELF_SLOPE_EASE = setting('SHSEASE', 0.25)  # how much the slope eases toward 5 when 5 sits lower than 1.4.2's plane
 
 
 def shelf_from_flank():
-    """Without the inner column: one flat shelf plane laid from the T column instead of the thumbs. It stands
-    G_PLATE_CLIMB above G's inner plate edge and tilts back just enough to clear the lip behind it (5's back corner),
-    at least MIN_SHELF_SLOPE so the shelf never tips forward.
+    """Without the inner column: one flat shelf plane balancing the thumbs' flank and the T column. At 1.4.2's slope
+    (PALM_SHELF_SLOPE) both place the shelf at the same height on 1.4.2; when the T column sits higher or lower than
+    the thumbs, the plane's front at the flank shifts by SHELF_COL_SHARE of that offset. From that front pivot the
+    slope tilts steeper if 5's back corner requires it, or eases by SHELF_SLOPE_EASE toward 5 when 5 sits low, clamped
+    above MIN_SHELF_SLOPE so the shelf keeps a sleek upward sweep.
     """
     proud = setting('SHELFPROUD', 0.0)
+    front_z = back_cap_limit - FLANK_CAP_GAP
+    front_y = float(levelling_y(flank_back_y))
     g_in = key_to_world(KEY['c%dr2' % INNER_COL], np.array([[9.0, 0.0, 0.0]]))[0]
-    gx, gy, gz = float(g_in[0]) + 15.0, float(levelling_y(g_in[1])), float(g_in[2]) + G_PLATE_CLIMB
+    gx, gy, gz_col = float(g_in[0]) + 15.0, float(levelling_y(g_in[1])), float(g_in[2]) + G_PLATE_CLIMB
+    gz_flank = front_z + SHELF_SLOPE_X * (gx - flank_back_x) + PALM_SHELF_SLOPE * (gy - front_y)
+    front_eff = front_z + SHELF_COL_SHARE * (gz_col - gz_flank)
     slopes = [
-        (z - proud - gz - SHELF_SLOPE_X * (p[0] - gx)) / (float(levelling_y(p[1])) - gy)
+        (z - proud - front_eff - SHELF_SLOPE_X * (p[0] - flank_back_x)) / (float(levelling_y(p[1])) - front_y)
         for p, z in c6_lip_points
-        if levelling_y(p[1]) > gy + 10.0
+        if local_y(KEY[INNER_FRONT], p) > 0 and levelling_y(p[1]) > front_y
     ]
-    slope = max(max(slopes, default=MIN_SHELF_SLOPE), MIN_SHELF_SLOPE)
-    z0_g = gz - SHELF_SLOPE_X * gx - slope * gy
+    slope_5 = max(slopes, default=PALM_SHELF_SLOPE)
+    if slope_5 >= PALM_SHELF_SLOPE:
+        slope = slope_5
+    else:
+        slope = max(PALM_SHELF_SLOPE + SHELF_SLOPE_EASE * (slope_5 - PALM_SHELF_SLOPE), MIN_SHELF_SLOPE)
+    z0_front = front_eff - SHELF_SLOPE_X * flank_back_x - slope * front_y
     z0_clear = max(
         z - proud - SHELF_SLOPE_X * p[0] - slope * float(levelling_y(p[1]))
         for p, z in c6_lip_points
         if local_y(KEY[INNER_FRONT], p) > 0
     )
-    return np.array([max(z0_g, z0_clear), SHELF_SLOPE_X, slope])
+    return np.array([max(z0_front, z0_clear), SHELF_SLOPE_X, slope])
 
 
 def palm_shelf(x, y):
@@ -895,18 +907,34 @@ OUTER_KEYS = [KEY['c%dr%d' % (OUTER_COL, row)] for row in range(5)]  # the outer
 c6_back_corner_x = max(p[0] for p, _ in c6_lip_points if p[1] > shelf_level_y - 1)
 
 
+BACK_SHELF_REACH = setting('SHBREACH', 10.0)  # max distance past c6_back_corner_x for the back edge to reach the shelf
+
+
 def back_outline_height(x, y):
     """Height of the back edge: the back lip's line, continued with the same slope until the shelf
-    is lower.
+    is lower. When the innermost back key sits low relative to the shelf so that continuation would
+    run past where the shelf begins, a smooth cubic climbs from back_lip_end_x onto the shelf by
+    c6_back_corner_x + BACK_SHELF_REACH instead, avoiding a drop-off behind the held shelf.
     """
+    x = np.asarray(x, float)
+    shelf_z = shelf(x, np.maximum(y, shelf_level_y - SHELF_LEVEL_ROUND))
+    sh_ramp = setting('SHRAMP', 8)
+    ds = max(back_lip_end_slope - SHELF_PLANE[1], 1e-3)
+    shelf_at_end = float(shelf(back_lip_end_x, shelf_level_y))
+    dz = back_lip_end_z - shelf_at_end
+    x_cross = back_lip_end_x - dz / ds
+    x_meet = c6_back_corner_x + BACK_SHELF_REACH
+    if dz < 0 and x_cross + 0.5 * sh_ramp > x_meet and x_meet > back_lip_end_x + 1.0 and ds * (x_meet - back_lip_end_x) < 3.0 * (-dz):
+        curve = CubicHermiteSpline([back_lip_end_x, x_meet], [dz, 0.0], [ds, 0.0])
+        u = np.clip(x, back_lip_end_x, x_meet)
+        return np.where(x <= back_lip_end_x, back_lip_z(x), np.where(x >= x_meet, shelf_z, shelf_z + curve(u)))
     lip = np.where(
         x > back_lip_end_x,
         back_lip_end_z + back_lip_end_slope * (x - back_lip_end_x),
         back_lip_z(x),
     )
-    shelf_z = shelf(x, np.maximum(y, shelf_level_y - SHELF_LEVEL_ROUND))
     # the blend between the two is SHRAMP mm long
-    width = 0.5 * setting('SHRAMP', 8) * max(back_lip_end_slope - SHELF_PLANE[1], 1e-3)
+    width = 0.5 * sh_ramp * ds
     return soft_min(lip, shelf_z, width)
 
 
