@@ -1042,32 +1042,43 @@ def ramp_up(t):
 
 
 def find_side_slope():
-    """The slope on the right: y along the edge, its old height, how far the slope is above it, and the tilt of the
-    shelf.
+    """The slope on the right: y along the edge, its old height, the finished slope's height, how far the slope rises
+    above the un-shelved flank/palm baseline, and the tilt of the shelf.
     """
     on_right = (outline_points[:, 0] > outer_edge - 15) & (outline_points[:, 1] < shelf_level_y)
     order = np.argsort(outline_points[on_right, 1])
     y, old_z = outline_points[on_right, 1][order], outline_z[on_right][order]
     start_y = float(thumb_opening.bounds[3]) + 10  # behind this, the edge is the shelf's
     start_z = np.interp(start_y, y, old_z)
+    # When a high T column lifts the shelf above flank_top, outline_heights' diagonal rule rises prematurely above
+    # flank_height(y) mid-flank. Compare against the flank itself along the thumbs so the smooth curve spans the whole
+    # thumb flank from the front instead of starting mid-flank and double-tilting the shelf.
+    base_z = np.where((y > flank_front_y + 5.0) & (y < flank_back_y), np.minimum(old_z, flank_height(y)), old_z)
     # The slope ends where the shelf, tilted as little as it can be to clear the edge, would touch it: beside the
-    # front of the thumbs. The palm's edge farther in front, however high, has no part in it.
-    below_shelf = old_z - (start_z - SHELF_SLOPE_Y * (start_y - y))
+    # front of the thumbs. The palm's edge farther in front, however high, has no part in it. When the untilted shelf
+    # already clears the flank everywhere (tilts <= 0), take the front tangent from (start_y, start_z) onto the edge.
+    below_shelf = base_z - (start_z - SHELF_SLOPE_Y * (start_y - y))
     beside_thumbs = (y < flank_back_y) & (y > flank_front_y - LIFT_REACH_FRONT)
     tilts = np.where(beside_thumbs, below_shelf / (shelf_level_y - y), -np.inf)
     touch = int(np.argmax(tilts))
-    touch_slope = float(np.gradient(old_z, y)[touch])
+    if tilts[touch] <= 0:
+        chord_slope = np.where(beside_thumbs, (start_z - base_z) / (start_y - y), np.inf)
+        touch = int(np.argmin(chord_slope))
+    touch_slope = float(np.gradient(base_z, y)[touch])
     on_curve = (y > y[touch]) & (y < start_y)
 
-    def above(tilt):
-        lift = np.where(y > y[touch], tilt * (shelf_level_y - levelling_y(y)), 0)
+    def slope_at_tilt(tilt):
+        z = np.where(y > y[touch], old_z + tilt * (shelf_level_y - levelling_y(y)), old_z)
         curve = CubicHermiteSpline(
             [y[touch], start_y],
-            [old_z[touch], start_z + tilt * (shelf_level_y - start_y)],
+            [base_z[touch], start_z + tilt * (shelf_level_y - start_y)],
             [touch_slope, SHELF_SLOPE_Y - tilt],
         )
-        lift[on_curve] = curve(y[on_curve]) - old_z[on_curve]
-        return lift
+        z[on_curve] = curve(y[on_curve])
+        return z
+
+    def above(tilt):
+        return np.where(y > y[touch], slope_at_tilt(tilt) - base_z, 0.0)
 
     # An edge far below the shelf needs no tilt to clear it. The edge rises with the tilt without end, so a larger
     # SIDE_RISE only needs the shelf tilted up more.
@@ -1083,10 +1094,10 @@ def find_side_slope():
     tilt = 0.0  # enough for a small SIDE_RISE: filling the edge's dip raises it by `least` already
     if SIDE_RISE > least:
         tilt = brentq(lambda t: above(t).max() - SIDE_RISE, 0, most_tilt)
-    return y, old_z, above(tilt), tilt
+    return y, old_z, slope_at_tilt(tilt), above(tilt), tilt
 
 
-side_y, side_old_z, side_above, SHELF_TILT = find_side_slope()
+side_y, side_old_z, side_new_z, side_above, SHELF_TILT = find_side_slope()
 side_peak = int(np.argmax(side_above))
 
 
@@ -1175,7 +1186,7 @@ def side_lift(y):
 
 def side_slope_z(y):
     """The height of the slope on the right at y."""
-    return np.interp(y, side_y, side_old_z + side_above)
+    return np.interp(y, side_y, side_new_z)
 
 
 # ---- the thumbs' lip round their front corner
@@ -1307,7 +1318,8 @@ def outline_lift(points):
     # smoothed as in outline_heights, or the edge would keep the lip's waves
     arch_lift = np.where(on_pinky_side(x, y), np.interp(y, pinky_y, pinky_arch_above), 0)
     pinky = gaussian_filter1d(arch_lift, 6.0, mode='wrap')
-    return np.where(x > lift_slope_corner[0], side_lift(y) * thumb_side_share(points), pinky)
+    right_lift = np.interp(y, side_y, side_new_z - side_old_z)
+    return np.where(x > lift_slope_corner[0], right_lift * thumb_side_share(points), pinky)
 
 
 level_palm_height = palm_height
