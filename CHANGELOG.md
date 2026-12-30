@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 - 2026-12-30
 
 The key well is set column by column. The keys move: you need new key-well boards and a new case.
 
@@ -19,6 +19,13 @@ The key well is set column by column. The keys move: you need new key-well board
 - The thumb keys and the palm rest stay where 1.4.2 has them. The `[well]` settings don't move them, unless a column
   comes so close to the thumb keys that they must move away.
 - The gaps are always between the real keycaps of `well_keycap_profile`, from its least gap up.
+- Without the inner column, the display shelf balances between the thumbs and the T column, and the slope between the B
+  key and the upper thumb keys adapts cleanly when B sits high above them, checking real clearance over B's board.
+- The outer pinky lip follows the outer column's edge as it leans, and the front crest bridges the outer and Q columns
+  along one smooth line.
+- Tall or protruding bottom-row keys can slightly extend the front of the palm rest to keep a rounded crest, ease tall
+  front lips down toward the palm while keeping switch plates covered, and keep the rim and arch behind the upper thumb
+  keys smooth.
 
 ### Removed
 
