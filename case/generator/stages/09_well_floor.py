@@ -1239,7 +1239,12 @@ def lay_slope():
     It shall appear and end without an edge, so every change is multiplied by a "share" between 0
     and 1 that rises or falls smoothly (smootherstep) with y and with the distance to the slope's
     edge (offset). The numbers below are where those changes start and over how many mm they run.
+    Without the inner column, when B stands higher than U2 (slope_gradient <= 0), there is no slope
+    falling from U2 down to B: the free floor falls smoothly from B's plate to U2's instead.
     """
+    slope_blend = 1.0 if INNER_COLUMN else float(smootherstep(slope_gradient / 0.25))
+    if slope_blend <= 0:
+        return
     area = free & by_opening & (edge_offset < 8.0) & (edge_offset > -7.0)
     area &= (x_v > 42) & (y_v > EDGE_SHIFT_FROM_Y) & (y_v < 20.5)
     xy, offset, y = floor_xy[area], edge_offset[area], y_v[area]
@@ -1266,7 +1271,7 @@ def lay_slope():
     share = smootherstep((y - SLOPE_FULL_Y + 6.5) / 6.5)
     share = share * (1 - smootherstep((y - SLOPE_END_Y) / 2.5)) * (1 - smootherstep(offset / 7.0))
     floor = np.where(y < SLOPE_FULL_Y, floor, low_side)  # it rises out of the floor in front, and runs out behind B
-    floor_heights[area] = floor + share * (slope - floor)
+    floor_heights[area] += slope_blend * (floor + share * (slope - floor) - floor_heights[area])
 
 
 lay_slope()

@@ -798,19 +798,22 @@ held_z[on_palm] = palm_to_lip(nodes[on_palm, 0], nodes[on_palm, 1])
 
 
 THUMB_LIP_LEVEL = setting('PFALLA', 2 / 3)  # how level the shelf leaves the thumbs' lip: 1 level, 1/3 steepest
+THUMB_FALL_SLOPE = setting('PFALLS', 0.31)  # steepest drop-per-width before the ramp widens
+THUMB_FALL_MAX_WIDTH = setting('PFALLW', 28.0)  # widest ramp behind the upper thumbs, mm
 
 
 def fall_to_thumbs():
     """How much the bevel and the shelf come down to the upper thumbs' lip, at each node of them, without the inner
     column. Carried straight on to that lip they end above it, and the free top would have to make up for that within a
-    few millimetres. So the shelf comes down to it over the bevel's whole width, and the bevel with it, by the shelf's
-    share in its height: the inner lip keeps its own. What is added at the lip dies away as
+    few millimetres. So the shelf comes down to it over the bevel's width — or farther where the drop is steep, up to
+    the room in front of the display window — and the bevel with it, by the shelf's share in its height: the inner lip
+    keeps its own. What is added at the lip dies away as
     (1 - q)^3 (1 + a q + (3 a - 3) q^2),
     q the share of that width: without slope or bend where it ends, and without a bend at the lip.
     """
-    width = SLOPE_WIDTH
+    base_width = SLOPE_WIDTH
     # the first row of nodes that lies on them all the way from the inner lip; from it they are carried straight on
-    bevel_front_y = c6_lip.coords[0][1] + max(width * c6_segments[0]['normal'][1], 0)
+    bevel_front_y = c6_lip.coords[0][1] + max(base_width * c6_segments[0]['normal'][1], 0)
     front = int(np.searchsorted(grid_y, max(shelf_front_y, bevel_front_y), side='right'))
     row_nodes = (on_bevel | on_shelf).reshape(len(grid_y), len(grid_x))
     columns = np.flatnonzero(row_nodes[front] & row_nodes[front + 1])
@@ -823,7 +826,18 @@ def fall_to_thumbs():
     carried_on = np.interp(x, grid_x[columns], first) - ahead * np.interp(x, grid_x[columns], second - first)
     lift = (rim_z[lip] - carried_on) / np.interp(x, grid_x[columns], shelf_share.reshape(row_nodes.shape)[front, columns])
     which = np.flatnonzero(on_bevel | on_shelf)
-    out, nearest = cKDTree(rim_points[lip]).query(nodes[which])
+    lip_tree = cKDTree(rim_points[lip])
+    out, nearest = lip_tree.query(nodes[which])
+    used = np.zeros(len(lip), bool)
+    used[nearest] = True
+    max_drop = float(np.max(np.maximum(-lift[used], 0.0)))
+    width = float(np.clip(max(base_width, max_drop / THUMB_FALL_SLOPE), base_width, THUMB_FALL_MAX_WIDTH))
+    if HAS_DISPLAY:
+        win_x0 = display_window_edge_x() - WINDOW_CLEARANCE - 2.0
+        win_front_y = 0.5 * (window_first_y + window_last_y) - window_half_y - WINDOW_CHAMFER
+        win_front = np.c_[np.linspace(win_x0, window_wall_x, 25), np.full(25, win_front_y)]
+        win_room = float(lip_tree.query(win_front)[0].min()) - COARSE_STEP
+        width = min(width, max(win_room, base_width))
     q, a = np.minimum(out / width, 1), 3 * THUMB_LIP_LEVEL
     return which, shelf_share[which] * lift[nearest] * (1 - q) ** 3 * (1 + a * q + (3 * a - 3) * q**2)
 
