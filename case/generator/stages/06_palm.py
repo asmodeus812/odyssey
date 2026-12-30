@@ -336,27 +336,35 @@ edge_cap_limit = thumb_cap_limit(edge_points)
 back_cap_limit = float(edge_cap_limit[np.argmax(edge_points[:, 1])])
 
 
-def shelf_from_flank():
-    """Without the inner column: the shelf's plane through the flank's top at its back, and as low behind it as the
-    inner lip of the T column allows (the lip points that stage 05's shelf_level takes). Its slope follows from those,
-    gentler than the fixed one, which the inner column's high lip needs.
-    """
-    front_z = back_cap_limit - FLANK_CAP_GAP
-    front_y = float(levelling_y(flank_back_y))
-    proud = setting('SHELFPROUD', 0.0)
-    slopes = [
-        (z - proud - front_z - SHELF_SLOPE_X * (p[0] - flank_back_x)) / (float(levelling_y(p[1])) - front_y)
-        for p, z in c6_lip_points
-        if local_y(KEY[INNER_FRONT], p) > 0 and levelling_y(p[1]) > front_y
-    ]
-    slope = max(slopes)
-    return np.array([front_z - SHELF_SLOPE_X * flank_back_x - slope * front_y, SHELF_SLOPE_X, slope])
-
-
 # The palm's own rules take the shelf where the default case has it: through the flank's top at its back, as
-# shelf_from_flank lays it, rising PALM_SHELF_SLOPE toward the back. Only the thumbs place it, so neither the [well]
-# settings nor the inner column move the palm.
+# 1.4.2's shelf_from_flank laid it, rising PALM_SHELF_SLOPE toward the back. Only the thumbs place it, so neither the
+# [well] settings nor the inner column move the palm.
 PALM_SHELF_SLOPE = 0.193526917
+G_PLATE_CLIMB = setting('TCLIMB', 16.346)  # pre-tilt shelf height above G's inner plate edge (1.4.2's)
+MIN_SHELF_SLOPE = np.tan(np.radians(setting('SHMIN', 6.0)))  # gentlest shelf slope when 5 sits low
+
+
+def shelf_from_flank():
+    """Without the inner column: one flat shelf plane laid from the T column instead of the thumbs. It stands
+    G_PLATE_CLIMB above G's inner plate edge and tilts back just enough to clear the lip behind it (5's back corner),
+    at least MIN_SHELF_SLOPE so the shelf never tips forward.
+    """
+    proud = setting('SHELFPROUD', 0.0)
+    g_in = key_to_world(KEY['c%dr2' % INNER_COL], np.array([[9.0, 0.0, 0.0]]))[0]
+    gx, gy, gz = float(g_in[0]) + 15.0, float(levelling_y(g_in[1])), float(g_in[2]) + G_PLATE_CLIMB
+    slopes = [
+        (z - proud - gz - SHELF_SLOPE_X * (p[0] - gx)) / (float(levelling_y(p[1])) - gy)
+        for p, z in c6_lip_points
+        if levelling_y(p[1]) > gy + 10.0
+    ]
+    slope = max(max(slopes, default=MIN_SHELF_SLOPE), MIN_SHELF_SLOPE)
+    z0_g = gz - SHELF_SLOPE_X * gx - slope * gy
+    z0_clear = max(
+        z - proud - SHELF_SLOPE_X * p[0] - slope * float(levelling_y(p[1]))
+        for p, z in c6_lip_points
+        if local_y(KEY[INNER_FRONT], p) > 0
+    )
+    return np.array([max(z0_g, z0_clear), SHELF_SLOPE_X, slope])
 
 
 def palm_shelf(x, y):
