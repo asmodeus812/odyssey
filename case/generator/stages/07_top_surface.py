@@ -661,11 +661,15 @@ def climb_to_lip(x):
 
 
 def find_front_crest():
-    """How far in front of the edge the highest line is: as near as CREST_SLOPE allows at every point of it."""
+    """How far in front of the edge the highest line is: as near as CREST_SLOPE allows at every point of it,
+    whether the lip sits below the palm (climbing up to it) or above it (falling smoothly down to slope_end_y).
+    """
     x = np.linspace(front_x0, front_x1, 50)
     start, climb, room = climb_to_lip(x)
-    least = (start + CLIMB_LEAST * climb * room - np.polyval(front_lip, x)) / (CREST_SLOPE + CLIMB_LEAST * climb)
-    return max(FRONT_CREST, float(least.max()))
+    lip = np.polyval(front_lip, x)
+    least_up = (start + CLIMB_LEAST * climb * room - lip) / (CREST_SLOPE + CLIMB_LEAST * climb)
+    least_down = np.minimum((lip - start) / CREST_SLOPE, room)
+    return max(FRONT_CREST, float(least_up.max()), float(least_down.max()))
 
 
 front_crest = find_front_crest()
@@ -675,7 +679,7 @@ def palm_to_lip(x, y):
     """The palm's height, with its climb levelled off toward the highest line in front of the pinky columns."""
     along = np.clip(x, front_x0, front_x1)
     start, climb, room = climb_to_lip(along)
-    length = room - front_crest
+    length = np.maximum(room - front_crest, 1e-3)
     # where the climb would end without its round, as a share of the way: as high as CREST_SLOPE allows
     share = (np.polyval(front_lip, along) + CREST_SLOPE * front_crest - start) / (climb * length)
     share = CLIMB_LEAST + hinge(CLIMB_MOST - CLIMB_LEAST - hinge(CLIMB_MOST - share, 0.1), 0.1)
@@ -689,12 +693,15 @@ def crest_band_width(run):
     """The free band's width at each point of a lip run."""
     points = rim_points[run]
     smooth = smooth_along(points)
-    smooth_xy, smooth_z = smooth(points), smooth((rim_z - front_rise_z)[run])
+    smooth_xy = smooth(points)
+    smooth_z_base = smooth((rim_z - front_rise_z)[run])
+    smooth_z_full = smooth(rim_z[run])
     tangents = np.gradient(smooth_xy, axis=0)
     outward = right_of(tangents) / np.linalg.norm(tangents, axis=1)[:, None]
     outward[shapely.contains_xy(joined_opening, *(points + 0.3 * outward).T)] *= -1
-    climb = np.maximum(palm_height(*(smooth_xy + WELL_BAND * outward).T) - smooth_z, 0)
-    width = smooth(np.clip(np.sqrt(6 * CREST_RADIUS * climb), WELL_BAND, MAX_WELL_BAND))
+    palm_at = palm_height(*(smooth_xy + WELL_BAND * outward).T)
+    step = np.maximum(palm_at - smooth_z_base, smooth_z_full - palm_at)
+    width = smooth(np.clip(np.sqrt(6 * CREST_RADIUS * np.maximum(step, 0)), WELL_BAND, MAX_WELL_BAND))
     # From the front edge up the well's sides, the band widens as the rim goes back: so its edge leaves the highest
     # line as one curve.
     ends = np.flatnonzero(np.isin(run, front_run))
