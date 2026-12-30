@@ -100,7 +100,9 @@ board_bend = "tight"      # how tightly the boards may bend between two keys: "t
 # -- palm rest
 # The front heights are measured from the key datum: the desk, when the keys are not lifted. The keys rise with a thicker
 # cover, and the palm rest rises with them. The apex is measured from the edge of the thumb opening behind it.
-palm_length = 85.0        # mm   palm rest length in front of the lowest thumb key: 70 to 100
+palm_length = 85.0        # mm   palm rest length in front of the lowest thumb key: 70 to 100. Tall bottom-row keys
+                          #      that reach past the palm's crest can extend the front slightly so the crest stays
+                          #      rounded
 palm_front_height = 28.7  # mm   palm height at the front edge, under the apex: 20 to 40
 palm_front_pinky_height = 20.4  # mm   palm height at the front-pinky corner: 12 to 40, at a fixed place: where a
                           #      case with 1u outer caps has it. A wider case runs the same slope on to its own corner:
@@ -166,7 +168,8 @@ rim_side = 6.5            # mm   how high the left and right sides stand above t
 rim_front = 5.0           # mm   how high the front lip (bottom row) stands above the plates: 0 to 6.5, below keycap_height.
                           #      Up to 3.0 the lip in front of each key sets it; the rest is a smooth rise from the front
                           #      pinky corner to the thumbs, fading out up the pinky side and into the thumbs' lip, which
-                          #      it never stands above
+                          #      it never stands above. Where a tall or steep bottom-row key would push the lip above the
+                          #      palm, it eases down while keeping the switch plate covered
 rim_back = 5.0            # mm   height of the back lip (number row) above the plates: 0 to 8, and at least what the
                           #      steps between the columns allow (they go on back under it), 3.15 with the default
                           #      layout and opening_edge_round: less, the build stops and says the least
