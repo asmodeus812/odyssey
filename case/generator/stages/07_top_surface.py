@@ -319,17 +319,23 @@ def carry_bevel_to_thumbs(ring_z):
     (x, y), rule = rim_points[run].T, ring_z[run]
     width = SLOPE_WIDTH
     beside_b = int(np.argmin(rule))
-    shelf_z = shelf(x[beside_b] + width, y[beside_b])
-    out = (x - x[beside_b]) / width
+    turn = beside_b + int(np.argmin(x[beside_b:]))  # where the lip leaves B's side for the corner
+    shelf_x = x[turn] + width
+    # The shelf comes down to the upper thumbs' lip (fall_to_thumbs), so the bevel turning the corner follows that
+    # lowered shelf rather than the un-fallen plane, staying level with the bevel behind it.
+    back_thumbs = np.flatnonzero(on_thumb_edge & (rim_points[:, 1] > thumb_opening.centroid.y))
+    at_lip = back_thumbs[int(np.argmin(np.abs(rim_points[back_thumbs, 0] - shelf_x)))]
+    shelf_drop = min(float(ring_z[at_lip] - shelf(rim_points[at_lip, 0], rim_points[at_lip, 1])), 0.0)
+    shelf_z = shelf(shelf_x, y) + shelf_drop
+    out = (x - x[turn]) / width
     share = np.where(out > 0, bevel_profile(out), out * BEVEL_LIP_SLOPE)
     opening = np.array(CAP_OUTLINES['U2'].exterior.coords)
     local = np.linalg.inv(KEY['U2']['M']) @ np.c_[opening, plate_z(KEY['U2'], opening.T), np.ones(len(opening))].T
     u2_corner = opening[np.argmax(local[1] - local[0])]  # its corner beside B
     corner = int(np.argmin(np.hypot(*(rim_points[run] - u2_corner).T)))
     least = plate_z(KEY['U2'], u2_corner) + OPENING_ROUND + CORNER_WALL
-    lip_z = max((least - shelf_z * share[corner]) / (1 - share[corner]), rule[beside_b])
+    lip_z = max((least - float(shelf_z[corner]) * share[corner]) / (1 - share[corner]), rule[beside_b])
     carried = lip_z + (shelf_z - lip_z) * share
-    turn = beside_b + int(np.argmin(x[beside_b:]))  # where the lip leaves B's side for the corner
     over = turn + int(np.argmax(rule[turn:] - carried[turn:]))  # past it the thumbs' lip takes over
     along = np.arange(turn + 1) * rim_step
     slopes = np.gradient(rule, rim_step)[0], np.gradient(carried, rim_step)[turn]
