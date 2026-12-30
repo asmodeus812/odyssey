@@ -162,7 +162,9 @@ def slope_plane(Q):
 
 
 slope_rise, slope_gradient = thumb_slope.rise_at_u2(SLOPE_EDGE, landing_line, KEY['c5r3']['M'], SLOPE_U2['M'])
-if slope_gradient < 0:  # odyssey.py: check_slope
+if INNER_COLUMN and slope_gradient < 0:  # odyssey.py: check_slope
+    sys.exit(thumb_slope.too_high(slope_rise))
+elif not INNER_COLUMN and thumb_slope.min_room(SLOPE_EDGE, landing_line, SLOPE_U2['M']) <= 0:
     sys.exit(thumb_slope.too_high(slope_rise))
 
 

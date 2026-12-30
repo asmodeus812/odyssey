@@ -82,6 +82,38 @@ def rise_at_u2(edge, landing, b, u2):
     return float(dz * y[0] + z0 - plate_z(b, np.polyval(landing, y[0]), y[0])), float(gradient(y, edge, landing, b)[0])
 
 
+def min_room(edge, landing, u2):
+    """The least horizontal distance from B's landing line to the slope's top edge along U2's side."""
+    y = np.linspace(*to_world(u2, np.array([[-9.0, -9.0, 0.0], [-9.0, 9.0, 0.0]]))[:, 1], 21)
+    dx, x0, _, _ = edge
+    return float(np.min(dx * y + x0 - np.polyval(landing, y)))
+
+
+def board_cover_short(b, u2, edge, landing, board_points, cover):
+    """Without the inner column: how much short (positive = violation) the floor bridging B's plate edge to U2's plate
+    edge is of keeping cover above B's board and sockets under the gap between them.
+    """
+    if not len(board_points):
+        return 0.0
+    dx, x0, _, _ = edge
+    x, y, z = board_points[:, 0], board_points[:, 1], board_points[:, 2]
+    b_back, b_front = to_world(b, np.array([[9.0, 9.0, 0.0], [9.0, -9.0, 0.0]]))[:, :2]
+    u2_front_y, u2_back_y = sorted(to_world(u2, np.array([[-9.0, -9.0, 0.0], [-9.0, 9.0, 0.0]]))[:, 1])
+    outward = np.array([b_back[1] - b_front[1], b_front[0] - b_back[0]]) / np.linalg.norm(b_back - b_front)
+    past_b = (board_points[:, :2] - b_back) @ outward
+    in_gap = (past_b > 0.0) & (x <= dx * y + x0 + 2.0) & (y >= u2_front_y - 2.0) & (y <= u2_back_y + 2.0)
+    if not in_gap.any():
+        return 0.0
+    xg, yg, zg = x[in_gap], y[in_gap], z[in_gap]
+    # Linear floor bridge from B's plate edge (b_x) to U2's plate edge (u2_x)
+    b_dx = (b_back[0] - b_front[0]) / (b_back[1] - b_front[1])
+    b_x = b_front[0] + b_dx * (yg - b_front[1])
+    u2_x = dx * yg + x0 + 1.0  # U2's inner plate edge (edge_in = 1.0)
+    t = np.clip((xg - b_x) / np.maximum(u2_x - b_x, 1e-3), 0.0, 1.0)
+    floor_z = (1.0 - t) * plate_z(b, b_x, yg) + t * plate_z(u2, u2_x, yg)
+    return float(np.max(zg + cover - floor_z))
+
+
 def too_high(rise):
     """Why the slope does not fall toward B, and what to set, in plain words. rise: from rise_at_u2. B stands where the
     T column's [well] settings put it; the thumb options move the upper thumb keys instead.

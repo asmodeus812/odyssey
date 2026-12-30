@@ -1270,6 +1270,8 @@ def lay_slope():
 
 
 lay_slope()
+under_board = free & np.isfinite(board_need)
+floor_heights[under_board] = np.maximum(floor_heights[under_board], board_need[under_board])
 
 # ---- meeting the shell
 # the change that makes the floor meet the shell fades out over this width

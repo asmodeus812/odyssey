@@ -526,9 +526,10 @@ def layout_keys(bld, target, log, env):
 
 
 def check_slope(v):
-    """Refuse a B key so high beside the upper thumb keys that the slope from them would not fall toward B: the case
-    there would come down onto the end of B's board. Stage 07 stops there too, by the same rule and with the same words
-    (case/generator/thumb_slope.py).
+    """Refuse a B key so high beside the upper thumb keys that the slope from them would not fall toward B (with the
+    inner column, where the top slopes down to B), or without the inner column where B's opening reaches U2's plate
+    edge or the floor between them leaves less than skin_min + board_clearance over B's board and sockets. Stage 07
+    stops there too, by the same rule (case/generator/thumb_slope.py).
     """
     slope = generator_module('thumb_slope')
     keys = {key['id']: key for key in case_keys()}
@@ -536,9 +537,24 @@ def check_slope(v):
     u2 = slope.u2_beside_b(b, keys['U2']['M'])[0]
     edge = slope.slope_edge(u2, v['BSKO'], v['BSZO'], v['BSZY'])
     landing = slope.landing_line(b, opening_outline(keys['c5r3'], v['CLR'], v['CAPZ']), v['BSF'])
-    rise, gradient = slope.rise_at_u2(edge, landing, b, u2)
-    if gradient < 0:
-        raise BuildError(slope.too_high(rise))
+    if v.get('INNER', 0.0) > 0:
+        rise, gradient = slope.rise_at_u2(edge, landing, b, u2)
+        if gradient < 0:
+            raise BuildError(slope.too_high(rise))
+    else:
+        room = slope.min_room(edge, landing, u2)
+        if room <= 0:
+            raise BuildError(
+                'the B key sits %.2f mm too close to the upper thumb keys (its opening reaches U2\'s plate):'
+                ' increase layout.thumb_distance or adjust the T column\'s [well] settings' % (-room)
+            )
+        import numpy as np
+        (left, right), z_mid, half, _ = well_geom().planned_boards(keys['c5r3'])
+        boxes = generator_module('case_steps').board_solids(keys['c5r3'], left + right, z_mid, half)
+        board = np.vstack(boxes)
+        short = slope.board_cover_short(b, u2, edge, landing, board, v['SKIN_MIN'] + v['SKIN_CLR'])
+        if short > 0:
+            raise BuildError(slope.too_high(-short))
 
 
 def check_steps(v):
